@@ -3,6 +3,20 @@
 import AppKit
 import LikeButtonCore
 
+/// Local saving uses the same commands with or without an extension.
+enum LocalSave {
+    static let historyTitle = "Show History"
+    static let clipboardTitle = "Save Clipboard As"
+    static let showButtonTitle = "Show Button"
+
+    static func instruction(buttonVisible: Bool, reaction: String? = nil) -> String {
+        if buttonVisible {
+            return "Drop a file onto \(reaction ?? "a reaction") on the floating button. Find it in that reaction’s folder or in History."
+        }
+        return "Copy some text. In the thumbs-up menu in the menu bar, choose \(clipboardTitle), then \(reaction ?? "a reaction")."
+    }
+}
+
 /// The application's item in the menu bar, with its menu and the items there that
 /// save the clipboard under a reaction.
 @MainActor
@@ -44,7 +58,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         // What is done often is in the menu; what is set once is in the settings.
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(withTitle: "Show History", action: #selector(showHistory), keyEquivalent: "").target = self
+        menu.addItem(withTitle: LocalSave.historyTitle, action: #selector(showHistory), keyEquivalent: "").target = self
 
         let vaultsItem = NSMenuItem(title: "Switch Vault", action: nil, keyEquivalent: "")
         vaultsItem.submenu = vaultsMenu
@@ -53,7 +67,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         vaultsMenuItem = vaultsItem
         fillVaultsMenu()
 
-        let clipboardItem = NSMenuItem(title: "Save Clipboard As", action: nil, keyEquivalent: "")
+        let clipboardItem = NSMenuItem(title: LocalSave.clipboardTitle, action: nil, keyEquivalent: "")
         clipboardItem.submenu = clipboardMenu
         menu.addItem(clipboardItem)
         fillClipboardMenu()
@@ -137,7 +151,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// reactions given on sites are recorded now.
     func menuNeedsUpdate(_ menu: NSMenu) {
         fillVaultsMenu()
-        buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : "Show Button"
+        buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : LocalSave.showButtonTitle
         recordingItem?.showSetting()
         checkForUpdatesItem?.title = parts.updateController.menuItemTitle
     }

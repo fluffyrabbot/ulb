@@ -2,11 +2,16 @@
 
 import AppKit
 import LikeButtonCore
+import Observation
 
 /// The person's macOS UI preferences, kept in user defaults.
 ///
 /// Settings shared with the native messaging host live in `HostSettingsStore` (`settings.json`).
-struct Preferences {
+struct Preferences: Observable {
+    // Copies handed to the menu, setup and History share the registrar. The
+    // existing defaults key remains the single source of button visibility.
+    private let observation = ObservationRegistrar()
+
     static let clickActionKey = "ClickAction"
     static let buttonOriginKey = "ButtonOrigin"
     static let buttonOrientationKey = "ButtonOrientation"
@@ -98,8 +103,16 @@ struct Preferences {
 
     /// Whether the floating reaction button is shown on launch and across launches.
     var isButtonVisible: Bool {
-        get { defaults.object(forKey: Self.isButtonVisibleKey) as? Bool ?? true }
-        nonmutating set { defaults.set(newValue, forKey: Self.isButtonVisibleKey) }
+        get {
+            observation.access(self, keyPath: \.isButtonVisible)
+            return defaults.object(forKey: Self.isButtonVisibleKey) as? Bool ?? true
+        }
+        nonmutating set {
+            guard isButtonVisible != newValue else { return }
+            observation.withMutation(of: self, keyPath: \.isButtonVisible) {
+                defaults.set(newValue, forKey: Self.isButtonVisibleKey)
+            }
+        }
     }
 
     /// The last archival profile applied in Getting Started, kept only as a highlight hint.

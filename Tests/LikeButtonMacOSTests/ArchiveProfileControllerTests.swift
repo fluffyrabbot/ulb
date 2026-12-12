@@ -393,6 +393,48 @@ import Testing
         #expect(next.store.reactions() == Reaction.standard)
     }
 
+    @Test func closingWhileASaveIsPendingKeepsTheClickAndReopeningRespectsManualChanges() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        let window = GettingStartedWindow(
+            catalog: fixture.catalog, chooseReactions: {},
+            connection: BrowserConnection(settings: fixture.temporary.settings, registration: .noBrowserFound) { .init() },
+            recording: fixture.recordingController,
+            storeLocation: StoreLocationController(
+                directory: fixture.temporary.store.rootDirectory,
+                setting: StoreLocationSetting(settings: fixture.temporary.settings)
+            ),
+            profileController: fixture.controller, showSettings: { _ in }, showHistory: {}
+        )
+        defer { window.close() }
+        let content = try #require(window.contentView)
+        let size = content.fittingSize
+        await fixture.history.waitUntilShown()
+        for profile in ArchiveProfile.all {
+            window.state.select(profile, using: fixture.controller)
+            #expect(window.state.pendingProfile == profile)
+            window.close()
+            await window.state.application?.value
+            #expect(fixture.controller.activeProfile == profile)
+            #expect(fixture.history.isButtonVisible == profile.showsFloatingButton)
+            let visible = fixture.history.isButtonVisible
+            let guidance = LocalSave.instruction(buttonVisible: visible)
+            #expect(guidance.contains(visible ? "Drop a file" : "Save Clipboard As"))
+            fixture.preferences.isButtonVisible.toggle()
+            let before = fixture.recordingController.choice
+            window.reopen(offering: nil)
+            content.layoutSubtreeIfNeeded()
+            #expect(content.fittingSize == size)
+            #expect(window.state.pendingProfile == nil)
+            #expect(fixture.history.isButtonVisible != visible)
+            #expect(LocalSave.instruction(buttonVisible: fixture.history.isButtonVisible) != guidance)
+            #expect(fixture.recordingController.choice == before)
+        }
+    }
+
     @Test func offeringProfileInGettingStartedDoesNotMutateUntilApplied() throws {
         let fixture = try makeFixture()
         defer {

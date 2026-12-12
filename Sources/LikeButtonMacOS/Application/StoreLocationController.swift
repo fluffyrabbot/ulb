@@ -45,6 +45,9 @@ enum StoreLocationChange: Equatable {
 @MainActor
 @Observable
 final class StoreLocationController {
+    static let folderTitle = "Archive folder"
+    static let finderTitle = "Show in Finder"
+
     /// The folder the running application keeps its items in.
     private(set) var directory: URL
     /// Whether the items are being moved to another folder.

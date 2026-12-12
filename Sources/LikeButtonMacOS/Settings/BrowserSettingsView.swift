@@ -112,10 +112,7 @@ struct BrowserSettingsView: View {
             }
             Section {
                 if recording.showsNotice { notice }
-                Toggle(isOn: $recording.isRecording) {
-                    Text(Self.recordingTitle)
-                    Text("What you give with a site’s own control. Off, nothing is recorded, and each choice below stays as it is.")
-                }
+                SiteRecordingToggle(recording: recording)
             }
             // Compact rows for all seven sites inside one grouped form row so the pane
             // fits comfortably on small displays even while the initial notice is visible.
@@ -331,6 +328,21 @@ private struct CaptureBarSettingsSheet: View {
         }
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The same choice as the menu bar command, including the per-site defaults
+/// that are kept when the main switch is off.
+struct SiteRecordingToggle: View {
+    @Bindable var recording: RecordingController
+
+    var body: some View {
+        Toggle(isOn: $recording.isRecording) {
+            Text(BrowserSettingsView.recordingTitle)
+            Text("Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

@@ -83,7 +83,7 @@ private final class SystemPermission {
 
         #expect(
             GettingStartedView.followUpSteps(for: .manualFolders, offering: permissions)
-                == [.dragOntoButton, .location, .startAtLogin, .permission(id: "offered")]
+                == [.browser, .location, .startAtLogin, .permission(id: "offered")]
         )
         let emphases: [OnboardingEmphasis?] = [nil] + OnboardingEmphasis.allCases.map(Optional.some)
         for emphasis in emphases {

@@ -56,7 +56,7 @@ final class GettingStartedWindow: NSWindow {
     static let menuTitle = "Getting Started…"
     let state: GettingStartedState
 
-    /// - Parameter chooseReactions: opens the choosing of the button's reactions.
+    /// - Parameter chooseReactions: edits individual reactions in Settings.
     init(
         catalog: ReactionCatalog,
         chooseReactions: @escaping () -> Void,
@@ -67,7 +67,8 @@ final class GettingStartedWindow: NSWindow {
         permissions: [SettingsPermissionController] = [],
         profileController: ArchiveProfileController? = nil,
         offeredProfile: ArchiveProfile? = nil,
-        openArchiveSettings: (() -> Void)? = nil,
+        showSettings: ((SettingsPane) -> Void)? = nil,
+        showHistory: (() -> Void)? = nil,
         mcpCommand: String? = nil
     ) {
         let state = GettingStartedState(offeredProfile: offeredProfile)
@@ -91,7 +92,8 @@ final class GettingStartedWindow: NSWindow {
             permissions: permissions,
             profileController: profileController,
             state: state,
-            openArchiveSettings: openArchiveSettings,
+            showSettings: showSettings,
+            showHistory: showHistory,
             mcpCommand: mcpCommand
         ) { [weak self] in
             self?.close()
@@ -122,7 +124,8 @@ struct GettingStartedView: View {
     let permissions: [SettingsPermissionController]
     let profileController: ArchiveProfileController?
     @Bindable var state: GettingStartedState
-    let openArchiveSettings: (() -> Void)?
+    let showSettings: ((SettingsPane) -> Void)?
+    let showHistory: (() -> Void)?
     let mcpCommand: String?
     let done: () -> Void
 
@@ -134,11 +137,9 @@ struct GettingStartedView: View {
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
 
-    /// The most the steps take of the window's height before they scroll: the screen's
-    /// visible height less the title bar, the Done button and a margin, so that Done stays
-    /// on screen.
+    /// Keep local saving and Done visible, even on a small laptop display.
     static func maximumStepsHeight(screenHeight: CGFloat) -> CGFloat {
-        max(screenHeight - 140, 320)
+        max(screenHeight - 188, 240)
     }
 
     var body: some View {
@@ -151,18 +152,7 @@ struct GettingStartedView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: Self.maximumStepsHeight(screenHeight: NSScreen.main?.visibleFrame.height ?? 800))
             Divider()
-            HStack {
-                Spacer()
-                Button("Done") {
-                    // Leaving the switch on, having read what it does, answers the notice.
-                    if recording.showsNotice { recording.keepRecording() }
-                    done()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(state.pendingProfile != nil)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            localSave
         }
         .frame(width: Self.width)
         .fixedSize(horizontal: false, vertical: true)
@@ -171,6 +161,37 @@ struct GettingStartedView: View {
             loginItem.refresh()
             for permission in permissions { permission.refresh() }
         }
+    }
+
+    /// This stays in view while the user explores setups. The menu and a
+    /// setup can both change the current visibility of the floating button.
+    private var localSave: some View {
+        let visible = recording.preferences.isButtonVisible
+        return VStack(alignment: .leading, spacing: 7) {
+            Label("Save locally", systemImage: visible ? "hand.draw" : "doc.on.clipboard")
+                .font(.headline)
+            Text(catalog.countsLoaded && catalog.reactions.isEmpty
+                 ? "Choose a setup or edit your reactions before saving."
+                 : LocalSave.instruction(buttonVisible: visible))
+                .lineLimit(2, reservesSpace: true)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if let showHistory {
+                    Button(LocalSave.historyTitle, action: showHistory)
+                }
+                Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
+                    .disabled(storeLocation.isMoving)
+                Spacer()
+                Button("Done") {
+                    if recording.showsNotice { recording.keepRecording() }
+                    done()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(state.pendingProfile != nil)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 
     private var steps: some View {
@@ -195,16 +216,18 @@ struct GettingStartedView: View {
                 offeredBanner(for: offered)
             }
 
-            Step(number: 1, title: "Choose a starting setup") {
+            Step(number: 1, title: "Choose a setup (optional)") {
                 Text("One click changes your button, site recording and History settings immediately. Saved files and custom folders stay in place.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                profileGrid
                 setupStatus
+                profileGrid
                 HStack(spacing: 10) {
-                    ButtonPreview(catalog: catalog)
-                    Button("Customize Reactions…") { chooseReactions() }
+                    Button("Edit Reactions…") { chooseReactions() }
                         .disabled(state.pendingProfile != nil)
+                    Text("Change individual reactions without applying a setup.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -285,7 +308,7 @@ struct GettingStartedView: View {
         }
         if let outcome = profileController?.lastOutcome { return outcome }
         if let profile = profileController?.activeProfile { return "Last applied setup · \(profile.title)" }
-        return "You can also keep your current settings and edit individual reactions."
+        return "Keep your current settings by choosing Done."
     }
 
     private var profileGrid: some View {
@@ -302,7 +325,7 @@ struct GettingStartedView: View {
         return Button {
             if let profileController { state.select(profile, using: profileController) }
         } label: {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(profile.title)
                         .font(.subheadline.weight(.semibold))
@@ -328,7 +351,7 @@ struct GettingStartedView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(9)
+            .padding(7)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045), in: shape)
             .overlay {
@@ -384,60 +407,21 @@ struct GettingStartedView: View {
 
     private var emphasis: OnboardingEmphasis? { profileController?.activeProfile?.onboardingEmphasis }
 
-    /// The steps a starting setup's emphasis puts after the choice of the setup.
+    /// Keep the optional browser and archive controls in the same place as
+    /// the setup changes. The developer setup also offers the local MCP command.
     static func setupSteps(for emphasis: OnboardingEmphasis?) -> [GettingStartedStep] {
-        switch emphasis {
-        case .manualFolders: [.dragOntoButton, .location]
-        case .modelContextServer: [.assistant, .browser(showsRecordingToggle: false), .location]
-        case .browserAndImport: [.browser(showsRecordingToggle: true), .archiveImport, .location]
-        case .clipboardAndReview: [.clipboard, .browser(showsRecordingToggle: false), .location]
-        case .visualCapture: [.verticalButton, .browser(showsRecordingToggle: false), .location]
-        case .shoppingWishlists: [.products, .browser(showsRecordingToggle: false), .location]
-        case nil, .reactionsAndCard: [.dragOntoButton, .browser(showsRecordingToggle: false), .recording, .location]
-        }
+        (emphasis == .modelContextServer ? [.assistant] : []) + [.browser, .location]
     }
 
     @ViewBuilder
     private func followUpStep(_ step: GettingStartedStep, number: Int) -> some View {
         switch step {
-        case .dragOntoButton:
-            dragStep(number: number, description: "Drop an image, a file, a link or text on a reaction to save it there. Click a reaction to open the history; drag the button to move it.")
         case .assistant:
             mcpStep(number: number)
-        case .browser(let showsRecordingToggle):
-            browserStep(number: number, showsRecordingToggle: showsRecordingToggle)
-        case .archiveImport:
-            archiveImportStep(number: number)
-        case .clipboard:
-            Step(number: number, title: "Click to save your clipboard") {
-                Text("Clicking a reaction on the button saves the clipboard there with source application and page provenance noted. Press Command-R in the history for Review triage.")
-                    .foregroundStyle(.secondary)
-            }
-        case .verticalButton:
-            Step(number: number, title: "Drop images onto the vertical button") {
-                Text("The button sits vertically along the edge of your screen; drag images, links or files onto a reaction, or right-click images in the browser. History opens as a compact square grid by site.")
-                    .foregroundStyle(.secondary)
-            }
-        case .products:
-            Step(number: number, title: "Save products from any store") {
-                Text("Right-click any product page or press Control-Shift-L to save its photo, price snapshot and clean link. Checkout and payment pages are excluded automatically, and History groups items by store.")
-                    .foregroundStyle(.secondary)
-            }
-        case .recording:
-            Step(number: number, title: "Choose what is recorded") {
-                Text(BrowserSettingsView.noticeText)
-                    .foregroundStyle(.secondary)
-                Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
-                    .disabled(state.pendingProfile != nil)
-            }
+        case .browser:
+            browserStep(number: number)
         case .location:
-            locationStep(
-                number: number,
-                extraNote: emphasis == .manualFolders
-                    ? "Site recording is off, and the browser extension is optional for manual right-click saving."
-                    : nil,
-                showsArchiveImport: Self.showsArchiveImport(for: emphasis)
-            )
+            locationStep(number: number)
         case .startAtLogin:
             startAtLoginStep(number: number)
         case .permission(let id):
@@ -447,18 +431,21 @@ struct GettingStartedView: View {
         }
     }
 
-    private func dragStep(number: Int, description: String) -> some View {
-        Step(number: number, title: "Drag anything onto the button") {
-            Text(description)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private func browserStep(number: Int, showsRecordingToggle: Bool) -> some View {
-        Step(number: number, title: "Connect your browser") {
+    private func browserStep(number: Int) -> some View {
+        Step(number: number, title: "Browser saving (optional)") {
+            SiteRecordingToggle(recording: recording)
+                .disabled(state.pendingProfile != nil)
+            if recording.showsNotice {
+                Text(BrowserSettingsView.noticeText)
+                    .foregroundStyle(.secondary)
+            }
             BrowserConnectionView(connection: connection, showsAdvancedControls: false)
-            if showsRecordingToggle {
-                Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
+            if emphasis == .shoppingWishlists {
+                Text("With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.")
+                    .foregroundStyle(.secondary)
+            }
+            if let showSettings {
+                Button("Browser Settings…") { showSettings(.browser) }
                     .disabled(state.pendingProfile != nil)
             }
         }
@@ -546,40 +533,28 @@ struct GettingStartedView: View {
         }
     }
 
-    private func archiveImportStep(number: Int) -> some View {
-        Step(number: number, title: "Backfill existing likes and stars") {
-            Text("Import an X like.js archive, GitHub Stars JSON, Bluesky Likes JSON or browser bookmarks HTML straight into your folders.")
+    private func locationStep(number: Int) -> some View {
+        Step(number: number, title: StoreLocationController.folderTitle) {
+            Text(verbatim: storeLocation.displayedPath)
+                .textSelection(.enabled)
                 .foregroundStyle(.secondary)
-            if let openArchiveSettings {
-                Button("Open Archive Import…") { openArchiveSettings() }
+            switch emphasis {
+            case .browserAndImport:
+                Text("Import bookmarks, likes or stars from an exported file.")
+            case .clipboardAndReview:
+                Text("In History, press Command-R to review the items you saved.")
+            case .visualCapture:
+                Text("In History, group images by site to see where you found them.")
+            default:
+                EmptyView()
             }
-        }
-    }
-
-    private func locationStep(number: Int, extraNote: String?, showsArchiveImport: Bool) -> some View {
-        Step(number: number, title: "Find your items") {
-            Text("They are kept in \(storeLocation.displayedPath), one folder to each reaction.")
-                .foregroundStyle(.secondary)
-            if let extraNote {
-                Text(extraNote)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            HStack {
-                Button("Show in Finder") { storeLocation.showInFinder() }
-                Button("Change…") { storeLocation.chooseFolder() }
-                    .disabled(storeLocation.isMoving || state.pendingProfile != nil)
-                if showsArchiveImport, let openArchiveSettings {
-                    Button("Archive Import…") { openArchiveSettings() }
+            if let showSettings {
+                HStack {
+                    Button("General Settings…") { showSettings(.general) }
+                    Button(SettingsPane.archive.title + "…") { showSettings(.archive) }
                 }
+                .disabled(storeLocation.isMoving || state.pendingProfile != nil)
             }
-        }
-    }
-
-    static func showsArchiveImport(for emphasis: OnboardingEmphasis?) -> Bool {
-        switch emphasis {
-        case .modelContextServer, .clipboardAndReview: true
-        default: false
         }
     }
 
@@ -630,15 +605,9 @@ struct GettingStartedView: View {
 
 /// A step of the Getting Started window after the choice of a starting setup.
 enum GettingStartedStep: Hashable {
-    case dragOntoButton
     /// Connecting an AI assistant over the Model Context Protocol.
     case assistant
-    case browser(showsRecordingToggle: Bool)
-    case archiveImport
-    case clipboard
-    case verticalButton
-    case products
-    case recording
+    case browser
     /// Where the items are kept.
     case location
     case startAtLogin

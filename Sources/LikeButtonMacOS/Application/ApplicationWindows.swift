@@ -304,7 +304,7 @@ final class ApplicationWindows {
             )
             gettingStartedWindow = GettingStartedWindow(
                 catalog: parts.catalog,
-                chooseReactions: { [weak self] in self?.showReactionPicker() },
+                chooseReactions: { [weak self] in self?.showReactions() },
                 connection: parts.browserConnection,
                 recording: parts.recordingController,
                 storeLocation: parts.storeLocation,
@@ -312,7 +312,8 @@ final class ApplicationWindows {
                 permissions: parts.permissions,
                 profileController: profileController,
                 offeredProfile: offeredProfile,
-                openArchiveSettings: { [weak self] in self?.showSettings(at: .archive) }
+                showSettings: { [weak self] pane in self?.showSettings(at: pane) },
+                showHistory: { [weak self] in self?.showHistory(section: .all) }
             )
         } else {
             gettingStartedWindow?.reopen(offering: offeredProfile)

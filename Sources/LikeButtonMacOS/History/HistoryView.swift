@@ -421,13 +421,20 @@ struct HistoryContent: View {
     }
 
     @ViewBuilder private var mainContent: some View {
-        if history.visibleItems.isEmpty, (history.isQueryPending || !history.catalog.countsLoaded) {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if history.visibleItems.isEmpty {
+        if let empty = EmptyHistoryContent.forHistory(history) {
             Group {
-                if !history.searchText.isEmpty {
-                    ContentUnavailableView.search(text: history.searchText)
-                } else if history.hasActiveVisualFilter {
+                switch empty {
+                case .loading:
+                    ProgressView(history.searchText.isEmpty ? "Loading History…" : "Searching…")
+                case .search(let query):
+                    ContentUnavailableView {
+                        Label("No Search Results", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("No items in this section match “\(query)”.")
+                    } actions: {
+                        Button("Clear Search") { searchBinding.wrappedValue = "" }
+                    }
+                case .visualFilter:
                     ContentUnavailableView {
                         Label("No Matching Images", systemImage: "paintpalette")
                     } description: {
@@ -437,7 +444,7 @@ struct HistoryContent: View {
                             history.visualFilter = VisualFilter()
                         }
                     }
-                } else if history.hasActiveEntityFilter {
+                case .entityFilter:
                     ContentUnavailableView {
                         Label("No Matching Items", systemImage: "tag")
                     } description: {
@@ -447,17 +454,23 @@ struct HistoryContent: View {
                             history.entityFilter = EntityFilter()
                         }
                     }
-                } else {
-                    let notice = EmptySectionNotice(of: history.section, reaction: history.catalog.reaction)
+                case .section(let notice):
                     ContentUnavailableView {
                         Label(notice.title, systemImage: notice.symbolName)
                     } description: {
                         Text(notice.description)
                     } actions: {
                         if let reaction = notice.folderReaction {
-                            Button("Show in Finder") {
+                            Button(StoreLocationController.finderTitle) {
                                 history.desktop.revealInFinder([history.store.folder(of: reaction)])
                             }
+                        } else if history.section == .all {
+                            Button(StoreLocationController.finderTitle) {
+                                history.desktop.revealInFinder([history.store.rootDirectory])
+                            }
+                        }
+                        if history.section != .all {
+                            Button("Show All Items") { history.section = .all }
                         }
                     }
                 }

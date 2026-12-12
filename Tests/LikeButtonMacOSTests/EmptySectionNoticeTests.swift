@@ -24,6 +24,46 @@ import LikeButtonCore
         #expect(everything.folderReaction == nil)
     }
 
+    @Test func hiddenButtonGuidanceUsesTheMenuAndNamesTheChosenReaction() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        for section in [HistorySection.all, .reaction(reactions[4].id), .reaction("gone")] {
+            let empty = EmptySectionNotice(of: section, buttonVisible: false, reaction: catalog.reaction)
+            #expect(empty.description.contains("Save Clipboard As"))
+            #expect(!empty.description.contains("floating button"))
+            if section == .reaction(reactions[4].id) {
+                #expect(empty.description.contains(reactions[4].title))
+                #expect(empty.folderReaction == reactions[4])
+            }
+        }
+    }
+
+    @Test func loadingAnEmptyArchiveAndAnEmptySectionAreDistinctFromAnUnmatchedSearch() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, cleanup) = try temporaryPreferences()
+        defer { cleanup() }
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog, preferences: preferences)
+        #expect(EmptyHistoryContent.forHistory(history) == .loading)
+        await history.waitUntilShown()
+        #expect(EmptyHistoryContent.forHistory(history) == .section(.ofEverything))
+        preferences.isButtonVisible = false
+        let hidden = EmptySectionNotice(of: .all, buttonVisible: false, reaction: catalog.reaction)
+        #expect(EmptyHistoryContent.forHistory(history) == .section(hidden))
+        history.section = .reaction(reactions[4].id)
+        #expect(EmptyHistoryContent.forHistory(history) == .loading)
+        await history.waitUntilShown()
+        let section = EmptySectionNotice(of: history.section, buttonVisible: false, reaction: catalog.reaction)
+        #expect(EmptyHistoryContent.forHistory(history) == .section(section))
+        history.searchText = "no matches"
+        #expect(EmptyHistoryContent.forHistory(history) == .loading)
+        await history.waitUntilShown()
+        #expect(EmptyHistoryContent.forHistory(history) == .search("no matches"))
+        history.searchText = ""
+        await history.waitUntilShown()
+        #expect(EmptyHistoryContent.forHistory(history) == .section(section))
+    }
+
     /// The report this guards against: an empty reaction said what an empty history
     /// says, of the button and of some reaction's folder, and not which.
     @Test func anEmptyReactionIsNamedAndOffersItsFolder() throws {

@@ -20,11 +20,20 @@ struct EmptySectionNotice: Equatable {
         folderReaction: nil
     )
 
+    private static var withButtonHidden: EmptySectionNotice {
+        EmptySectionNotice(
+            title: ofEverything.title,
+            symbolName: ofEverything.symbolName,
+            description: LocalSave.instruction(buttonVisible: false),
+            folderReaction: nil
+        )
+    }
+
     /// - Parameter reaction: gives the reaction of an identifier, as a catalog does.
-    init(of section: HistorySection, reaction: (ReactionID) -> Reaction?) {
+    init(of section: HistorySection, buttonVisible: Bool = true, reaction: (ReactionID) -> Reaction?) {
         switch section {
         case .all:
-            self = .ofEverything
+            self = buttonVisible ? .ofEverything : .withButtonHidden
         case .products:
             self.init(
                 title: "No products yet",
@@ -34,7 +43,7 @@ struct EmptySectionNotice: Equatable {
             )
         case .reaction(let identifier):
             guard let reaction = reaction(identifier) else {
-                self = .ofEverything
+                self = buttonVisible ? .ofEverything : .withButtonHidden
                 return
             }
             if let external = reaction.externalIdentifier.flatMap(ExternalReaction.init(rawValue:)) {
@@ -49,7 +58,9 @@ struct EmptySectionNotice: Equatable {
                 self.init(
                     title: "Nothing under \(reaction.title) yet",
                     symbolName: "tray",
-                    description: "Drag an image, a link, a file or text onto \(reaction.title) on the floating button, or put a file into its folder.",
+                    description: buttonVisible
+                        ? "Drag an image, a link, a file or text onto \(reaction.title) on the floating button, or put a file into its folder."
+                        : LocalSave.instruction(buttonVisible: false, reaction: reaction.title),
                     folderReaction: reaction
                 )
             }
@@ -96,5 +107,29 @@ struct EmptySectionNotice: Equatable {
         self.symbolName = symbolName
         self.description = description
         self.folderReaction = folderReaction
+    }
+}
+
+/// Pending work takes precedence over any empty state from the previous
+/// section or query. Once settled, offer an action that can change this result.
+enum EmptyHistoryContent: Equatable {
+    case loading
+    case search(String)
+    case visualFilter
+    case entityFilter
+    case section(EmptySectionNotice)
+
+    @MainActor
+    static func forHistory(_ history: History) -> Self? {
+        guard history.visibleItems.isEmpty else { return nil }
+        if history.isQueryPending || !history.catalog.countsLoaded { return .loading }
+        if !history.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .search(history.searchText)
+        }
+        if history.hasActiveVisualFilter { return .visualFilter }
+        if history.hasActiveEntityFilter { return .entityFilter }
+        return .section(EmptySectionNotice(
+            of: history.section, buttonVisible: history.isButtonVisible, reaction: history.catalog.reaction
+        ))
     }
 }

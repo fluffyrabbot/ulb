@@ -640,13 +640,13 @@ import LikeButtonHost
         #expect(ulbServer["command"] as? String == executable)
         #expect(ulbServer["args"] as? [String] == ["serve-mcp"])
 
-        #expect(GettingStartedView.showsArchiveImport(for: .clipboardAndReview) == true)
-        #expect(GettingStartedView.showsArchiveImport(for: .modelContextServer) == true)
-        #expect(GettingStartedView.showsArchiveImport(for: .manualFolders) == false)
-        #expect(GettingStartedView.showsArchiveImport(for: .browserAndImport) == false)
-        #expect(GettingStartedView.showsArchiveImport(for: .visualCapture) == false)
-        #expect(GettingStartedView.showsArchiveImport(for: .shoppingWishlists) == false)
-        #expect(GettingStartedView.showsArchiveImport(for: .reactionsAndCard) == false)
+        for setup in ArchiveProfile.all {
+            let steps = GettingStartedView.setupSteps(for: setup.onboardingEmphasis)
+            #expect(steps.filter { $0 == .location }.count == 1)
+            #expect(steps.filter { $0 == .browser }.count == 1)
+            #expect(steps.contains(.assistant) == (setup.onboardingEmphasis == .modelContextServer))
+        }
+        #expect(SettingsPane.archive.title == "Import & Export")
 
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()
@@ -687,7 +687,7 @@ import LikeButtonHost
             recording: recording,
             storeLocation: storeLocation,
             profileController: profileController,
-            openArchiveSettings: {}
+            showSettings: { _ in }, showHistory: {}
         )
         defer { researchWindow.close() }
         let researchContent = try #require(researchWindow.contentView)
@@ -704,7 +704,7 @@ import LikeButtonHost
             recording: recording,
             storeLocation: storeLocation,
             profileController: profileController,
-            openArchiveSettings: {}
+            showSettings: { _ in }, showHistory: {}
         )
         defer { devWindow.close() }
         let devContent = try #require(devWindow.contentView)
@@ -721,7 +721,7 @@ import LikeButtonHost
             recording: recording,
             storeLocation: storeLocation,
             profileController: profileController,
-            openArchiveSettings: {}
+            showSettings: { _ in }, showHistory: {}
         )
         defer { shoppingWindow.close() }
         let shoppingContent = try #require(shoppingWindow.contentView)

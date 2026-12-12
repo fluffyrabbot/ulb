@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import os
 import Testing
 import LikeButtonCore
@@ -24,7 +25,15 @@ import LikeButtonCore
         windows.installPanel(contextMenu: nil)
         #expect(windows.isButtonVisible == true)
 
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            #expect(parts.history.isButtonVisible)
+        } onChange: {
+            changed.withLock { $0 = true }
+        }
         windows.toggleButton()
+        #expect(changed.withLock { $0 })
+        #expect(!parts.history.isButtonVisible)
         #expect(windows.isButtonVisible == false)
         #expect(preferences.isButtonVisible == false)
         #expect(Preferences(defaults: preferences.defaults).isButtonVisible == false)
@@ -37,6 +46,54 @@ import LikeButtonCore
         relaunched.toggleButton()
         #expect(relaunched.isButtonVisible == true)
         #expect(preferences.isButtonVisible == true)
+    }
+
+    @Test func aLocalDropAndHiddenButtonClipboardSaveCanBeFoundInHistoryAndFinder() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        var revealed: [[URL]] = []
+        let desktop = Desktop(revealInFinder: { revealed.append($0) })
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory, settings: temporary.settings, preferences: preferences, desktop: desktop
+        )
+        defer { parts.stop() }
+        let windows = ApplicationWindows(parts: parts)
+        await parts.history.waitUntilShown()
+        let reaction = try #require(parts.catalog.buttonReactions.first)
+        let originalChoice = parts.recordingController.choice
+        let file = temporary.directory.appending(path: "Sample.txt")
+        try Data("From a local drop".utf8).write(to: file)
+        let drop = temporaryPasteboard([(.fileURL, Data(file.absoluteString.utf8))])
+        let clipboard = temporaryPasteboard([(.string, Data("From a local clipboard".utf8))])
+        defer {
+            drop.releaseGlobally()
+            clipboard.releaseGlobally()
+        }
+        let saved = await parts.captureController.save(
+            contentsOf: drop, reaction: reaction, method: .drop, application: nil
+        ).value
+        #expect(saved.count == 1)
+        await parts.history.waitUntilShown()
+        #expect(parts.history.visibleItemIDs == saved.map(\.id))
+        windows.setButtonVisible(false)
+        #expect(!parts.history.isButtonVisible)
+        #expect(parts.captureController.saveClipboard(clipboard, under: reaction) == .saved)
+        #expect(parts.captureController.saveClipboard(clipboard, under: reaction) == .alreadySaved)
+        await parts.history.waitUntilShown()
+        let items = parts.history.visibleItems
+        #expect(items.count == 2)
+        #expect(Set(items.map(\.id)).count == 2)
+        for item in items {
+            let url = parts.store.fileURL(of: item)
+            HistoryActions.showInFinder([item], in: parts.history)
+            #expect(revealed.last == [url])
+            #expect(FileManager.default.fileExists(atPath: url.path))
+            #expect(url.deletingLastPathComponent().standardizedFileURL == parts.store.folder(of: reaction).standardizedFileURL)
+        }
+        parts.storeLocation.showInFinder()
+        #expect(revealed.last == [parts.store.rootDirectory])
+        #expect(parts.recordingController.choice == originalChoice)
     }
 
     @Test func firstLaunchShowsGettingStartedWithoutHijackingWithReactionPicker() throws {

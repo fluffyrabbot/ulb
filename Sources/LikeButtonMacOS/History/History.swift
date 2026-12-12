@@ -321,6 +321,7 @@ final class History {
     @ObservationIgnored private var isRediscoverAvailable: @MainActor @Sendable () -> Bool = { true }
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
     @ObservationIgnored private let preferences: Preferences?
+    var isButtonVisible: Bool { preferences?.isButtonVisible ?? true }
     @ObservationIgnored private let settings: HostSettingsStore?
     @ObservationIgnored private var storeGeneration: UInt64 = 0
     @ObservationIgnored private let lifecycle = OSAllocatedUnfairLock(initialState: LifecycleState())

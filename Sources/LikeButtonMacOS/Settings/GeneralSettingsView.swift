@@ -202,13 +202,13 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
-            Section("Archive folder") {
+            Section(StoreLocationController.folderTitle) {
                 LabeledContent {
                     if storeLocation.isMoving {
                         ProgressView().controlSize(.small)
                     } else {
                         HStack(spacing: 8) {
-                            Button("Show in Finder") { storeLocation.showInFinder() }
+                            Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
                             Button("Change…") { storeLocation.chooseFolder() }
                         }
                     }
