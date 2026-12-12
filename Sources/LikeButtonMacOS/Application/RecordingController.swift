@@ -16,6 +16,7 @@ import Observation
 final class RecordingController {
     let settings: HostSettingsStore
     let preferences: Preferences
+    private(set) var recordingError: String?
 
     init(settings: HostSettingsStore = .resolved(), preferences: Preferences = Preferences()) {
         self.settings = settings
@@ -34,8 +35,13 @@ final class RecordingController {
         get { choice.isRecording }
         set {
             withMutation(keyPath: \.choice) {
-                settings.mutateLoggingFailure { $0.recordsExternalReactions = newValue }
-                preferences.hasAnsweredRecordingNotice = true
+                do {
+                    try settings.mutate { $0.recordsExternalReactions = newValue }
+                    preferences.hasAnsweredRecordingNotice = true
+                    recordingError = nil
+                } catch {
+                    recordingError = "Couldn’t save your recording choice. Check the setting and try again."
+                }
             }
         }
     }
@@ -99,19 +105,17 @@ final class RecordingController {
     /// answered.
     var showsNotice: Bool {
         access(keyPath: \.choice)
-        return !preferences.hasAnsweredRecordingNotice
+        // A setup can turn recording off without answering a notice. Only
+        // offer Keep Recording when there are reactions to keep.
+        return !preferences.hasAnsweredRecordingNotice && !choice.recorded.isEmpty
     }
 
-    /// Answers the notice by leaving everything recorded.
+    /// The explicit Keep Recording button leaves the current site choices intact.
     func keepRecording() {
-        withMutation(keyPath: \.choice) { preferences.hasAnsweredRecordingNotice = true }
-    }
-
-    /// Applies a complete recording choice atomically and marks the recording notice answered.
-    func apply(_ newChoice: RecordingChoice) {
+        guard showsNotice else { return }
         withMutation(keyPath: \.choice) {
-            settings.mutateLoggingFailure { $0.recordingChoice = newChoice }
             preferences.hasAnsweredRecordingNotice = true
+            recordingError = nil
         }
     }
 

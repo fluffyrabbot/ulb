@@ -182,12 +182,10 @@ struct GettingStartedView: View {
                 Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
                     .disabled(storeLocation.isMoving)
                 Spacer()
-                Button("Done") {
-                    if recording.showsNotice { recording.keepRecording() }
-                    done()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(state.pendingProfile != nil)
+                // Done only closes the window. A recording choice is separate.
+                Button("Done", action: done)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(state.pendingProfile != nil)
             }
         }
         .padding(.horizontal, 20)

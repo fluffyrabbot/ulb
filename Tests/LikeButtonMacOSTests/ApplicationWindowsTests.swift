@@ -121,6 +121,30 @@ import LikeButtonCore
         #expect(!preferences.hasAnsweredRecordingNotice)
     }
 
+    @Test func doneClosesSetupWithoutAnsweringTheRecordingNotice() throws {
+        let temporary = try TemporaryStore()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory, settings: temporary.settings, preferences: preferences
+        )
+        defer { parts.stop() }
+        let windows = ApplicationWindows(parts: parts)
+        windows.showGettingStartedAtFirstLaunch()
+        let window = try #require(windows.gettingStartedWindow)
+        let choice = parts.recordingController.choice
+        #expect(parts.recordingController.showsNotice)
+        #expect(window.isVisible)
+        try pressKey("\r", keyCode: 36, in: window)
+        #expect(!window.isVisible)
+        #expect(preferences.hasShownGettingStarted)
+        #expect(!preferences.hasAnsweredRecordingNotice)
+        #expect(parts.recordingController.choice == choice)
+        windows.showGettingStarted()
+        #expect(parts.recordingController.showsNotice)
+        window.close()
+    }
+
     @Test func aReturningUserCanReopenAndPreviewASetupWithoutChangingTheArchiveOrRecording() async throws {
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()

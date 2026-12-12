@@ -31,5 +31,10 @@ final class RecordingMenuItem: NSMenuItem {
     @objc private func toggleRecording() {
         recording.isRecording.toggle()
         showSetting()
+        if let error = recording.recordingError {
+            let alert = NSAlert()
+            alert.messageText = error
+            alert.runModal()
+        }
     }
 }

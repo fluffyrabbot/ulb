@@ -343,6 +343,10 @@ struct SiteRecordingToggle: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        if let error = recording.recordingError {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

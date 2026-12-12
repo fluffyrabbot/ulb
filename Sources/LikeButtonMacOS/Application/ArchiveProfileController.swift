@@ -103,7 +103,6 @@ final class ArchiveProfileController {
         buttonOrientation.orientation = profile.buttonOrientation
         captureBar?.settingDidChangeElsewhere()
         setButtonVisible(profile.showsFloatingButton)
-        preferences.hasAnsweredRecordingNotice = true
         recordingController.settingsDidChangeElsewhere()
         clipboardOrigin.settingDidChangeElsewhere()
         history.layout = profile.historyLayout

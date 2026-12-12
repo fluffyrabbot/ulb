@@ -251,7 +251,7 @@ private final class Clock: @unchecked Sendable {
         #expect(connection.registrationError == nil)
     }
 
-    @Test @MainActor func gettingStartedSaysEachStepAndDoneAnswersTheNotice() async throws {
+    @Test @MainActor func returnInGettingStartedLeavesTheRecordingNoticeUnanswered() async throws {
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
@@ -274,7 +274,8 @@ private final class Clock: @unchecked Sendable {
 
         // Done is the default button: Return presses it.
         try pressKey("\r", keyCode: 36, in: window)
-        #expect(!recording.showsNotice)
+        #expect(recording.showsNotice)
+        #expect(!preferences.hasAnsweredRecordingNotice)
         #expect(recording.isRecording)
     }
 }

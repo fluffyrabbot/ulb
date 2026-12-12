@@ -180,6 +180,25 @@ import LikeButtonCore
         var count: Int { lock.withLock { number } }
     }
 
+    @Test func aFailedWriteDoesNotAcknowledgeOrReplaceARecordingChoice() throws {
+        let (settings, removeSettings) = try temporaryHostSettings()
+        defer { removeSettings() }
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        let controller = RecordingController(settings: settings, preferences: preferences)
+        let malformed = Data("{broken".utf8)
+        try malformed.write(to: settings.file)
+        controller.isRecording = false
+        #expect(controller.recordingError != nil)
+        #expect(!preferences.hasAnsweredRecordingNotice)
+        #expect(try Data(contentsOf: settings.file) == malformed)
+        try Data("{}".utf8).write(to: settings.file)
+        controller.isRecording = false
+        #expect(controller.recordingError == nil)
+        #expect(preferences.hasAnsweredRecordingNotice)
+        #expect(!settings.read().recordsExternalReactions)
+    }
+
     @Test func theMenuItemIsTheSwitchOverEveryRecordAndShowsHowItStands() throws {
         let (settings, removeSettings) = try temporaryHostSettings()
         defer { removeSettings() }

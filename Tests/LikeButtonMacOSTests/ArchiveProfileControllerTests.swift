@@ -238,6 +238,28 @@ import Testing
         #expect(fixture.clickController.clickAction == clickAction)
     }
 
+    @Test func aSetupDoesNotAnswerOrResetTheSeparateRecordingNotice() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        let manual = try #require(ArchiveProfile.profile(identifiedBy: "manual-vault"))
+        let visual = try #require(ArchiveProfile.profile(identifiedBy: "visual-library"))
+        #expect(await fixture.controller.apply(manual))
+        #expect(!fixture.recordingController.showsNotice)
+        fixture.recordingController.keepRecording()
+        #expect(!fixture.preferences.hasAnsweredRecordingNotice)
+        #expect(await fixture.controller.apply(visual))
+        #expect(fixture.recordingController.showsNotice)
+        fixture.recordingController.keepRecording()
+        #expect(fixture.preferences.hasAnsweredRecordingNotice)
+        #expect(fixture.recordingController.choice == visual.recordingChoice)
+        #expect(await fixture.controller.apply(manual))
+        #expect(await fixture.controller.apply(visual))
+        #expect(!fixture.recordingController.showsNotice)
+    }
+
     @Test func everySetupCanBeAppliedAndDeliberatelyReappliedAfterCustomization() async throws {
         let fixture = try makeFixture()
         defer {
