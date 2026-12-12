@@ -77,15 +77,7 @@ final class ReactionCatalog {
     /// Shows a reading of the store: its reactions, their groups, and how many items each holds.
     func apply(_ snapshot: StoreSnapshot, counts: [ReactionID: Int]) {
         applyCounts(counts)
-        if snapshot.groups != groups { groups = snapshot.groups }
-        let nextReactions = snapshot.reactions.filter { !$0.isExternal }
-        let nextExternal = snapshot.reactions.filter(\.isExternal)
-        guard nextReactions != reactions || nextExternal != externalReactions else { return }
-        ReactionArtwork.invalidatePictures()
-        reactions = nextReactions
-        externalReactions = nextExternal
-        rebuildLookup()
-        notifyObservers()
+        publish(snapshot.reactions, grouped: snapshot.groups)
     }
 
     func applyCounts(_ counts: [ReactionID: Int]) {
@@ -109,13 +101,16 @@ final class ReactionCatalog {
     /// Reads the reactions from their folders again, as after an edit. How many items
     /// each holds is left to the session's next reading.
     func reload(forceNotification: Bool = false) {
-        ReactionArtwork.invalidatePictures()
         let read = store.reactions()
-        let grouped = store.reactionGroups(among: read)
+        publish(read, grouped: store.reactionGroups(among: read), forceNotification: forceNotification)
+    }
+
+    private func publish(_ read: [Reaction], grouped: [ReactionGroup], forceNotification: Bool = false) {
         if grouped != groups { groups = grouped }
         let nextReactions = read.filter { !$0.isExternal }
         let nextExternal = read.filter(\.isExternal)
         guard forceNotification || nextReactions != reactions || nextExternal != externalReactions else { return }
+        ReactionArtwork.invalidatePictures()
         reactions = nextReactions
         externalReactions = nextExternal
         rebuildLookup()
@@ -181,13 +176,49 @@ final class ReactionCatalog {
     /// that changed, or nil if it could not be done.
     @discardableResult
     func apply(_ set: ReactionSet) -> ReactionSetChange? {
-        let change = edit {
-            let change = try store.apply(set)
-            if !change.isEmpty { countsLoaded = false }
-            return change
+        finish(SetEdit(set, in: store), in: session)
+    }
+
+    /// Folder validation, creation, moves to Trash and the read-back can all block.
+    /// Only publish their result to the session that started this edit.
+    func applyForSetup(_ set: ReactionSet) async -> ReactionSetChange? {
+        let target = session
+        let edit = await Task.detached(priority: .userInitiated) { [store = target.store] in
+            SetEdit(set, in: store)
+        }.value
+        return finish(edit, in: target)
+    }
+
+    private struct SetEdit: Sendable {
+        let result: Result<ReactionSetChange, Error>
+        let reactions: [Reaction]
+        let groups: [ReactionGroup]
+
+        init(_ set: ReactionSet, in store: ItemStore) {
+            result = Result { try store.apply(set) }
+            reactions = store.reactions()
+            groups = store.reactionGroups(among: reactions)
         }
-        if let change, !change.removed.isEmpty { forget(change.removed.map(\.id)) }
-        return change
+    }
+
+    private func finish(_ edit: SetEdit, in target: StoreSession) -> ReactionSetChange? {
+        if session === target { lastProblem = nil }
+        if case .success(let change) = edit.result, !change.removed.isEmpty {
+            forget(change.removed.map(\.id), in: target.store)
+        }
+        guard session === target else { return nil }
+        defer { publish(edit.reactions, grouped: edit.groups) }
+        switch edit.result {
+        case .success(let change):
+            if !change.isEmpty {
+                countsLoaded = false
+                session.requestReload()
+            }
+            return change
+        case .failure(let error):
+            lastProblem = (error as? ReactionProblem)?.message ?? error.localizedDescription
+            return nil
+        }
     }
 
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
@@ -250,14 +281,13 @@ final class ReactionCatalog {
             try store.removeReaction(reaction.id, movingItemsTo: destination?.id)
             countsLoaded = false
         }
-        if removed != nil { forget([reaction.id]) }
+        if removed != nil { forget([reaction.id], in: store) }
     }
 
     /// Lets go of what is kept about removed reactions outside their folders: their webhook
     /// bindings, and their places in the store's Context Packs, so that no reaction made
     /// later with one of their identifiers is shared by a pack.
-    private func forget(_ removed: [ReactionID]) {
-        let store = self.store
+    private func forget(_ removed: [ReactionID], in store: ItemStore) {
         let identity = store.identity
         settings.mutateLoggingFailure { hostSettings in
             for identifier in removed { hostSettings.clearWebhookBinding(for: identifier, in: store) }

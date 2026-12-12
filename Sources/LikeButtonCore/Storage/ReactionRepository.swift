@@ -408,8 +408,8 @@ package struct ReactionRepository: Sendable {
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             try verifyReactionSetForMutation()
-            try prepareReactions()
-            let change = ReactionSetChange(applying: set, to: reactions(), itemCount: itemCount)
+            let current = try prepareReactions()
+            let change = ReactionSetChange(applying: set, to: current, itemCount: itemCount)
             guard !change.isEmpty else { return change }
             for entry in change.added {
                 do {

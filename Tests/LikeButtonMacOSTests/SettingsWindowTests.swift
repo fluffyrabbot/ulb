@@ -684,7 +684,7 @@ import LikeButtonHost
         )
 
         let researchProfile = try #require(ArchiveProfile.profile(identifiedBy: "research-queue"))
-        #expect(profileController.apply(researchProfile))
+        #expect(await profileController.apply(researchProfile))
         let researchWindow = GettingStartedWindow(
             catalog: catalog,
             chooseReactions: {},
@@ -701,7 +701,7 @@ import LikeButtonHost
         #expect(researchContent.fittingSize.height > 300)
 
         let devProfile = try #require(ArchiveProfile.profile(identifiedBy: "developer-memory"))
-        #expect(profileController.apply(devProfile))
+        #expect(await profileController.apply(devProfile))
         let devWindow = GettingStartedWindow(
             catalog: catalog,
             chooseReactions: {},
@@ -718,7 +718,7 @@ import LikeButtonHost
         #expect(devContent.fittingSize.height > 300)
 
         let shoppingProfile = try #require(ArchiveProfile.profile(identifiedBy: "shopping-wishlists"))
-        #expect(profileController.apply(shoppingProfile))
+        #expect(await profileController.apply(shoppingProfile))
         let shoppingWindow = GettingStartedWindow(
             catalog: catalog,
             chooseReactions: {},

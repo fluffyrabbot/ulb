@@ -2,6 +2,7 @@
 
 import Foundation
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 
 /// Applies a one-click `ArchiveProfile` across existing preferences, host settings,
@@ -53,9 +54,24 @@ final class ArchiveProfileController {
     /// Applies `profile` to the store and preferences, and says whether it was. Non-empty
     /// and custom reaction folders always remain untouched. A profile whose reactions
     /// cannot be made changes nothing, and `lastOutcome` says why.
-    func apply(_ profile: ArchiveProfile) -> Bool {
-        guard catalog.apply(profile.reactionSet) != nil else {
-            lastOutcome = "\(profile.title) was not applied: \(catalog.lastProblem ?? "its reactions could not be made.")"
+    func apply(_ profile: ArchiveProfile) async -> Bool {
+        let target = catalog.session
+        guard await catalog.applyForSetup(profile.reactionSet) != nil else {
+            let reason = catalog.session === target
+                ? catalog.lastProblem ?? "its reactions could not be made."
+                : "the archive changed."
+            lastOutcome = "\(profile.title) was not applied: \(reason)"
+            return false
+        }
+        // Keep site rules and unrelated browser settings intact under a single file lock.
+        do {
+            try catalog.settings.mutate { settings in
+                if captureBar != nil { settings.captureBar.applyProfileDefaults(from: profile.captureBar) }
+                settings.recordingChoice = profile.recordingChoice
+                settings.notesClipboardOrigin = profile.notesClipboardOrigin
+            }
+        } catch {
+            lastOutcome = "Reactions updated, but \(profile.title) settings could not be saved: \(error.localizedDescription)"
             return false
         }
         catalog.symbolStyle = profile.symbolStyle
@@ -64,10 +80,11 @@ final class ArchiveProfileController {
         case .saveClipboard: .saveClipboard
         }
         buttonOrientation.orientation = profile.buttonOrientation
-        captureBar?.applyProfileDefaults(from: profile.captureBar)
+        captureBar?.settingDidChangeElsewhere()
         setButtonVisible(profile.showsFloatingButton)
-        recordingController.apply(profile.recordingChoice)
-        clipboardOrigin.isNoting = profile.notesClipboardOrigin
+        preferences.hasAnsweredRecordingNotice = true
+        recordingController.settingsDidChangeElsewhere()
+        clipboardOrigin.settingDidChangeElsewhere()
         history.layout = profile.historyLayout
         history.grouping = profile.historyGrouping
         history.itemSize = switch profile.historyDensity {

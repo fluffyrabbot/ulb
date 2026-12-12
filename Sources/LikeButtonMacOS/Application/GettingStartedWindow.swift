@@ -10,9 +10,37 @@ import SwiftUI
 @Observable
 final class GettingStartedState {
     var offeredProfile: ArchiveProfile?
+    private var selection: (profile: ArchiveProfile, session: StoreSession)?
+    @ObservationIgnored private(set) var application: Task<Void, Never>?
+
+    var pendingProfile: ArchiveProfile? { selection?.profile }
+
+    func selectedProfileID(using controller: ArchiveProfileController?) -> String? {
+        pendingProfile?.id ?? controller?.lastAppliedProfileID
+    }
 
     init(offeredProfile: ArchiveProfile? = nil) {
         self.offeredProfile = offeredProfile
+    }
+
+    /// Highlight immediately. Never interrupt a folder edit, but keep only the latest
+    /// choice waiting behind it. Closing the window doesn't cancel an accepted click.
+    func select(_ profile: ArchiveProfile, using controller: ArchiveProfileController) {
+        selection = (profile, controller.catalog.session)
+        guard application == nil else { return }
+        application = Task {
+            defer {
+                selection = nil
+                application = nil
+            }
+            while let current = selection, current.session === controller.catalog.session {
+                let offer = offeredProfile
+                let applied = await controller.apply(current.profile)
+                guard selection?.session === current.session, pendingProfile?.id == current.profile.id else { continue }
+                if applied, offeredProfile == offer { offeredProfile = nil }
+                break
+            }
+        }
     }
 }
 
@@ -122,6 +150,7 @@ struct GettingStartedView: View {
                     done()
                 }
                 .keyboardShortcut(.defaultAction)
+                .disabled(state.pendingProfile != nil)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
@@ -154,7 +183,7 @@ struct GettingStartedView: View {
 
             Step(number: 1, title: "Choose a starting setup") {
                 profileGrid
-                if let outcome = profileController?.lastOutcome {
+                if let outcome = state.pendingProfile.map({ "Applying \($0.title)…" }) ?? profileController?.lastOutcome {
                     Text(outcome)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -163,6 +192,7 @@ struct GettingStartedView: View {
                 HStack(spacing: 10) {
                     ButtonPreview(catalog: catalog)
                     Button("Customize Reactions…") { chooseReactions() }
+                        .disabled(state.pendingProfile != nil)
                 }
             }
 
@@ -191,7 +221,7 @@ struct GettingStartedView: View {
             }
             HStack(spacing: 8) {
                 Button("Apply \(profile.title)") {
-                    if profileController?.apply(profile) == true { state.offeredProfile = nil }
+                    if let profileController { state.select(profile, using: profileController) }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(profileController == nil)
@@ -220,10 +250,10 @@ struct GettingStartedView: View {
     }
 
     private func profileCard(_ profile: ArchiveProfile) -> some View {
-        let isSelected = profileController?.lastAppliedProfileID == profile.id
+        let isSelected = state.selectedProfileID(using: profileController) == profile.id
         let shape = RoundedRectangle(cornerRadius: 8)
         return Button {
-            if profileController?.apply(profile) == true { state.offeredProfile = nil }
+            if let profileController { state.select(profile, using: profileController) }
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -336,6 +366,7 @@ struct GettingStartedView: View {
                 Text(BrowserSettingsView.noticeText)
                     .foregroundStyle(.secondary)
                 Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
+                    .disabled(state.pendingProfile != nil)
             }
         case .location:
             locationStep(
@@ -379,6 +410,7 @@ struct GettingStartedView: View {
             ExtensionInstallationView(connection: connection)
             if showsRecordingToggle {
                 Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
+                    .disabled(state.pendingProfile != nil)
             }
         }
     }
@@ -495,7 +527,7 @@ struct GettingStartedView: View {
             HStack {
                 Button("Show in Finder") { storeLocation.showInFinder() }
                 Button("Change…") { storeLocation.chooseFolder() }
-                    .disabled(storeLocation.isMoving)
+                    .disabled(storeLocation.isMoving || state.pendingProfile != nil)
                 if showsArchiveImport, let openArchiveSettings {
                     Button("Archive Import…") { openArchiveSettings() }
                 }
