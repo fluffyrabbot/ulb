@@ -72,6 +72,7 @@ package struct ReactionGroupRepository: Sendable {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
+            try reactions.verifyRecordsForMutation()
             let external = Set(reactions.reactions().filter(\.isExternal).map(\.id))
             guard external.contains(target) else { throw StoreError.unknownReaction(target) }
             var groups = try groupsForMutation()

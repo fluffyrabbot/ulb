@@ -219,6 +219,39 @@ import LikeButtonCore
         #expect(savedPostText.provenance.pageURL?.absoluteString == "https://x.com/NASA/status/1002")
     }
 
+    @Test func aLikeWaitsForItsReactionsRecordToDownloadAndIsKeptInItsFolder() async throws {
+        let temporary = try TemporaryStore()
+        let first = ExternalReaction.Subject(address: URL(string: "https://x.com/NASA/status/1")!, key: "1")
+        _ = try temporary.store.record(.likeOnX, givenTo: first, title: "First")
+        let x = try #require(temporary.store.reaction(holding: .likeOnX))
+        let xRecord = temporary.store.folder(of: x).appending(path: ".reaction.json").standardizedFileURL
+        let folders = try FileManager.default.contentsOfDirectory(atPath: temporary.store.rootDirectory.path(percentEncoded: false)).sorted()
+
+        // The record is in the cloud until `arrived` is marked, a moment after the like comes in.
+        let arrived = Recorder<Bool>()
+        let cloud = ItemStore(
+            rootDirectory: temporary.store.rootDirectory,
+            isFileDataless: { $0.standardizedFileURL == xRecord && arrived.values.isEmpty }
+        )
+        let dispatcher = BrowserRequestDispatcher(
+            store: cloud, settings: settingsStore(temporary), downloader: MediaDownloader(fetch: { _ in nil }),
+            rates: ratesFile(temporary), application: browser
+        )
+        let arrival = Task {
+            try await Task.sleep(for: .milliseconds(400))
+            arrived.record(true)
+        }
+        let recorded = await dispatcher.dispatch(BrowserRequest(payload: .recordExternalReaction(
+            externalReaction: ExternalReaction.likeOnX.rawValue, url: "https://x.com/NASA/status/2",
+            title: "Second", pageURL: nil, pageTitle: nil, media: nil, text: "Second"
+        )))
+        try await arrival.value
+        #expect(recorded.ok)
+        #expect(recorded.saved == "text")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: temporary.store.rootDirectory.path(percentEncoded: false)).sorted() == folders)
+        #expect(temporary.store.recordedSubjectKeys(of: .likeOnX).count == 2)
+    }
+
     @Test func dispatchesExternalReactionRecordWithdrawAndRecordingSwitch() async throws {
         let temporary = try TemporaryStore()
         let changes = Recorder<Reaction>()

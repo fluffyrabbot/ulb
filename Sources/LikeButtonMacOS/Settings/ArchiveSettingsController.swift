@@ -216,6 +216,13 @@ final class ArchiveSettingsController {
     var exportResultSummary: String? {
         guard let report = lastExportReport else { return nil }
         let folder = report.destinationDirectory.lastPathComponent
+        let notDownloaded = report.notDownloadedCount == 0 ? "" : report.notDownloadedCount == 1
+            ? " 1 item was not on this Mac, and is exported once it is."
+            : " \(report.notDownloadedCount) items were not on this Mac, and are exported once they are."
+        return summary(of: report, in: folder) + notDownloaded
+    }
+
+    private func summary(of report: MarkdownExportReport, in folder: String) -> String {
         if report.updatedCount == 0 && report.skippedCount == 0 && report.mediaClonedCount == 0 {
             let itemsWord = report.writtenCount == 1 ? "item" : "items"
             if report.mediaCopiedCount > 0 {

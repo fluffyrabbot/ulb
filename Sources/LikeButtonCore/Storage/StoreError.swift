@@ -14,6 +14,9 @@ public enum StoreError: Error, Equatable, Sendable {
     case lastReaction
     /// The store is being moved to another folder, and takes nothing until that is done.
     case beingMoved
+    /// A file the change depends on is in the cloud and not yet on this computer. It has been
+    /// asked for, and the change is refused rather than made from a guess at what it holds.
+    case notDownloaded(URL)
 }
 
 extension StoreError: LocalizedError {
@@ -26,6 +29,8 @@ extension StoreError: LocalizedError {
         case .nameTaken(let name): "A folder named \(name) is already in the store."
         case .lastReaction: "The button needs at least one reaction."
         case .beingMoved: "Your items are being moved to another folder. Try again when that is done."
+        case .notDownloaded(let file):
+            "“\(file.deletingLastPathComponent().lastPathComponent)” is still downloading from the cloud. Try again in a moment."
         }
     }
 }

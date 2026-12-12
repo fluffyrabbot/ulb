@@ -643,14 +643,15 @@ package struct BrowserRequestDispatcher: Sendable {
                     date: event.postedAt ?? Date()
                 )
             }
-            if canUpgradePlaceholder {
-                (items, placeholderFingerprint) = try store.withStoreLock {
-                    let items = try record()
-                    return (items, items.first.flatMap { try? store.placeholderFingerprint(of: $0) })
+            (items, placeholderFingerprint) = try await Self.waitingForDownloads {
+                () throws -> ([Item], ItemStore.PlaceholderFingerprint?) in
+                if canUpgradePlaceholder {
+                    return try store.withStoreLock {
+                        let items = try record()
+                        return (items, items.first.flatMap { try? store.placeholderFingerprint(of: $0) })
+                    }
                 }
-            } else {
-                items = try record()
-                placeholderFingerprint = nil
+                return (try record(), nil)
             }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
@@ -690,13 +691,33 @@ package struct BrowserRequestDispatcher: Sendable {
         }
     }
 
+    /// The pauses before trying again a change that waits for a store file to download from
+    /// the cloud, which the store asked for when it refused the change. A reaction's record is
+    /// a few hundred bytes; together they stay well inside the time the extension waits.
+    static let downloadWaits: [Duration] = [.milliseconds(250), .milliseconds(500), .seconds(1), .seconds(2), .seconds(4)]
+
+    /// Runs `change`, and runs it again after each of `downloadWaits` while a file it needs is
+    /// still downloading. The store's lock is not held between tries.
+    static func waitingForDownloads<Value>(
+        _ change: () throws -> Value
+    ) async throws -> Value {
+        for wait in downloadWaits {
+            do {
+                return try change()
+            } catch StoreError.notDownloaded {
+                try await Task.sleep(for: wait)
+            }
+        }
+        return try change()
+    }
+
     /// Withdraws the record of an external reaction that was taken back.
     private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
         _ = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
         _ = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
         let removed: Int
         do {
-            removed = try store.withdraw(event.externalReaction, from: event.subject)
+            removed = try await Self.waitingForDownloads { try store.withdraw(event.externalReaction, from: event.subject) }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)

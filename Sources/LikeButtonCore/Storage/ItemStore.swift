@@ -278,9 +278,10 @@ public struct ItemStore: Sendable {
         itemRepository.itemUUID(of: item)
     }
 
-    /// Returns the item's stable UUID, lazily persisting it in `StoreCodec.Record` via extended attributes
-    /// (never rewriting file bytes) when absent on a local non-dataless file.
-    public func ensureItemUUID(for item: Item) -> UUID {
+    /// The item's stable UUID, written to its record now (never rewriting the file's bytes) if
+    /// it has none. None while the file is in the cloud without one, or its record cannot be
+    /// written for now, so nothing is kept for the item under a UUID it would not keep.
+    public func ensureItemUUID(for item: Item) -> UUID? {
         itemRepository.ensureItemUUID(for: item)
     }
 

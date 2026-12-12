@@ -37,6 +37,14 @@ package struct ExternalReactionLedger: Sendable {
         reactions.reactions().first { $0.externalIdentifier == external.rawValue }
     }
 
+    /// The reaction holding `external`, to withdraw from: none when no folder holds it, and an
+    /// error while a reaction's record is in the cloud, since that folder may.
+    private func reactionToWithdrawFrom(holding external: ExternalReaction) throws -> Reaction? {
+        if let reaction = reaction(holding: external) { return reaction }
+        try reactions.verifyRecordsForMutation()
+        return nil
+    }
+
     func makeReaction(holding external: ExternalReaction) throws -> Reaction {
         try lock.ensureNotBeingMoved()
         let fileManager = FileManager.default
@@ -44,6 +52,9 @@ package struct ExternalReactionLedger: Sendable {
         return try lock.withLock {
             let current = reactions.reactions()
             if let existing = current.first(where: { $0.externalIdentifier == external.rawValue }) { return existing }
+            // A folder whose record is in the cloud may be this site's: making another would
+            // leave the site's reactions in two folders.
+            try reactions.verifyRecordsForMutation()
             var identifier = ReactionID(external.rawValue)
             var number = 2
             while current.contains(where: { $0.id == identifier }) {
@@ -186,7 +197,7 @@ package struct ExternalReactionLedger: Sendable {
     func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
-            guard let reaction = reaction(holding: external) else { return 0 }
+            guard let reaction = try reactionToWithdrawFrom(holding: external) else { return 0 }
             let matchedFiles = files(under: reaction, recording: subject, of: external)
             var removedNames: [String] = []
             removedNames.reserveCapacity(matchedFiles.count)

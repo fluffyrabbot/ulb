@@ -557,28 +557,30 @@ package struct ItemRepository: Sendable {
         (try? validatedFileURL(of: item, requireExisting: false)) ?? lock.storeLockFile.appending(path: "invalid-item-id")
     }
 
-    /// Reads the item's persisted stable UUID from its extended-attribute record without faulting cloud files.
+    /// The item's stable UUID, read from its record without faulting a cloud file. A file
+    /// whose contents are in the cloud keeps its record here, as the scan reads it; a file
+    /// replaced by a `.icloud` placeholder does not.
     func itemUUID(of item: Item) -> UUID? {
         guard let file = try? validatedFileURL(of: item),
-              !isFileDataless(file),
               !FileAvailability.hasCloudPlaceholder(for: file)
         else { return nil }
         return StoreCodec.readRecord(of: file)?.itemUUID
     }
 
-    /// Returns the item's stable UUID, lazily writing it to `StoreCodec.Record` via extended attributes
-    /// (without modifying file content bytes) when absent on a local non-dataless file.
-    func ensureItemUUID(for item: Item) -> UUID {
+    /// The item's stable UUID, read from its record, or written to it now (as an extended
+    /// attribute, leaving the file's bytes alone) when it has none.
+    ///
+    /// None while the item's file is in the cloud without one, or the record cannot be
+    /// written for now: what is kept for the item under its UUID (a note made of it) must be
+    /// kept under the one it will keep. Only on a volume that keeps no extended attributes is
+    /// a UUID made from the item's name and capture date, which changes if the item moves.
+    func ensureItemUUID(for item: Item) -> UUID? {
+        if let existing = itemUUID(of: item) { return existing }
         guard let file = try? validatedFileURL(of: item),
               !isFileDataless(file),
               !FileAvailability.hasCloudPlaceholder(for: file)
-        else {
-            return Self.fallbackStableUUID(for: item)
-        }
-        if let existing = StoreCodec.readRecord(of: file)?.itemUUID {
-            return existing
-        }
-        return (try? lock.withLock {
+        else { return nil }
+        return try? lock.withLock { () -> UUID? in
             if let existing = StoreCodec.readRecord(of: file)?.itemUUID {
                 return existing
             }
@@ -596,13 +598,16 @@ package struct ItemRepository: Sendable {
             do {
                 try ExtendedAttribute.set(StoreCodec.recordAttributeName, to: StoreCodec.encoder.encode(record), on: file)
                 return generated
-            } catch {
+            } catch ExtendedAttribute.Failure.lackOfRoom {
                 return Self.fallbackStableUUID(for: item)
+            } catch {
+                return nil
             }
-        }) ?? Self.fallbackStableUUID(for: item)
+        }
     }
 
-    /// Deterministic fallback UUID used only when a file is cloud-evicted or its volume refuses xattr writes.
+    /// The UUID of an item on a volume that keeps no extended attributes, made from its name
+    /// and capture date.
     private static func fallbackStableUUID(for item: Item) -> UUID {
         let seed = "\(PortableFileName.composed(item.id.rawValue))|\(item.captureDate.unixMilliseconds)"
         var h1: UInt64 = 0xcbf2_9ce4_8422_2325

@@ -166,6 +166,37 @@ package struct ReactionRepository: Sendable {
         _ = try loadReactionOrder().valueForMutation(at: reactionOrderFile)
     }
 
+    /// For a change that writes every reaction's identifier, as the order of reactions does:
+    /// the order and every reaction's record must be here.
+    func verifyReactionSetForMutation() throws {
+        try verifyReactionOrderForMutation()
+        try verifyRecordsForMutation()
+    }
+
+    /// For a change that writes reactions' identifiers or tells them by their site: every
+    /// reaction's record must be here. A reaction whose record is in the cloud is shown with
+    /// an identifier made from its folder's title and no site, which is a guess; writing it
+    /// would lose the reaction's own identifier and its link to a site, and a reaction for a
+    /// site made beside it would be a second one. So the record is asked for and the change
+    /// refused until it is here.
+    func verifyRecordsForMutation() throws {
+        let inTheCloud = reactionFolders().map(reactionRecordFile(in:)).filter { file in
+            guard case .unavailable = loadReactionRecord(of: file.deletingLastPathComponent()) else { return false }
+            return true
+        }
+        guard let first = inTheCloud.first else { return }
+        inTheCloud.forEach(FileAvailability.requestDownloadIfUbiquitous)
+        throw StoreError.notDownloaded(first)
+    }
+
+    /// For a change that writes the record in `folder`: that record must be here.
+    func verifyRecordForMutation(of folder: URL) throws {
+        guard case .unavailable = loadReactionRecord(of: folder) else { return }
+        let file = reactionRecordFile(in: folder)
+        FileAvailability.requestDownloadIfUbiquitous(file)
+        throw StoreError.notDownloaded(file)
+    }
+
     static func ordered(_ reactions: [Reaction], by order: [ReactionID]) -> [Reaction] {
         let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return reactions.enumerated().sorted { left, right in
@@ -232,18 +263,21 @@ package struct ReactionRepository: Sendable {
             try writeReactionOrder(Reaction.standard.map(\.id))
         }
         var reactions = reactions()
+        var someInTheCloud = false
         for reaction in reactions {
             let folder = folder(of: reaction)
             switch loadReactionRecord(of: folder) {
             case .unavailable:
-                continue
+                someInTheCloud = true
             case .loaded(let existing) where existing.id == reaction.id:
                 continue
             case .missing, .damaged, .loaded:
                 try writeRecord(of: reaction)
             }
         }
-        if case .confirmedAbsent = order, !folders.isEmpty {
+        // The order lists every reaction's identifier, and one whose record is in the cloud
+        // has only a guessed one; the order is written once that record is here.
+        if case .confirmedAbsent = order, !folders.isEmpty, !someInTheCloud {
             let standard = Reaction.standard.map(\.id).filter { identifier in reactions.contains { $0.id == identifier } }
             try writeReactionOrder(standard + reactions.map(\.id).filter { !standard.contains($0) })
             reactions = self.reactions()
@@ -272,7 +306,7 @@ package struct ReactionRepository: Sendable {
     func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
-            try verifyReactionOrderForMutation()
+            try verifyReactionSetForMutation()
             let current = reactions()
             if let problem = ReactionProblem.of(emoji: emoji, title: title, among: current) { throw problem }
             var used = Set(current.map(\.id))
@@ -306,6 +340,7 @@ package struct ReactionRepository: Sendable {
         return try lock.withLock {
             let current = reactions()
             let existing = try currentReaction(edited.id, among: current)
+            try verifyRecordForMutation(of: folder(of: existing))
             if let problem = ReactionProblem.of(emoji: edited.emoji, title: edited.title, among: current, excluding: edited.id) {
                 throw problem
             }
@@ -340,7 +375,7 @@ package struct ReactionRepository: Sendable {
     func reorderReactions(_ identifiers: [ReactionID]) throws {
         try lock.ensureNotBeingMoved()
         try lock.withLock {
-            try verifyReactionOrderForMutation()
+            try verifyReactionSetForMutation()
             let current = reactions().map(\.id)
             let listed = identifiers.filter(current.contains)
             try writeReactionOrder(listed + current.filter { !listed.contains($0) })
@@ -354,7 +389,7 @@ package struct ReactionRepository: Sendable {
     ) throws {
         try lock.ensureNotBeingMoved()
         try lock.withLock {
-            try verifyReactionOrderForMutation()
+            try verifyReactionSetForMutation()
             let current = reactions()
             let reaction = try currentReaction(identifier, among: current)
             guard reaction.isExternal || current.filter({ !$0.isExternal }).count > 1 else { throw StoreError.lastReaction }
@@ -372,7 +407,7 @@ package struct ReactionRepository: Sendable {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
-            try verifyReactionOrderForMutation()
+            try verifyReactionSetForMutation()
             try prepareReactions()
             let change = ReactionSetChange(applying: set, to: reactions(), itemCount: itemCount)
             guard !change.isEmpty else { return change }

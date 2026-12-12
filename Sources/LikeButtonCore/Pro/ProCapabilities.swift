@@ -125,6 +125,10 @@ public struct MarkdownExportReport: Sendable, Equatable, Codable {
     public var skippedCount: Int
     public var mediaCopiedCount: Int
     public var mediaClonedCount: Int
+    /// Items left out because their file is not on this computer (it is in the cloud, or was
+    /// removed while the export ran) and has no identifier yet to keep a note by. An item in
+    /// the cloud is exported once its file is here.
+    public var notDownloadedCount: Int
     public var destinationDirectory: URL
 
     public init(
@@ -133,6 +137,7 @@ public struct MarkdownExportReport: Sendable, Equatable, Codable {
         skippedCount: Int = 0,
         mediaCopiedCount: Int,
         mediaClonedCount: Int = 0,
+        notDownloadedCount: Int = 0,
         destinationDirectory: URL
     ) {
         self.writtenCount = writtenCount
@@ -140,7 +145,25 @@ public struct MarkdownExportReport: Sendable, Equatable, Codable {
         self.skippedCount = skippedCount
         self.mediaCopiedCount = mediaCopiedCount
         self.mediaClonedCount = mediaClonedCount
+        self.notDownloadedCount = notDownloadedCount
         self.destinationDirectory = destinationDirectory
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case writtenCount, updatedCount, skippedCount, mediaCopiedCount, mediaClonedCount, notDownloadedCount
+        case destinationDirectory
+    }
+
+    /// A report written before `notDownloadedCount` reads as none left out.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        writtenCount = try container.decode(Int.self, forKey: .writtenCount)
+        updatedCount = try container.decode(Int.self, forKey: .updatedCount)
+        skippedCount = try container.decode(Int.self, forKey: .skippedCount)
+        mediaCopiedCount = try container.decode(Int.self, forKey: .mediaCopiedCount)
+        mediaClonedCount = try container.decode(Int.self, forKey: .mediaClonedCount)
+        notDownloadedCount = try container.decodeIfPresent(Int.self, forKey: .notDownloadedCount) ?? 0
+        destinationDirectory = try container.decode(URL.self, forKey: .destinationDirectory)
     }
 }
 

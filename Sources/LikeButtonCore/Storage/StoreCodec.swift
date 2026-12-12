@@ -151,11 +151,14 @@ enum StoreMetadataRead<Value> {
         return nil
     }
 
+    /// The value a change starts from. A file in the cloud is asked for, and the change refused.
     func valueForMutation(at file: URL) throws -> Value? {
         switch self {
         case .loaded(let value): return value
         case .confirmedAbsent: return nil
-        case .unavailable: throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: file])
+        case .unavailable:
+            FileAvailability.requestDownloadIfUbiquitous(file)
+            throw StoreError.notDownloaded(file)
         case .damaged: throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: file])
         case .unsupported: throw CocoaError(.fileReadUnknown, userInfo: [
             NSURLErrorKey: file, NSLocalizedDescriptionKey: "Unsupported store metadata format."
