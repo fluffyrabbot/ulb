@@ -129,9 +129,13 @@ extension BrowserRequestError {
         for cause in causes(of: error) {
             switch cause {
             case .EACCES, .EPERM: return .storeNotPermitted
-            case .ENOSPC, .EDQUOT: return .storeFull
+            case .ENOSPC: return .storeFull
             case .EROFS: return .storeReadOnly
+            #if !os(Windows)
+            // Windows names neither among its codes.
+            case .EDQUOT: return .storeFull
             case .ETIMEDOUT: return .storeNotAnswering
+            #endif
             default: continue
             }
         }
