@@ -61,6 +61,13 @@ public struct Provenance: Codable, Sendable, Equatable {
     public var pageURL: URL?
     public var pageTitle: String?
     public var product: ProductSnapshot?
+    /// The web addresses of the images or videos the item was saved to keep, which could
+    /// not be fetched however often they were tried, so the item is their link or text in
+    /// their place; nil when nothing was given up.
+    public var mediaNotFetched: [URL]?
+
+    /// The most addresses kept in `mediaNotFetched`.
+    public static let maximumMediaNotFetchedCount = 16
 
     public init(
         method: Method?,
@@ -70,7 +77,8 @@ public struct Provenance: Codable, Sendable, Equatable {
         title: String? = nil,
         pageURL: URL? = nil,
         pageTitle: String? = nil,
-        product: ProductSnapshot? = nil
+        product: ProductSnapshot? = nil,
+        mediaNotFetched: [URL]? = nil
     ) {
         self.method = method
         self.externalReaction = externalReaction
@@ -80,10 +88,22 @@ public struct Provenance: Codable, Sendable, Equatable {
         self.pageURL = pageURL
         self.pageTitle = pageTitle
         self.product = product
+        self.mediaNotFetched = Self.webAddresses(mediaNotFetched)
+    }
+
+    /// The web addresses of `addresses`, each once, as many as are kept; nil when none is.
+    static func webAddresses(_ addresses: [URL]?) -> [URL]? {
+        var kept: [URL] = []
+        for address in addresses ?? [] where kept.count < maximumMediaNotFetchedCount {
+            guard let scheme = address.scheme?.lowercased(), scheme == "https" || scheme == "http",
+                  address.host != nil, !kept.contains(address) else { continue }
+            kept.append(address)
+        }
+        return kept.isEmpty ? nil : kept
     }
 
     private enum CodingKeys: String, CodingKey {
-        case method, externalReaction, application, sourceURL, title, pageURL, pageTitle, product
+        case method, externalReaction, application, sourceURL, title, pageURL, pageTitle, product, mediaNotFetched
     }
 
     public init(from decoder: Decoder) throws {
@@ -98,6 +118,9 @@ public struct Provenance: Codable, Sendable, Equatable {
         self.pageTitle = try container.decodeIfPresent(String.self, forKey: .pageTitle)
         let decodedProduct = try container.decodeIfPresent(ProductSnapshot.self, forKey: .product)?.sanitized()
         self.product = (decodedProduct?.isEmpty == false) ? decodedProduct : nil
+        // Read leniently: a damaged list costs only itself, never the rest of the record.
+        let addresses = (try? container.decodeIfPresent([String].self, forKey: .mediaNotFetched)) ?? nil
+        self.mediaNotFetched = Self.webAddresses(addresses?.compactMap { URL(string: $0) })
     }
 }
 

@@ -75,15 +75,21 @@ import Testing
         #expect(initialFailure.saved == "link")
         #expect(workspace.queue.jobs().count == 1)
         let placeholders = try workspace.store.items()
+        let changes = Recorder<Reaction>()
         let coordinator = MediaArchiveCoordinator(
             queue: workspace.queue, downloader: rejecting, resolveStore: { _ in workspace.store },
-            onItemsDidChange: { _, _ in Issue.record("A rejected attachment must leave its placeholder intact") }
+            onItemsDidChange: { _, reaction in changes.record(reaction) }
         )
         let report = await coordinator.drain()
         #expect(report.droppedCount == 1)
         #expect(report.deferredCount == 0)
         #expect(workspace.queue.jobs().isEmpty)
+        // A rejected attachment leaves its placeholder where it was, now saying so.
         #expect(try workspace.store.items().map(\.id) == placeholders.map(\.id))
+        #expect(report.givenUpCount == 1)
+        #expect(changes.values.map(\.id) == [reaction.id])
+        let marked = try workspace.store.items().compactMap(\.provenance.mediaNotFetched)
+        #expect(marked == [[URL(string: "https://example.com/deferred.png")!]])
     }
 
     @Test func aDeferredRetryRetainsOnlyTheAttachmentThatCanRecover() async throws {
@@ -545,11 +551,132 @@ import Testing
         #expect(r2.remainingCount == 1)
 
         // Attempt 3 fails -> hits maximumAttempts (3) and is evicted cleanly.
+        let file = workspace.store.fileURL(of: placeholder)
+        let bytes = try Data(contentsOf: file)
         let t3 = t2.addingTimeInterval(65)
         let r3 = await coordinator.drain(now: t3)
         #expect(r3.droppedCount == 1)
         #expect(r3.remainingCount == 0)
         #expect(workspace.queue.jobs().isEmpty)
+
+        // The placeholder says what could not be downloaded, its file as it was saved.
+        #expect(r3.givenUpCount == 1)
+        #expect(workspace.queue.givenUpJobs().isEmpty)
+        let marked = try #require(workspace.store.item(id: placeholder.id)?.item)
+        #expect(marked.provenance.mediaNotFetched == [URL(string: "https://cdn.example.com/flaky.png")!])
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+
+    /// A job past its time is given up on by whichever process changes the queue first, as a
+    /// browser's host does with its next save; the next drain says so on its placeholder, once
+    /// its store is there again, and leaves a placeholder changed since alone.
+    @Test func aJobGivenUpOnElsewhereIsSaidOfItsPlaceholderWhenItsStoreIsThere() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let like = try #require(workspace.store.reactions().first)
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        let storePath = NativeMessagingHost.storePath(of: workspace.store.rootDirectory)
+        func job(for placeholder: Item, address: URL, at date: Date) throws -> PendingMediaJob {
+            PendingMediaJob(
+                storePath: storePath, reactionIdentifier: like.id, placeholderItemIdentifier: placeholder.id,
+                placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+                captureDateMilliseconds: placeholder.captureDate.unixMilliseconds, method: .browserExtension,
+                downloads: [.init(mediaRawValue: "image", url: address)], enqueuedAtMilliseconds: date.unixMilliseconds
+            )
+        }
+        let kept = URL(string: "https://cdn.example.com/kept.png")!
+        let edited = URL(string: "https://cdn.example.com/edited.png")!
+        let untouched = try workspace.store.save(Capture(content: .link(kept)), reaction: like, method: .browserExtension)
+        let changed = try workspace.store.save(Capture(content: .text("A post")), reaction: like, method: .browserExtension)
+        try workspace.queue.enqueue(job(for: untouched, address: kept, at: start), now: start)
+        try workspace.queue.enqueue(job(for: changed, address: edited, at: start), now: start)
+        try Data("A post, edited".utf8).write(to: workspace.store.fileURL(of: changed))
+
+        // A day and more later, another save's job comes in and the two are given up on.
+        let later = start.addingTimeInterval(PendingMediaQueue.expirationInterval + 60)
+        let next = try workspace.store.save(Capture(content: .link(URL(string: "https://example.com/next")!)), reaction: like, method: .browserExtension)
+        try workspace.queue.enqueue(job(for: next, address: URL(string: "https://cdn.example.com/next.png")!, at: later), now: later)
+        #expect(workspace.queue.jobs().map(\.placeholderItemIdentifier) == [next.id])
+        #expect(Set(workspace.queue.givenUpJobs().map(\.placeholderItemIdentifier)) == [untouched.id, changed.id])
+
+        // Its store is not there for now: nothing is said, and nothing is forgotten.
+        let away = workspace.directory.appending(path: "Away", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: workspace.store.rootDirectory, to: away)
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue, downloader: MediaDownloader { _ in nil }, resolveStore: { _ in workspace.store }
+        )
+        let whileAway = await coordinator.drain(now: later)
+        #expect(whileAway.givenUpCount == 0)
+        #expect(workspace.queue.givenUpJobs().count == 2)
+
+        try FileManager.default.moveItem(at: away, to: workspace.store.rootDirectory)
+        let report = await coordinator.drain(now: later)
+        #expect(report.givenUpCount == 1)
+        #expect(workspace.queue.givenUpJobs().isEmpty)
+        #expect(workspace.store.item(id: untouched.id)?.item.provenance.mediaNotFetched == [kept])
+        #expect(workspace.store.item(id: changed.id)?.item.provenance.mediaNotFetched == nil)
+    }
+
+    /// A placeholder names only the addresses a download would have been allowed to fetch,
+    /// never one changed on disk to point inward.
+    @Test func aPlaceholderNamesOnlyAddressesThatPassTheDownloadChecks() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let like = try #require(workspace.store.reactions().first)
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        let allowed = URL(string: "https://cdn.example.com/photo.png")!
+        let placeholder = try workspace.store.save(Capture(content: .link(allowed)), reaction: like, method: .browserExtension)
+        try workspace.queue.enqueue(PendingMediaJob(
+            id: "inward", storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: like.id, placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds, method: .browserExtension,
+            downloads: [
+                .init(mediaRawValue: "image", url: URL(string: "http://127.0.0.1/secret.png")!),
+                .init(mediaRawValue: "image", url: allowed),
+                .init(mediaRawValue: "image", url: URL(string: "http://192.168.1.1/router.png")!),
+            ],
+            enqueuedAtMilliseconds: start.unixMilliseconds
+        ), now: start)
+        try workspace.queue.giveUp(jobID: "inward", now: start)
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue, downloader: MediaDownloader { _ in nil }, allowLoopback: false,
+            resolveStore: { _ in workspace.store }
+        )
+        #expect(await coordinator.drain(now: start).givenUpCount == 1)
+        #expect(workspace.store.item(id: placeholder.id)?.item.provenance.mediaNotFetched == [allowed])
+    }
+
+    /// The jobs given up on are kept in the queue's file, as many as are kept: one an earlier
+    /// version wrote, without them, is read as having none.
+    @Test func jobsGivenUpOnAreKeptBoundedAndAnEarlierFileReads() throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let start = Date(timeIntervalSince1970: 1_750_000_000)
+        func job(_ number: Int) -> PendingMediaJob {
+            PendingMediaJob(
+                id: "job-\(number)", storePath: "/Store", reactionIdentifier: "like",
+                placeholderItemIdentifier: ItemID("👍 Like/\(number).webloc"),
+                captureDateMilliseconds: start.unixMilliseconds, method: .browserExtension,
+                downloads: [.init(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/\(number).png")!)],
+                enqueuedAtMilliseconds: start.unixMilliseconds
+            )
+        }
+        try Data(#"{"version":1,"jobs":[]}"#.utf8).write(to: workspace.queue.file)
+        #expect(workspace.queue.jobs().isEmpty)
+        #expect(workspace.queue.givenUpJobs().isEmpty)
+
+        let count = PendingMediaQueue.maximumGivenUpCount + 5
+        for number in 0..<count {
+            try workspace.queue.enqueue(job(number), now: start)
+            try workspace.queue.giveUp(jobID: "job-\(number)", now: start)
+        }
+        let givenUp = workspace.queue.givenUpJobs()
+        #expect(givenUp.count == PendingMediaQueue.maximumGivenUpCount)
+        #expect(givenUp.first?.id == "job-5")
+        #expect(workspace.queue.givenUpJobs(storePath: "/Elsewhere").isEmpty)
+        try workspace.queue.forgetGivenUp(jobID: "job-5", now: start)
+        #expect(workspace.queue.givenUpJobs().first?.id == "job-6")
     }
 
     @Test(arguments: [false, true])

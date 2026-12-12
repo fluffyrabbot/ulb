@@ -304,6 +304,15 @@ public struct ItemStore: Sendable {
         )
     }
 
+    /// Writes on a placeholder, as it was when its media was queued, that the media at
+    /// `addresses` could not be fetched (`Provenance.mediaNotFetched`). Returns the reaction
+    /// it is under, or nil when it is gone or was changed since, and is left alone.
+    package func markMediaNotFetched(
+        _ identifier: ItemID, reaction: ReactionID, fingerprint: PlaceholderFingerprint, addresses: [URL]
+    ) throws -> Reaction? {
+        try itemRepository.markMediaNotFetched(identifier, reaction: reaction, fingerprint: fingerprint, addresses: addresses)
+    }
+
     public func items() throws -> [Item] {
         try itemRepository.items()
     }

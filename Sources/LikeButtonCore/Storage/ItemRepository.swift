@@ -255,6 +255,36 @@ package struct ItemRepository: Sendable {
         }
     }
 
+    func markMediaNotFetched(
+        _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
+        addresses: [URL]
+    ) throws -> Reaction? {
+        guard let addresses = Provenance.webAddresses(addresses) else { return nil }
+        try lock.ensureNotBeingMoved()
+        return try lock.withLock {
+            guard let found = item(id: identifier), found.reaction.id == reactionIdentifier,
+                  (try? placeholderFingerprint(of: found.item)) == fingerprint else { return nil }
+            switch found.item.payload {
+            case .link, .text: break
+            case .file, .image: return nil
+            }
+            let file = try validatedFileURL(of: found.item)
+            // Written beside the file, as its identifier is: its bytes stay as they were saved.
+            var record = StoreCodec.readRecord(of: file) ?? StoreCodec.Record(
+                version: StoreCodec.recordVersion,
+                captureDate: found.item.captureDate.unixMilliseconds,
+                provenance: found.item.provenance,
+                linkURL: {
+                    if case .link(let url) = found.item.payload { return url }
+                    return nil
+                }()
+            )
+            record.provenance.mediaNotFetched = addresses
+            try ExtendedAttribute.set(StoreCodec.recordAttributeName, to: StoreCodec.encoder.encode(record), on: file)
+            return found.reaction
+        }
+    }
+
     private func stage(_ content: Capture.Content, record: inout StoreCodec.Record, in staging: URL) throws -> (URL, String, URL?) {
         switch content {
         case .image(let data, let typeIdentifier):

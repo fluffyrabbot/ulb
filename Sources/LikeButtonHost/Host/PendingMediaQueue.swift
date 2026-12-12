@@ -162,6 +162,8 @@ package struct PendingMediaQueue: Sendable {
     package static let maximumFileBytes = 4 * 1024 * 1024
     package static let expirationInterval: TimeInterval = 24 * 60 * 60
     package static let retryDelays: [TimeInterval] = [15, 60, 300]
+    /// The most jobs kept as given up, until their placeholders are marked.
+    package static let maximumGivenUpCount = 100
 
     package let file: URL
 
@@ -206,6 +208,36 @@ package struct PendingMediaQueue: Sendable {
     private struct FileContents: Codable {
         var version: Int
         var jobs: [PendingMediaJob]
+        /// Jobs given up on, kept until their placeholders say so. Absent from a file an
+        /// earlier version wrote.
+        var givenUp: [PendingMediaJob]
+
+        init(version: Int, jobs: [PendingMediaJob], givenUp: [PendingMediaJob]) {
+            self.version = version
+            self.jobs = jobs
+            self.givenUp = givenUp
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decode(Int.self, forKey: .version)
+            jobs = try container.decode([PendingMediaJob].self, forKey: .jobs)
+            givenUp = try container.decodeIfPresent([PendingMediaJob].self, forKey: .givenUp) ?? []
+        }
+    }
+
+    /// The jobs and those given up on, as one change to the file sees and leaves them.
+    private struct Entries {
+        var jobs: [PendingMediaJob]
+        var givenUp: [PendingMediaJob]
+
+        /// Takes the job at `index` out of the queue as given up on: what it was to fetch could not be.
+        mutating func giveUp(at index: Int) {
+            givenUp.append(jobs.remove(at: index))
+            if givenUp.count > PendingMediaQueue.maximumGivenUpCount {
+                givenUp.removeFirst(givenUp.count - PendingMediaQueue.maximumGivenUpCount)
+            }
+        }
     }
 
     private static func makeEncoder() -> JSONEncoder {
@@ -222,10 +254,37 @@ package struct PendingMediaQueue: Sendable {
     /// Returns persisted jobs for display and scheduling. A failed read prevents all mutations.
     package func jobs() -> [PendingMediaJob] {
         do {
-            return try read()
+            return try read().jobs
         } catch {
             HostLog.error("Reading pending media queue failed: \(String(describing: error))")
             return []
+        }
+    }
+
+    /// The jobs given up on whose placeholders do not say so yet, optionally of one store.
+    package func givenUpJobs(storePath: String? = nil) -> [PendingMediaJob] {
+        let normalizedStorePath = storePath.map {
+            NativeMessagingHost.storePath(of: URL(fileURLWithPath: $0, isDirectory: true))
+        }
+        do {
+            return try read().givenUp.filter { normalizedStorePath == nil || $0.storePath == normalizedStorePath }
+        } catch {
+            HostLog.error("Reading pending media queue failed: \(String(describing: error))")
+            return []
+        }
+    }
+
+    /// Forgets a job given up on, once its placeholder says so or cannot.
+    package func forgetGivenUp(jobID: String, now: Date = Date()) throws {
+        try mutate(now: now) { entries in
+            entries.givenUp.removeAll { $0.id == jobID }
+        }
+    }
+
+    /// Takes the job matching `jobID` out of the queue as given up on.
+    package func giveUp(jobID: String, now: Date = Date()) throws {
+        try mutate(now: now) { entries in
+            if let index = entries.jobs.firstIndex(where: { $0.id == jobID }) { entries.giveUp(at: index) }
         }
     }
 
@@ -254,15 +313,15 @@ package struct PendingMediaQueue: Sendable {
               !job.downloads.contains(where: { DiscordAddress.containsSignedAttachmentToken($0.url) })
         else { return }
         try mutate(now: now) { entries in
-            if let existingIndex = entries.firstIndex(where: {
+            if let existingIndex = entries.jobs.firstIndex(where: {
                 $0.storePath == job.storePath && $0.placeholderItemIdentifier == job.placeholderItemIdentifier
             }) {
-                entries[existingIndex] = job
+                entries.jobs[existingIndex] = job
             } else {
-                entries.append(job)
+                entries.jobs.append(job)
             }
-            if entries.count > Self.maximumJobCount {
-                entries.removeFirst(entries.count - Self.maximumJobCount)
+            if entries.jobs.count > Self.maximumJobCount {
+                entries.jobs.removeFirst(entries.jobs.count - Self.maximumJobCount)
             }
         }
     }
@@ -270,37 +329,37 @@ package struct PendingMediaQueue: Sendable {
     /// Removes the job matching `jobID` if present.
     package func remove(jobID: String, now: Date = Date()) throws {
         try mutate(now: now) { entries in
-            entries.removeAll { $0.id == jobID }
+            entries.jobs.removeAll { $0.id == jobID }
         }
     }
 
     /// Records a failed background attempt for `jobID`. Returns `true` if the job remains queued
-    /// for a later retry, or `false` if it exceeded `maximumAttempts` and was removed.
+    /// for a later retry, or `false` if it exceeded `maximumAttempts` and was given up on.
     @discardableResult
     package func recordFailure(jobID: String, now: Date = Date()) throws -> Bool {
         let nowMilliseconds = now.unixMilliseconds
         return try mutate(now: now) { entries in
-            guard let index = entries.firstIndex(where: { $0.id == jobID }) else { return false }
-            let nextAttemptCount = entries[index].attempts + 1
+            guard let index = entries.jobs.firstIndex(where: { $0.id == jobID }) else { return false }
+            let nextAttemptCount = entries.jobs[index].attempts + 1
             if nextAttemptCount >= Self.maximumAttempts {
-                entries.remove(at: index)
+                entries.giveUp(at: index)
                 return false
             }
             let delayIndex = min(nextAttemptCount - 1, Self.retryDelays.count - 1)
             let delayMilliseconds = Int64((Self.retryDelays[delayIndex] * 1000).rounded())
-            entries[index].attempts = nextAttemptCount
-            entries[index].nextAttemptMilliseconds = nowMilliseconds + delayMilliseconds
+            entries.jobs[index].attempts = nextAttemptCount
+            entries.jobs[index].nextAttemptMilliseconds = nowMilliseconds + delayMilliseconds
             return true
         }
     }
 
-    /// Removes expired or exhausted jobs and returns the number dropped.
+    /// Gives up on expired or exhausted jobs and returns the number given up on.
     @discardableResult
     package func pruneExpired(now: Date = Date()) throws -> Int {
         try mutate(now: now, prune: false) { entries in
-            let before = entries.count
+            let before = entries.jobs.count
             Self.removeExpired(from: &entries, nowMilliseconds: now.unixMilliseconds)
-            return before - entries.count
+            return before - entries.jobs.count
         }
     }
 
@@ -310,41 +369,48 @@ package struct PendingMediaQueue: Sendable {
         return overflow ? job.enqueuedAtMilliseconds < nowMilliseconds : elapsed > lifetimeMilliseconds
     }
 
-    private static func removeExpired(from entries: inout [PendingMediaJob], nowMilliseconds: Int64) {
-        entries.removeAll { isExpired($0, nowMilliseconds: nowMilliseconds) || $0.attempts >= maximumAttempts }
+    // Whichever process changes the file first gives up on a job past its time, and the
+    // job is kept as given up on, so its placeholder comes to say so all the same.
+    private static func removeExpired(from entries: inout Entries, nowMilliseconds: Int64) {
+        for index in entries.jobs.indices.reversed()
+        where isExpired(entries.jobs[index], nowMilliseconds: nowMilliseconds) || entries.jobs[index].attempts >= maximumAttempts {
+            entries.giveUp(at: index)
+        }
     }
 
     @discardableResult
     private func mutate<Result>(
-        now: Date, prune: Bool = true, _ body: (inout [PendingMediaJob]) -> Result
+        now: Date, prune: Bool = true, _ body: (inout Entries) -> Result
     ) throws -> Result {
         try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
         return try FileLock.withLock(at: lockURL) {
             var entries = try read()
             if prune { Self.removeExpired(from: &entries, nowMilliseconds: now.unixMilliseconds) }
             let result = body(&entries)
-            for index in entries.indices {
-                entries[index].pageURL = entries[index].pageURL.map(DiscordAddress.sanitizingProvenanceURL)
-                for download in entries[index].downloads.indices {
-                    let pageURL = entries[index].downloads[download].pageURL
-                    entries[index].downloads[download].pageURL = pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+            for index in entries.jobs.indices {
+                entries.jobs[index].pageURL = entries.jobs[index].pageURL.map(DiscordAddress.sanitizingProvenanceURL)
+                for download in entries.jobs[index].downloads.indices {
+                    let pageURL = entries.jobs[index].downloads[download].pageURL
+                    entries.jobs[index].downloads[download].pageURL = pageURL.map(DiscordAddress.sanitizingProvenanceURL)
                 }
             }
-            let encoded = try Self.makeEncoder().encode(FileContents(version: Self.currentVersion, jobs: entries))
+            let encoded = try Self.makeEncoder().encode(
+                FileContents(version: Self.currentVersion, jobs: entries.jobs, givenUp: entries.givenUp)
+            )
             guard encoded.count <= Self.maximumFileBytes else { throw QueueError.byteBudgetExceeded }
             try VerifiedPath.write(encoded, to: file)
             return result
         }
     }
 
-    private func read() throws -> [PendingMediaJob] {
+    private func read() throws -> Entries {
         do {
             let data = try VerifiedPath.localData(file, limit: Self.maximumFileBytes)
             let decoded = try JSONDecoder().decode(FileContents.self, from: data)
             guard decoded.version == Self.currentVersion else { throw QueueError.unsupportedVersion(decoded.version) }
-            return decoded.jobs
+            return Entries(jobs: decoded.jobs, givenUp: decoded.givenUp)
         } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
-            return []
+            return Entries(jobs: [], givenUp: [])
         }
     }
 }

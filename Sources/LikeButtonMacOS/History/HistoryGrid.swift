@@ -253,6 +253,22 @@ struct ItemCell: View {
                         .accessibilityLabel(stack.summary)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    // An item kept as a link or text because its media could not be downloaded.
+                    if let note = ItemFormatter.mediaNotFetchedNote(of: item) {
+                        let patch = Circle()
+                        Image(systemName: ItemFormatter.mediaNotFetchedSymbolName)
+                            .imageScale(.small)
+                            .foregroundStyle(.secondary)
+                            .padding(4)
+                            .background(Color(nsColor: .controlBackgroundColor), in: patch)
+                            .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
+                            .padding(4)
+                            .help(note)
+                            .accessibilityLabel(note)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if let price = ItemFormatter.productPriceBadge(of: item) {
                         let patch = Capsule()

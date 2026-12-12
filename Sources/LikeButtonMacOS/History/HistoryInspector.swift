@@ -410,6 +410,16 @@ struct ItemInspectorView: View {
                targetURL != item.provenance.sourceURL {
                 linkRow("Address", url: targetURL)
             }
+            if let note = ItemFormatter.mediaNotFetchedNote(of: item) {
+                Label(note, systemImage: ItemFormatter.mediaNotFetchedSymbolName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 2)
+                ForEach(item.provenance.mediaNotFetched ?? [], id: \.self) { address in
+                    linkRow("Media", url: address)
+                }
+            }
         }
     }
 

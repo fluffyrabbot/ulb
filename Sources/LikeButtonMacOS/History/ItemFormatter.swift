@@ -171,6 +171,24 @@ final class ItemFormatter {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// The symbol marking an item whose images or videos could not be fetched.
+    nonisolated static let mediaNotFetchedSymbolName = "photo.badge.exclamationmark"
+
+    /// What is said of an item whose images or videos could not be fetched, so it is their
+    /// link or text in their place; nil for any other item.
+    nonisolated static func mediaNotFetchedNote(of item: Item) -> String? {
+        guard let addresses = item.provenance.mediaNotFetched, !addresses.isEmpty else { return nil }
+        let kept: String
+        switch item.payload {
+        case .link: kept = "its link"
+        case .text: kept = "its text"
+        case .image, .file: return nil
+        }
+        return addresses.count == 1
+            ? "Its image or video could not be downloaded, so \(kept) is kept in its place."
+            : "Its \(addresses.count) images or videos could not be downloaded, so \(kept) is kept in their place."
+    }
+
     /// Single-token product highlight rendered beside the title in the list view.
     nonisolated static func productListBadge(of item: Item) -> String? {
         guard let product = item.provenance.product?.sanitized() else { return nil }

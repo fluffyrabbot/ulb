@@ -13,17 +13,21 @@ package actor MediaArchiveCoordinator {
         package var droppedCount: Int = 0
         package var deferredCount: Int = 0
         package var remainingCount: Int = 0
+        /// Placeholders that now say their media could not be fetched.
+        package var givenUpCount: Int = 0
 
         package init(
             upgradedCount: Int = 0,
             droppedCount: Int = 0,
             deferredCount: Int = 0,
-            remainingCount: Int = 0
+            remainingCount: Int = 0,
+            givenUpCount: Int = 0
         ) {
             self.upgradedCount = upgradedCount
             self.droppedCount = droppedCount
             self.deferredCount = deferredCount
             self.remainingCount = remainingCount
+            self.givenUpCount = givenUpCount
         }
     }
 
@@ -141,6 +145,9 @@ package actor MediaArchiveCoordinator {
                     report.deferredCount += 1
                 }
             }
+            for job in queue.givenUpJobs(storePath: storePath) {
+                if markGivenUp(job, now: now) { report.givenUpCount += 1 }
+            }
         } while drainRequestedAgain
 
         report.remainingCount = queue.jobs().count
@@ -151,6 +158,57 @@ package actor MediaArchiveCoordinator {
         case upgraded
         case dropped
         case deferred
+    }
+
+    /// The addresses of `job` that pass the checks a download is given, as the person may be
+    /// shown them; none of a job whose entries were changed on disk.
+    private func fetchableAddresses(of job: PendingMediaJob) -> [URL] {
+        let externalReaction = job.externalReactionRawValue.flatMap(ExternalReaction.init(rawValue:))
+        guard job.externalReactionRawValue == nil || externalReaction != nil else { return [] }
+        return job.downloads.compactMap { entry in
+            guard let download = entry.validatedDownload(expectedExternalReaction: externalReaction),
+                  SafeAddressValidator.isAllowedAddress(
+                      download.url, externalReaction: download.externalReaction, media: download.media,
+                      allowLoopback: allowLoopback
+                  )
+            else { return nil }
+            return DiscordAddress.sanitizingProvenanceURL(download.url)
+        }
+    }
+
+    /// Writes on the placeholder of a job given up on that its media could not be fetched,
+    /// and forgets the job once that is done or cannot be: the placeholder is gone, or was
+    /// changed since. A store not there for now, or being moved, is tried at a later drain.
+    /// Returns whether the placeholder now says so.
+    private func markGivenUp(_ job: PendingMediaJob, now: Date) -> Bool {
+        let storeDirectory = URL(fileURLWithPath: job.storePath, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        guard !job.storePath.isEmpty,
+              FileManager.default.fileExists(atPath: storeDirectory.path(percentEncoded: false), isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else {
+            if job.storePath.isEmpty { try? queue.forgetGivenUp(jobID: job.id, now: now) }
+            return false
+        }
+        let store = resolveStore(storeDirectory)
+        guard !store.isBeingMoved() else { return false }
+        var reaction: Reaction?
+        if let fingerprint = job.placeholderFingerprint {
+            do {
+                reaction = try store.markMediaNotFetched(
+                    job.placeholderItemIdentifier, reaction: job.reactionIdentifier, fingerprint: fingerprint,
+                    addresses: fetchableAddresses(of: job)
+                )
+            } catch StoreError.beingMoved {
+                return false
+            } catch {
+                HostLog.error("Marking media that could not be fetched failed: \(String(describing: error))")
+            }
+        }
+        try? queue.forgetGivenUp(jobID: job.id, now: now)
+        guard let reaction else { return false }
+        onItemsDidChange(storeDirectory, reaction)
+        return true
     }
 
     private func process(_ job: PendingMediaJob, now: Date) async -> JobOutcome {
@@ -308,7 +366,7 @@ package actor MediaArchiveCoordinator {
                 }
                 let attempts = job.attempts + 1
                 guard !downloads.isEmpty, attempts < PendingMediaQueue.maximumAttempts else {
-                    try queue.remove(jobID: job.id, now: now)
+                    try queue.giveUp(jobID: job.id, now: now)
                     return .dropped
                 }
                 let delays = PendingMediaQueue.retryDelays

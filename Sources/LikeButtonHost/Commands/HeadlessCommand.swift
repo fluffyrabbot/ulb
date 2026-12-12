@@ -149,7 +149,7 @@ package enum HeadlessCommand {
         )
         let report = await coordinator.drain(storePath: targetStorePath)
         writeError(
-            "Drained pending media queue: \(report.upgradedCount) upgraded, \(report.deferredCount) deferred, \(report.droppedCount) dropped, \(report.remainingCount) remaining.",
+            "Drained pending media queue: \(report.upgradedCount) upgraded, \(report.deferredCount) deferred, \(report.droppedCount) dropped, \(report.givenUpCount) marked as not fetched, \(report.remainingCount) remaining.",
             to: errorOutput
         )
         return 0

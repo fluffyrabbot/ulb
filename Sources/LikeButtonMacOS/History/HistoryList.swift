@@ -180,6 +180,14 @@ struct ItemRow: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(stack.summary)
                     }
+                    if let note = ItemFormatter.mediaNotFetchedNote(of: item) {
+                        Image(systemName: ItemFormatter.mediaNotFetchedSymbolName)
+                            .imageScale(.small)
+                            .foregroundStyle(.secondary)
+                            .help(note)
+                            .accessibilityLabel(note)
+                            .layoutPriority(1)
+                    }
                     if let badge = ItemFormatter.productListBadge(of: item),
                        !(columns.contains(.price) && badge == ItemFormatter.productPriceBadge(of: item)) {
                         Text(badge)
