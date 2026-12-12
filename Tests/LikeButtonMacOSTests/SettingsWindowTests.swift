@@ -327,46 +327,41 @@ import LikeButtonHost
         #expect(fixture.temporaryStore.settings.read().symbolStyle == .icons)
     }
 
-    @Test func registeringWithTheBrowsersSaysWhatCameOfIt() {
-        let registered = BrowserRegistrationOutcome(registering: { BrowserIntegration.Installation(browserNames: ["Google Chrome", "Brave"]) })
-        #expect(registered == .registered(["Google Chrome", "Brave"]))
-        #expect(registered.message == "Registered with Google Chrome and Brave.")
-        #expect(registered.isRegistered)
+    @Test func bothWindowsUseTheFullHostStatusAndOneRelevantAction() {
+        typealias Status = BrowserIntegration.RegistrationStatus
+        let registered = Status.registered(["Google Chrome", "Brave"])
+        #expect(registered.message == "This app is registered with Google Chrome and Brave.")
+        #expect(registered.canUnregister)
+        #expect(registered.action == nil)
 
-        let unregistered = BrowserRegistrationOutcome(unregistering: { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) })
-        #expect(unregistered == .unregistered(["Google Chrome"]))
-        #expect(unregistered.message == "Unregistered from Google Chrome.")
-        #expect(!unregistered.isRegistered)
+        let none = Status.noBrowserFound
+        #expect(none.message == "No supported Chromium browser profile found.")
+        #expect(!none.canUnregister)
+        #expect(none.action == nil)
 
-        let none = BrowserRegistrationOutcome(registering: { BrowserIntegration.Installation() })
-        #expect(none == .noBrowserFound)
-        #expect(none.message == "No supported browser was found.")
-        #expect(!none.isRegistered)
+        let missing = Status.notRegistered(["Google Chrome"])
+        #expect(missing.message.contains("Google Chrome"))
+        #expect(missing.action == .register)
+        #expect(!missing.canUnregister)
+        let partial = Status.partiallyRegistered(registered: ["Brave"], unregistered: ["Chromium"])
+        #expect(partial.message == "Registered with Brave. Still needed for Chromium.")
+        #expect(partial.action == .register)
+        #expect(partial.canUnregister)
 
-        let failed = BrowserRegistrationOutcome(registering: { throw CocoaError(.fileNoSuchFile) })
-        #expect(failed == .failed(CocoaError(.fileNoSuchFile).localizedDescription))
-        #expect(failed.message.hasPrefix("The application could not be registered: "))
-        #expect(!failed.isRegistered)
+        for gone in [false, true] {
+            let other = Status.registeredElsewhere(
+                browsers: ["Google Chrome"], paths: ["/old/host", "/elsewhere/host"], allMissingOnDisk: gone
+            )
+            #expect(!other.canUnregister)
+            #expect(other.message.contains("Google Chrome"))
+            #expect(other.otherPaths == ["/old/host", "/elsewhere/host"])
+            #expect(other.action == (gone ? .retry : .useThisCopy))
+        }
 
-        #expect(BrowserRegistrationOutcome(status: .registered(["Google Chrome"])) == .registered(["Google Chrome"]))
-        #expect(
-            BrowserRegistrationOutcome(status: .partiallyRegistered(registered: ["Brave"], unregistered: ["Chromium"]))
-                == .registered(["Brave"])
-        )
-        let elsewhere = BrowserRegistrationOutcome(
-            status: .registeredElsewhere(browsers: ["Google Chrome"], paths: ["/old/host"], allMissingOnDisk: false)
-        )
-        #expect(elsewhere == .registeredElsewhere(["Google Chrome"]))
-        #expect(elsewhere.isRegistered == false)
-        #expect(elsewhere.message == "Registered to another copy of the application. Click Register to use this copy.")
-
-        let outdated = BrowserRegistrationOutcome(status: .outdatedOrigins(["Google Chrome"]))
-        #expect(outdated == .outdatedOrigins(["Google Chrome"]))
-        #expect(outdated.isRegistered == false)
-        #expect(outdated.message == "Browser registration is out of date. Click Register to update it.")
-
-        #expect(BrowserRegistrationOutcome(status: .notRegistered(["Google Chrome"])) == .notRegistered)
-        #expect(BrowserRegistrationOutcome(status: .noBrowserFound) == .noBrowserFound)
+        let outdated = Status.outdatedOrigins(["Google Chrome"])
+        #expect(outdated.message.contains("Google Chrome"))
+        #expect(outdated.action == .retry)
+        #expect(!outdated.canUnregister)
     }
 
     /// The notice that everything is recorded stands at the head of the switches

@@ -94,22 +94,7 @@ struct BrowserSettingsView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        if connection.registration?.isRegistered == true {
-                            Button("Unregister") { connection.unregisterFromBrowsers() }
-                        }
-                        Button("Register") { connection.registerWithBrowsers() }
-                    }
-                } label: {
-                    Text("Register with browsers")
-                    Text("Lets the extension save through this app in Chrome, Brave, Chromium, and Edge.")
-                }
-                if let registration = connection.registration {
-                    RegistrationLabel(registration: registration)
-                }
-                // Then, in the browser: the extension, and word of it once it is there.
-                ExtensionInstallationView(connection: connection)
+                BrowserConnectionView(connection: connection, showsAdvancedControls: true)
                 LabeledContent {
                     HStack(spacing: 8) {
                         Picker("Show on", selection: $captureBar.siteScope) {
@@ -188,6 +173,7 @@ struct BrowserSettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: SettingsPane.width)
+        .frame(maxHeight: min(780, SettingsPane.maximumHeight))
         .fixedSize(horizontal: false, vertical: true)
         .sheet(isPresented: $isShowingCaptureBarSheet) {
             CaptureBarSettingsSheet(captureBar: captureBar)
@@ -348,60 +334,45 @@ private struct CaptureBarSettingsSheet: View {
     }
 }
 
-/// What a registration with the browsers came to, with a mark of whether it is done.
-struct RegistrationLabel: View {
-    let registration: BrowserRegistrationOutcome
-
-    private var symbolName: String {
-        switch registration {
-        case .registered: "checkmark.circle.fill"
-        case .unregistered, .notRegistered: "minus.circle"
-        default: "exclamationmark.triangle.fill"
-        }
-    }
-
-    private var symbolColor: Color {
-        switch registration {
-        case .registered: .green
-        case .unregistered, .notRegistered: .secondary
-        default: .yellow
-        }
-    }
+/// Safari is bundled. Only Chromium browsers require host registration.
+struct BrowserConnectionView: View {
+    let connection: BrowserConnection
+    let showsAdvancedControls: Bool
 
     var body: some View {
-        Label {
-            Text(registration.message)
-        } icon: {
-            Image(systemName: symbolName)
-                .foregroundStyle(symbolColor)
-        }
-    }
-}
-
-/// How the extension is got, until it has reached the application, and whether it has.
-struct ExtensionInstallationView: View {
-    @Bindable var connection: BrowserConnection
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !connection.isConnected {
-                Text(connection.installationMessage)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 8) {
-                Label {
-                    Text(connection.connectionMessage)
-                } icon: {
-                    Image(systemName: connection.isConnected ? "checkmark.circle.fill" : "circle.dashed")
-                        .foregroundStyle(connection.isConnected ? Color.green : Color.secondary)
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Safari").fontWeight(.medium)
+            Text(BrowserConnection.safariInstructions).foregroundStyle(.secondary)
+            Divider()
+            Text("Chromium browsers").fontWeight(.medium)
+            if let status = connection.registration {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(status.message).frame(maxWidth: .infinity, alignment: .leading)
+                    if let action = status.action {
+                        Button(action.rawValue) { connection.registerWithBrowsers(for: status) }
+                    }
                 }
-                if !connection.isConnected, BrowserConnection.storeListingAddress != nil {
-                    Spacer()
+                ForEach(status.otherPaths, id: \.self) { path in
+                    Text(verbatim: path).font(.caption.monospaced()).textSelection(.enabled)
+                }
+                if let error = connection.registrationError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                }
+                if showsAdvancedControls && status.canUnregister {
+                    Button("Unregister") { connection.unregisterFromBrowsers(for: status) }
+                        .controlSize(.small)
+                }
+            }
+            if BrowserConnection.storeListingAddress == nil || !connection.isConnected {
+                Text(connection.installationMessage).foregroundStyle(.secondary)
+                if BrowserConnection.storeListingAddress != nil {
                     Button("Open the Chrome Web Store") { connection.openStoreListing() }
                 }
             }
+            Divider()
+            Label(connection.connectionMessage, systemImage: connection.isConnected ? "clock.badge.checkmark" : "clock")
         }
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             connection.inspectRegistration()
             connection.beginObservingContacts()

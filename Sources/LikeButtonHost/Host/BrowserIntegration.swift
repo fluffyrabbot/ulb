@@ -379,10 +379,12 @@ package enum BrowserIntegration {
     /// Re-registers the application automatically when existing host manifests still point
     /// to an earlier location that no longer exists on disk (e.g. moved to /Applications)
     /// or have stale manifest fields. Only existing targets for this installation or a
-    /// missing executable are eligible for repair.
+    /// missing executable are eligible for automatic repair. A person choosing
+    /// “Use This Copy” can also switch the specific paths they just reviewed.
     @discardableResult
     package static func refreshStaleRegistration(
         executablePath: String,
+        switchingFrom approvedPaths: Set<String> = [],
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
         extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
@@ -396,6 +398,7 @@ package enum BrowserIntegration {
         let stale = plan.targets.filter { target in
             guard let registration = observed[target],
                   !registration.matches(path: expectedPath, origins: expectedOrigins) else { return false }
+            if !approvedPaths.isEmpty { return approvedPaths.contains(registration.executablePath) }
             return registration.executablePath == expectedPath || !fileExists(registration.executablePath)
         }
         guard !stale.isEmpty else { return nil }
@@ -405,6 +408,8 @@ package enum BrowserIntegration {
         var written: Set<URL> = []
         for target in stale {
             guard let registration = observed[target], written.insert(registration.file).inserted else { continue }
+            // A different copy may have registered between inspection and repair.
+            guard manifest(at: registration.file) == registration.manifest else { continue }
             // Registry keys already reference the observed manifest. Repair that file so
             // another installation's manifest at the default path stays intact.
             try data.write(to: registration.file, options: .atomic)
@@ -435,6 +440,7 @@ package enum BrowserIntegration {
     /// browser's key saying where.
     package static func install(
         executablePath: String,
+        preservingExistingManifests: Bool = false,
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
         extensionIdentifiers: [String] = BrowserIntegration.allowedExtensionIdentifiers(),
@@ -449,7 +455,11 @@ package enum BrowserIntegration {
         for target in plan.targets {
             let file: URL
             switch target {
-            case .manifest(let targetFile): file = targetFile
+            case .manifest(let targetFile):
+                // A partial registration only needs the missing targets. Never
+                // replace a valid path that appeared after the UI's last read.
+                if preservingExistingManifests, self.manifest(at: targetFile) != nil { continue }
+                file = targetFile
             case .registry: file = sharedManifest
             }
             if written.insert(file).inserted {
@@ -467,6 +477,7 @@ package enum BrowserIntegration {
 
     /// Removes native-messaging host manifests and registry keys previously installed for `browsers`.
     package static func uninstall(
+        matchingExecutablePath: String? = nil,
         supportDirectory: URL = BrowserIntegration.supportDirectory(),
         browsers: [Browser] = BrowserIntegration.browsers,
         deleteRegistryKey: (_ key: String) throws -> Bool = BrowserIntegration.deleteRegistryKey(_:)
@@ -480,6 +491,10 @@ package enum BrowserIntegration {
                 return removed.files.contains(file)
             }
             guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { return false }
+            if let matchingExecutablePath {
+                guard let existing = manifest(at: file),
+                      standardizedPath(existing.path) == standardizedPath(matchingExecutablePath) else { return false }
+            }
             try fileManager.removeItem(at: file)
             removed.files.append(file)
             return true

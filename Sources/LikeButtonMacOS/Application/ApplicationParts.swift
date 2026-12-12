@@ -115,6 +115,7 @@ final class ApplicationParts {
             settings: settings,
             registrationStatus: Self.currentRegistrationStatus,
             desktop: desktop,
+            repair: Self.repairRegistration,
             unregister: Self.unregisterFromBrowsers,
             register: Self.registerWithBrowsers
         )
@@ -254,10 +255,14 @@ final class ApplicationParts {
         session.drainPendingMedia()
     }
 
+    private static func repairRegistration(switchingFrom paths: Set<String> = []) throws -> BrowserIntegration.Installation? {
+        guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
+        return try BrowserIntegration.refreshStaleRegistration(executablePath: executablePath, switchingFrom: paths)
+    }
+
     func refreshStaleRegistration() {
-        guard let executablePath = Bundle.main.executablePath else { return }
         do {
-            try BrowserIntegration.refreshStaleRegistration(executablePath: executablePath)
+            _ = try Self.repairRegistration()
         } catch {
             Self.logger.error("Browser registration could not be refreshed: \(String(describing: error), privacy: .public)")
         }
@@ -266,12 +271,13 @@ final class ApplicationParts {
     /// Registers the application with the browsers in use, from where it is now.
     static func registerWithBrowsers() throws -> BrowserIntegration.Installation {
         guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
-        return try BrowserIntegration.install(executablePath: executablePath)
+        return try BrowserIntegration.install(executablePath: executablePath, preservingExistingManifests: true)
     }
 
-    /// Removes the application's native messaging host manifests from all browsers.
+    /// A removed browser may still have a manifest for another copy.
     static func unregisterFromBrowsers() throws -> BrowserIntegration.Installation {
-        try BrowserIntegration.uninstall()
+        guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
+        return try BrowserIntegration.uninstall(matchingExecutablePath: executablePath)
     }
 
     nonisolated static func currentRegistrationStatus() -> BrowserIntegration.RegistrationStatus {

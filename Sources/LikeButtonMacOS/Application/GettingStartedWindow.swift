@@ -456,20 +456,7 @@ struct GettingStartedView: View {
 
     private func browserStep(number: Int, showsRecordingToggle: Bool) -> some View {
         Step(number: number, title: "Connect your browser") {
-            if let registration = connection.registration {
-                RegistrationLabel(registration: registration)
-            }
-            if connection.registration?.isRegistered != true {
-                HStack(spacing: 10) {
-                    Button("Register with Browsers") { connection.registerWithBrowsers() }
-                    if connection.registration == nil || connection.registration == .notRegistered {
-                        Text("Writes a local native messaging manifest for browsers you use.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            ExtensionInstallationView(connection: connection)
+            BrowserConnectionView(connection: connection, showsAdvancedControls: false)
             if showsRecordingToggle {
                 Toggle(BrowserSettingsView.recordingTitle, isOn: $recording.isRecording)
                     .disabled(state.pendingProfile != nil)

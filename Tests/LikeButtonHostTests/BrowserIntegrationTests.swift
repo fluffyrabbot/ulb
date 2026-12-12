@@ -358,6 +358,48 @@ import CryptoKit
         )
     }
 
+    @Test func switchingCopiesOnlyChangesReviewedPathsAndLeavesNewBrowsersUnregistered() throws {
+        let support = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: support) }
+        let browsers = BrowserIntegration.macOSBrowsers
+        for name in ["Chromium", "Microsoft Edge", "Vivaldi"] {
+            try FileManager.default.createDirectory(at: support.appending(path: name), withIntermediateDirectories: true)
+        }
+        func status() -> BrowserIntegration.RegistrationStatus {
+            BrowserIntegration.registrationStatus(
+                executablePath: "/this/app", supportDirectory: support, browsers: browsers, fileExists: { _ in true }
+            )
+        }
+        _ = try BrowserIntegration.install(
+            executablePath: "/other/app", supportDirectory: support, browsers: browsers.filter { $0.name == "Chromium" }
+        )
+        _ = try BrowserIntegration.install(
+            executablePath: "/third/app", supportDirectory: support, browsers: browsers.filter { $0.name == "Vivaldi" }
+        )
+        let changed = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/this/app", switchingFrom: ["/other/app"], supportDirectory: support,
+            browsers: browsers, fileExists: { _ in true }
+        )
+        #expect(changed?.browserNames == ["Chromium"])
+        #expect(status() == .registeredElsewhere(browsers: ["Vivaldi"], paths: ["/third/app"], allMissingOnDisk: false))
+        // Register fills in Edge without rewriting Chromium or claiming Vivaldi.
+        let added = try BrowserIntegration.install(
+            executablePath: "/this/app", preservingExistingManifests: true, supportDirectory: support, browsers: browsers
+        )
+        #expect(added.files.count == 1)
+        #expect(added.files.first?.path.contains("Microsoft Edge") == true)
+        let removed = try BrowserIntegration.uninstall(
+            matchingExecutablePath: "/this/app", supportDirectory: support, browsers: browsers
+        )
+        #expect(removed.browserNames == ["Chromium", "Microsoft Edge"])
+        #expect(status() == .registeredElsewhere(browsers: ["Vivaldi"], paths: ["/third/app"], allMissingOnDisk: false))
+        _ = try BrowserIntegration.refreshStaleRegistration(
+            executablePath: "/this/app", switchingFrom: ["/third/app"], supportDirectory: support,
+            browsers: browsers, fileExists: { _ in true }
+        )
+        #expect(status() == .partiallyRegistered(registered: ["Vivaldi"], unregistered: ["Chromium", "Microsoft Edge"]))
+    }
+
     @Test func outdatedOriginsAreDetectedAndRefreshedWhenNewExtensionIdentifierIsAdded() throws {
         let support = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: support) }

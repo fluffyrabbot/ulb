@@ -78,21 +78,21 @@ private final class Clock: @unchecked Sendable {
         let clock = Clock()
         let connection = BrowserConnection(settings: settings, now: { clock.now }) { BrowserIntegration.Installation() }
         #expect(!connection.isConnected)
-        #expect(connection.connectionMessage == "The extension has not reached the application yet.")
+        #expect(connection.connectionMessage == "No extension has contacted the app yet.")
 
         try settings.recordBrowserContact(chrome, at: clock.now)
         connection.contactDidChangeElsewhere()
         #expect(connection.isConnected)
-        #expect(connection.connectionMessage == "The extension is connected in Google Chrome.")
+        #expect(connection.connectionMessage == "Recent extension contact from Google Chrome.")
 
         try settings.recordBrowserContact(brave, at: clock.now.addingTimeInterval(1))
         connection.contactDidChangeElsewhere()
         #expect(connection.isConnected)
-        #expect(connection.connectionMessage == "The extension is connected in Brave Browser and Google Chrome.")
+        #expect(connection.connectionMessage == "Recent extension contact from Brave Browser and Google Chrome.")
 
         clock.advance(BrowserConnection.connectedInterval + 2)
         #expect(!connection.isConnected)
-        #expect(connection.connectionMessage.hasPrefix("The extension last reached the application from Brave Browser "))
+        #expect(connection.connectionMessage.hasPrefix("An extension last contacted the app from Brave Browser "))
     }
 
     @Test @MainActor func nextContactExpiryAdvancesToTheNextConnectedBrowser() throws {
@@ -123,38 +123,132 @@ private final class Clock: @unchecked Sendable {
         #expect(connection.registration == .registered(["Google Chrome"]))
         status = .notRegistered(["Google Chrome"])
         connection.inspectRegistration()
-        #expect(connection.registration == .notRegistered)
-        #expect(connection.registration?.isRegistered == false)
+        #expect(connection.registration == .notRegistered(["Google Chrome"]))
+        #expect(connection.registration?.canUnregister == false)
     }
 
-    @Test @MainActor func theExtensionPointsToTheChromeWebStoreListing() throws {
+    @Test @MainActor func anUnpublishedListingIsIndependentOfTheAllowedExtensionOrigins() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
         let connection = BrowserConnection(settings: settings) { BrowserIntegration.Installation() }
-        #expect(
-            BrowserConnection.storeListingAddress
-                == URL(string: "https://chromewebstore.google.com/detail/ebolahjpimdoggellhhphincnkkgnfaj")
-        )
-        #expect(connection.installationMessage.contains("Chrome Web Store"))
+        #expect(BrowserIntegration.allowedExtensionIdentifiers() == [
+            "jbjfjeoghdlmejoehppmpbckijpiheoj", "ebolahjpimdoggellhhphincnkkgnfaj"
+        ])
+        #expect(BrowserConnection.storeListingAddress == nil)
+        #expect(connection.installationMessage.contains("save locally"))
+        #expect(connection.installationMessage.contains("Safari"))
+        #expect(!connection.installationMessage.contains("Developer mode"))
+        #expect(BrowserConnection.safariInstructions.contains("Safari → Settings → Extensions"))
     }
 
-    @Test @MainActor func registeringAndUnregisteringSayWhichBrowsers() throws {
+    @Test @MainActor func registrationDoesNotImplyContactOrExpireWhenTheContactDoes() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
+        let clock = Clock()
         let connection = BrowserConnection(
-            settings: settings,
+            settings: settings, registration: .notRegistered(["Google Chrome"]), now: { clock.now },
             unregister: { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) },
             register: { BrowserIntegration.Installation(browserNames: ["Google Chrome"]) }
         )
-        connection.registerWithBrowsers()
+        connection.registerWithBrowsers(for: .notRegistered(["Google Chrome"]))
         #expect(connection.registration == .registered(["Google Chrome"]))
-        connection.unregisterFromBrowsers()
-        #expect(connection.registration == .unregistered(["Google Chrome"]))
-        #expect(connection.registration?.isRegistered == false)
+        #expect(!connection.isConnected)
+        try settings.recordBrowserContact(chrome, at: clock.now)
+        connection.contactDidChangeElsewhere()
+        #expect(connection.isConnected)
+        clock.advance(BrowserConnection.connectedInterval)
+        #expect(!connection.isConnected)
+        #expect(connection.registration == .registered(["Google Chrome"]))
+        connection.unregisterFromBrowsers(for: .registered(["Google Chrome"]))
+        #expect(connection.registration == .notRegistered(["Google Chrome"]))
+        #expect(connection.registration?.canUnregister == false)
 
-        let none = BrowserConnection(settings: settings) { BrowserIntegration.Installation(browserNames: []) }
-        none.registerWithBrowsers()
+        let none = BrowserConnection(settings: settings, registration: .notRegistered(["Brave"])) {
+            BrowserIntegration.Installation()
+        }
+        none.registerWithBrowsers(for: .notRegistered(["Brave"]))
         #expect(none.registration == .noBrowserFound)
+    }
+
+    @Test @MainActor func registeringFromAStaleWindowCannotSwitchAnExistingCopyOrUnregisterIt() throws {
+        let (settings, cleanup) = try temporaryHostSettings()
+        defer { cleanup() }
+        let initial = BrowserIntegration.RegistrationStatus.partiallyRegistered(registered: ["Brave"], unregistered: ["Chromium"])
+        let other = BrowserIntegration.RegistrationStatus.registeredElsewhere(
+            browsers: ["Brave"], paths: ["/other/app"], allMissingOnDisk: false
+        )
+        var status = initial
+        var writes = 0
+        let connection = BrowserConnection(
+            settings: settings, registrationStatus: { status },
+            repair: { paths in
+                #expect(paths == ["/third/app"])
+                writes += 1
+                status = initial
+                return BrowserIntegration.Installation(browserNames: ["Brave"])
+            },
+            unregister: {
+                writes += 1
+                return BrowserIntegration.Installation()
+            },
+            register: {
+                writes += 1
+                status = .registered(["Brave", "Chromium"])
+                return BrowserIntegration.Installation(browserNames: ["Brave", "Chromium"])
+            }
+        )
+        connection.inspectRegistration()
+        #expect(connection.registration == initial)
+        status = other
+        connection.registerWithBrowsers(for: initial)
+        connection.unregisterFromBrowsers(for: initial)
+        connection.unregisterFromBrowsers(for: other)
+        #expect(writes == 0)
+        #expect(connection.registration == other)
+        #expect(connection.registration?.action == .useThisCopy)
+        status = .registeredElsewhere(browsers: ["Brave"], paths: ["/third/app"], allMissingOnDisk: false)
+        connection.registerWithBrowsers(for: other)
+        #expect(writes == 0)
+        #expect(connection.registration?.otherPaths == ["/third/app"])
+        connection.registerWithBrowsers(for: status)
+        #expect(writes == 1)
+        #expect(connection.registration == initial)
+        connection.registerWithBrowsers(for: initial)
+        #expect(writes == 2)
+        #expect(connection.registration == .registered(["Brave", "Chromium"]))
+    }
+
+    @Test @MainActor func retryRepairsOnlyStaleRegistrationsAndRereadsEvenAfterFailure() throws {
+        let (settings, cleanup) = try temporaryHostSettings()
+        defer { cleanup() }
+        var status = BrowserIntegration.RegistrationStatus.registeredElsewhere(
+            browsers: ["Brave"], paths: ["/missing/app"], allMissingOnDisk: true
+        )
+        var attempts = 0
+        let connection = BrowserConnection(
+            settings: settings, registrationStatus: { status },
+            repair: { paths in
+                #expect(paths.isEmpty)
+                attempts += 1
+                if attempts == 1 { throw CocoaError(.fileWriteNoPermission) }
+                status = .partiallyRegistered(registered: ["Brave"], unregistered: ["Chromium"])
+                return BrowserIntegration.Installation(browserNames: ["Brave"])
+            },
+            register: {
+                Issue.record("Repair must never install every manifest")
+                return BrowserIntegration.Installation()
+            }
+        )
+        connection.inspectRegistration()
+        connection.registerWithBrowsers(for: status)
+        #expect(connection.registrationError?.contains(CocoaError(.fileWriteNoPermission).localizedDescription) == true)
+        #expect(connection.registration?.action == .retry)
+        status = .outdatedOrigins(["Brave"])
+        connection.inspectRegistration()
+        connection.registerWithBrowsers(for: status)
+        #expect(attempts == 2)
+        #expect(connection.registration == .partiallyRegistered(registered: ["Brave"], unregistered: ["Chromium"]))
+        #expect(connection.registrationError == nil)
     }
 
     @Test @MainActor func gettingStartedSaysEachStepAndDoneAnswersTheNotice() async throws {
