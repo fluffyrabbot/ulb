@@ -101,6 +101,7 @@ import Testing
         }
         let next = try TemporaryStore()
         let catalog = fixture.catalog
+        let history = fixture.history
         let nextStore = next.store
         let trash = fixture.temporary.directory
         let store = ItemStore(rootDirectory: fixture.temporary.store.rootDirectory, moveToTrash: { folder in
@@ -110,14 +111,18 @@ import Testing
             }
             DispatchQueue.main.sync {
                 if catalog.store.rootDirectory != nextStore.rootDirectory {
-                    catalog.open(StoreSession(store: nextStore, indexing: NoOpStoreIndexer()))
+                    let nextSession = StoreSession(store: nextStore, indexing: NoOpStoreIndexer())
+                    catalog.open(nextSession)
+                    history.open(nextSession)
                 }
             }
             let destination = trash.appending(path: UUID().uuidString)
             try FileManager.default.moveItem(at: folder, to: destination)
             return destination
         })
-        catalog.open(StoreSession(store: store, indexing: NoOpStoreIndexer()))
+        let current = StoreSession(store: store, indexing: NoOpStoreIndexer())
+        catalog.open(current)
+        history.open(current)
         let profile = try #require(ArchiveProfile.profile(identifiedBy: "manual-vault"))
         let state = GettingStartedState()
         state.select(profile, using: fixture.controller)
@@ -351,6 +356,43 @@ import Testing
         #expect(saved.recordingChoice == manual.recordingChoice)
     }
 
+    @Test func aSetupInvalidatesAnOlderScanAndDoesNotFollowAQueuedChangeIntoAnotherArchive() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        let history = fixture.history
+        await history.waitUntilShown()
+        let id = history.sessionID
+        let revision = try #require(await history.settledScanRevision(for: id))
+        let manual = try #require(ArchiveProfile.profile(identifiedBy: "manual-vault"))
+        #expect(await fixture.controller.apply(manual))
+        #expect(!history.acceptsScan(sessionID: id, revision: revision))
+        let newRevision = try #require(await history.settledScanRevision(for: id))
+        #expect(history.acceptsScan(sessionID: id, revision: newRevision))
+
+        let next = try TemporaryStore()
+        let session = StoreSession(store: next.store, indexing: NoOpStoreIndexer())
+        let original = next.store.reactions()
+        let (pending, gate) = AsyncStream<Void>.makeStream()
+        history.enqueueUserMutation { for await _ in pending { break } }
+        let profile = try #require(ArchiveProfile.profile(identifiedBy: "visual-library"))
+        let (started, ready) = AsyncStream<Void>.makeStream()
+        let queued = Task { @MainActor in
+            ready.yield()
+            return await fixture.controller.apply(profile)
+        }
+        for await _ in started { break }
+        fixture.catalog.open(session)
+        history.open(session)
+        gate.finish()
+        #expect(await queued.value == false)
+        #expect(fixture.controller.activeProfile == manual)
+        #expect(next.store.reactions() == original)
+        #expect(fixture.controller.lastOutcome?.contains("archive changed") == true)
+    }
+
     @Test func changingArchivesWhileTheSettingsLockIsBusyDoesNotChangeRecording() async throws {
         let fixture = try makeFixture()
         defer {
@@ -382,7 +424,9 @@ import Testing
         }
         #expect(store.reactions().first?.id == manual.reactionSet.entries.first?.id)
         #expect(state.pendingProfile == manual)
-        fixture.catalog.open(StoreSession(store: next.store, indexing: NoOpStoreIndexer()))
+        let nextSession = StoreSession(store: next.store, indexing: NoOpStoreIndexer())
+        fixture.catalog.open(nextSession)
+        fixture.history.open(nextSession)
         release.signal()
         try await lock.value
         await state.application?.value

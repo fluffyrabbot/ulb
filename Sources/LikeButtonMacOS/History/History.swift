@@ -1340,16 +1340,28 @@ final class History {
         activeSheet = .added(sheet)
     }
 
+    /// Serialize folder edits with commands from History. A scan that began
+    /// before the edit must not put the previous folders back on the button.
+    func performStoreMutation<Value: Sendable>(
+        sessionID expectedSessionID: UUID?,
+        _ work: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+        try await runSerializedMutation(sessionID: expectedSessionID) {
+            try self.beginMutation()
+            let currentSession = self.sessionID
+            defer { self.endMutation(of: currentSession) }
+            return try await work()
+        }
+    }
+
     func changeStore<Value: Sendable>(
         sessionID expectedSessionID: UUID?,
         _ work: @escaping @Sendable (ItemStore) async throws -> Value,
         reloadingWhere changed: @escaping @Sendable (Value) -> Bool
     ) async throws -> Value {
-        try await runSerializedMutation(sessionID: expectedSessionID) {
-            try self.beginMutation()
+        try await performStoreMutation(sessionID: expectedSessionID) {
             let activeStore = self.store
             let currentSession = self.sessionID
-            defer { self.endMutation(of: currentSession) }
             let value = try await Task.detached(priority: .userInitiated) {
                 try await work(activeStore)
             }.value

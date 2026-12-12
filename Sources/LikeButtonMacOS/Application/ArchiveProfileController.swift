@@ -61,6 +61,21 @@ final class ArchiveProfileController {
     /// cannot be made changes nothing, and `lastOutcome` says why.
     func apply(_ profile: ArchiveProfile) async -> Bool {
         failedWrite = nil
+        let target = catalog.session
+        do {
+            return try await history.performStoreMutation(sessionID: target.id) { [self] in
+                guard catalog.session === target else { throw CancellationError() }
+                return await applySettings(profile)
+            }
+        } catch is CancellationError {
+            lastOutcome = "\(profile.title) was not applied because the archive changed."
+        } catch {
+            lastOutcome = "\(profile.title) was not applied: \(error.localizedDescription)"
+        }
+        return false
+    }
+
+    private func applySettings(_ profile: ArchiveProfile) async -> Bool {
         let result = await catalog.applyForSetup(profile.reactionSet) { [hasCaptureBar = captureBar != nil] settings in
             if hasCaptureBar { settings.captureBar.applyProfileDefaults(from: profile.captureBar) }
             settings.recordingChoice = profile.recordingChoice

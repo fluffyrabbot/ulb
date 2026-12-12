@@ -109,6 +109,40 @@ import LikeButtonCore
         #expect(deliveries[1].confirmedReactionIDs == [reactions[1].id, reactions[0].id, reactions[2].id])
     }
 
+    @Test func requestsDuringAnEditShareOneScanWithoutLosingBrowserConfirmations() async {
+        let gate = ScanGate()
+        let ids = Reaction.standard.map(\.id)
+        let snapshot = StoreSnapshot(reactions: Reaction.standard, groups: [], items: [])
+        var deliveries: [StoreLoadResult] = []
+        let reads = ScanGate()
+        await reads.allowUpTo(.max)
+        let coordinator = StoreCoordinator(
+            store: ItemStore(rootDirectory: URL(filePath: "/tmp")),
+            scan: { preparing in
+                _ = await reads.begin(preparing: preparing)
+                await reads.finish()
+                return (snapshot, HistoryIndex(items: [], externalReactionIDs: []))
+            },
+            settledRevision: {
+                _ = await gate.begin(preparing: false)
+                await gate.finish()
+                return 3
+            },
+            onLoad: { deliveries.append($0) }
+        )
+        await coordinator.requestReload(confirming: ids[0])
+        await gate.waitForScanStarted(1)
+        await coordinator.requestReload(preparing: true)
+        await coordinator.requestReload(confirming: ids[1])
+        await coordinator.requestReload(confirming: ids[0])
+        await gate.allowUpTo(.max)
+        await coordinator.waitUntilIdle()
+
+        #expect(await reads.preparingFlags == [true])
+        #expect(deliveries.count == 1)
+        #expect(deliveries.first?.confirmedReactionIDs == [ids[0], ids[1]])
+    }
+
     @Test func realStoreScanBuildsOffMainIndexAndStopIgnoresFurtherReloads() async throws {
         let temporary = try TemporaryStore()
         let reactions = Reaction.standard

@@ -84,12 +84,6 @@ actor StoreCoordinator {
 
     private func drainLoop() async {
         while hasPendingScan, !isStopped {
-            let preparing = pendingPreparing
-            let confirmedIDs = pendingConfirmedReactionIDs
-            hasPendingScan = false
-            pendingPreparing = false
-            pendingConfirmedReactionIDs.removeAll()
-
             guard let revision = await settledRevision(), !isStopped else {
                 // No longer wanted: the history went on to another session.
                 hasPendingScan = false
@@ -97,6 +91,13 @@ actor StoreCoordinator {
                 pendingConfirmedReactionIDs.removeAll()
                 break
             }
+            // File notifications and browser confirmations received while
+            // waiting for an edit are all covered by the scan about to start.
+            let preparing = pendingPreparing
+            let confirmedIDs = pendingConfirmedReactionIDs
+            hasPendingScan = false
+            pendingPreparing = false
+            pendingConfirmedReactionIDs.removeAll()
             let (snapshot, index) = await scan(preparing)
             guard !isStopped else { break }
             let result = StoreLoadResult(
