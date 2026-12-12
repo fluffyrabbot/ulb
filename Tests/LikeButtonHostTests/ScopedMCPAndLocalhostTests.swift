@@ -173,7 +173,6 @@ import Glibc
         #expect(entries.contains { $0.method == "prompts/get" && $0.target == "research_brief_on_topic" })
     }
 
-    #if !os(Windows)
     /// The store a server reads, which can change between requests as switching vaults
     /// changes the store the warm server finds in the settings.
     private final class OpenStore: @unchecked Sendable {
@@ -243,6 +242,7 @@ import Glibc
         #expect(provider.recentAuditEntries(limit: 1).first?.wasDenied == true)
     }
 
+    #if !os(Windows)
     @Test func localhostMCPServerRejectsDNSRebindingBadOriginBadBearerAndServesAuthenticatedPack() throws {
         let temporary = try TemporaryStore()
         let like = Reaction.standard[0]
