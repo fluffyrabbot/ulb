@@ -23,6 +23,11 @@ final class ArchiveProfileController {
     private(set) var lastAppliedProfileID: String?
     /// What came of the last profile applied, said for people.
     private(set) var lastOutcome: String?
+    private var failedWrite: (profile: ArchiveProfile, sessionID: UUID)?
+    var retryProfile: ArchiveProfile? {
+        guard let failedWrite, failedWrite.sessionID == catalog.session.id else { return nil }
+        return failedWrite.profile
+    }
 
     init(
         catalog: ReactionCatalog,
@@ -55,26 +60,27 @@ final class ArchiveProfileController {
     /// and custom reaction folders always remain untouched. A profile whose reactions
     /// cannot be made changes nothing, and `lastOutcome` says why.
     func apply(_ profile: ArchiveProfile) async -> Bool {
-        let target = catalog.session
-        guard await catalog.applyForSetup(profile.reactionSet) != nil else {
-            let reason = catalog.session === target
-                ? catalog.lastProblem ?? "its reactions could not be made."
-                : "the archive changed."
+        failedWrite = nil
+        let result = await catalog.applyForSetup(profile.reactionSet) { [hasCaptureBar = captureBar != nil] settings in
+            if hasCaptureBar { settings.captureBar.applyProfileDefaults(from: profile.captureBar) }
+            settings.recordingChoice = profile.recordingChoice
+            settings.notesClipboardOrigin = profile.notesClipboardOrigin
+            settings.symbolStyle = profile.symbolStyle
+        }
+        switch result {
+        case .archiveChanged:
+            lastOutcome = "\(profile.title) was not applied because the archive changed."
+            return false
+        case .folderFailure(let reason):
             lastOutcome = "\(profile.title) was not applied: \(reason)"
             return false
-        }
-        // Keep site rules and unrelated browser settings intact under a single file lock.
-        do {
-            try catalog.settings.mutate { settings in
-                if captureBar != nil { settings.captureBar.applyProfileDefaults(from: profile.captureBar) }
-                settings.recordingChoice = profile.recordingChoice
-                settings.notesClipboardOrigin = profile.notesClipboardOrigin
-            }
-        } catch {
-            lastOutcome = "Reactions updated, but \(profile.title) settings could not be saved: \(error.localizedDescription)"
+        case .settingsFailure(let reason):
+            failedWrite = (profile, catalog.session.id)
+            lastOutcome = "Reactions updated, but \(profile.title) settings could not be saved. \(reason)"
             return false
+        case .applied:
+            break
         }
-        catalog.symbolStyle = profile.symbolStyle
         clickController.clickAction = switch profile.clickBehavior {
         case .openHistory: .showHistory
         case .saveClipboard: .saveClipboard
@@ -93,7 +99,7 @@ final class ArchiveProfileController {
         }
         preferences.lastAppliedProfileID = profile.id
         lastAppliedProfileID = profile.id
-        lastOutcome = "Applied \(profile.title). Every setting can still be changed individually."
+        lastOutcome = "Last applied setup · \(profile.title)"
         return true
     }
 

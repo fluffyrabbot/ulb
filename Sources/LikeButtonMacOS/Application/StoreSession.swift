@@ -21,6 +21,9 @@ final class StoreSession {
     private var preparation: Task<Void, Never>?
     private var media: MediaArchiveCoordinator?
     private var pauseCount = 0
+    private var reactionEditCount = 0
+    private var reloadAfterEdit = false
+    private var prepareAfterEdit = false
     private var isStopped = false
 
     init(store: ItemStore, indexing: any StoreIndexing, after teardown: Task<Void, Never>? = nil) {
@@ -104,9 +107,30 @@ final class StoreSession {
 
     func requestReload(preparing: Bool = false, confirming reactionID: ReactionID? = nil) {
         guard !isStopped, let coordinator else { return }
+        if reactionEditCount > 0, reactionID == nil {
+            reloadAfterEdit = true
+            prepareAfterEdit = prepareAfterEdit || preparing
+            return
+        }
         reloadRequest = Task {
             await coordinator.requestReload(preparing: preparing, confirming: reactionID)
         }
+    }
+
+    /// A setup can create, reorder and remove several folders. Fold file events during
+    /// the edit into its read-back, including events from Finder. A browser save that
+    /// needs confirmation can still request its own scan.
+    func beginReactionEdit() {
+        reactionEditCount += 1
+    }
+
+    func endReactionEdit() {
+        reactionEditCount -= 1
+        guard reactionEditCount == 0, reloadAfterEdit else { return }
+        let preparing = prepareAfterEdit
+        reloadAfterEdit = false
+        prepareAfterEdit = false
+        requestReload(preparing: preparing)
     }
 
     func waitUntilIdle() async {

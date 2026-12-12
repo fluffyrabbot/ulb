@@ -34,13 +34,20 @@ final class ReactionCatalog {
     private(set) var countsLoaded = false
     /// What went wrong with the last edit, said for people; nil when it succeeded.
     var lastProblem: String?
+    private var displayedStyle: SymbolStyle
     var symbolStyle: SymbolStyle {
-        didSet {
-            guard symbolStyle != oldValue else { return }
-            settings.mutateLoggingFailure { $0.symbolStyle = symbolStyle }
+        get { displayedStyle }
+        set {
+            guard newValue != displayedStyle else { return }
+            settings.mutateLoggingFailure { $0.symbolStyle = newValue }
+            displayedStyle = newValue
             notifyObservers()
         }
     }
+    @ObservationIgnored private var setupWrite: Task<SymbolStyle?, Error>?
+    /// Keep these through a failed settings write. On retry, the folders are
+    /// already gone, so the next change alone would not identify their bindings.
+    @ObservationIgnored private var removedBySetup = Set<ReactionID>()
     /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
     @ObservationIgnored private var observers: [() -> Void] = []
     @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
@@ -51,7 +58,7 @@ final class ReactionCatalog {
         self.session = session
         self.settings = settings
         self.contextPacks = contextPacks
-        symbolStyle = settings.read().symbolStyle
+        displayedStyle = settings.read().symbolStyle
         let read = session.store.reactions()
         reactions = read.filter { !$0.isExternal }
         externalReactions = read.filter(\.isExternal)
@@ -92,6 +99,8 @@ final class ReactionCatalog {
     /// Opens the catalog on another reading of the store, as of another folder. Its
     /// reactions are read at once; their counts arrive once the session's owner starts it.
     func open(_ session: StoreSession) {
+        setupWrite?.cancel()
+        removedBySetup.removeAll()
         self.session = session
         itemCounts = [:]
         countsLoaded = false
@@ -176,17 +185,75 @@ final class ReactionCatalog {
     /// that changed, or nil if it could not be done.
     @discardableResult
     func apply(_ set: ReactionSet) -> ReactionSetChange? {
-        finish(SetEdit(set, in: store), in: session)
+        lastProblem = nil
+        let edit = SetEdit(set, in: store)
+        if case .success(let change) = edit.result, !change.removed.isEmpty {
+            forget(change.removed.map(\.id), in: store)
+        }
+        return finish(edit, in: session)
     }
 
-    /// Folder validation, creation, moves to Trash and the read-back can all block.
-    /// Only publish their result to the session that started this edit.
-    func applyForSetup(_ set: ReactionSet) async -> ReactionSetChange? {
+    enum SetupResult {
+        case applied
+        case folderFailure(String)
+        case settingsFailure(String)
+        case archiveChanged
+    }
+
+    /// Wait for the store lock and the host lock off the main actor. Publish the
+    /// style and the new folders together, without writing the style a second time.
+    func applyForSetup(
+        _ set: ReactionSet, configure: @escaping @Sendable (inout HostSettings) -> Void
+    ) async -> SetupResult {
+        lastProblem = nil
         let target = session
+        target.beginReactionEdit()
+        defer { target.endReactionEdit() }
         let edit = await Task.detached(priority: .userInitiated) { [store = target.store] in
             SetEdit(set, in: store)
         }.value
-        return finish(edit, in: target)
+        guard case .success(let change) = edit.result else {
+            guard session === target else { return .archiveChanged }
+            _ = finish(edit, in: target)
+            return .folderFailure(lastProblem ?? "The reactions could not be made.")
+        }
+        let removed = change.removed.map(\.id)
+        if !removed.isEmpty { forgetFromPacks(removed, in: target.store) }
+        guard session === target else {
+            // Even an edit overtaken by a switch must retire the old store's bindings.
+            if !removed.isEmpty {
+                await Task.detached(priority: .userInitiated) { [settings, store = target.store] in
+                    settings.mutateLoggingFailure { $0.clearBindings(removed, in: store) }
+                }.value
+            }
+            return .archiveChanged
+        }
+        removedBySetup.formUnion(removed)
+        let write = Task.detached(priority: .userInitiated) { [settings, store, removedBySetup] in
+            try settings.mutate { host -> SymbolStyle? in
+                host.clearBindings(removedBySetup, in: store)
+                // A switch while waiting for the lock cancels just the setup.
+                guard !Task.isCancelled else { return nil }
+                configure(&host)
+                return host.symbolStyle
+            }
+        }
+        setupWrite = write
+        defer { setupWrite = nil }
+        let result = await write.result
+        guard session === target else { return .archiveChanged }
+        switch result {
+        case .success(let style):
+            removedBySetup.removeAll()
+            guard let style else { return .archiveChanged }
+            let changedStyle = displayedStyle != style
+            if changedStyle { displayedStyle = style }
+            _ = finish(edit, in: target, styleChanged: changedStyle)
+            return session === target ? .applied : .archiveChanged
+        case .failure(let error):
+            _ = finish(edit, in: target)
+            return .settingsFailure(error.localizedDescription)
+        }
     }
 
     private struct SetEdit: Sendable {
@@ -201,13 +268,9 @@ final class ReactionCatalog {
         }
     }
 
-    private func finish(_ edit: SetEdit, in target: StoreSession) -> ReactionSetChange? {
-        if session === target { lastProblem = nil }
-        if case .success(let change) = edit.result, !change.removed.isEmpty {
-            forget(change.removed.map(\.id), in: target.store)
-        }
+    private func finish(_ edit: SetEdit, in target: StoreSession, styleChanged: Bool = false) -> ReactionSetChange? {
         guard session === target else { return nil }
-        defer { publish(edit.reactions, grouped: edit.groups) }
+        defer { publish(edit.reactions, grouped: edit.groups, forceNotification: styleChanged) }
         switch edit.result {
         case .success(let change):
             if !change.isEmpty {
@@ -288,11 +351,14 @@ final class ReactionCatalog {
     /// bindings, and their places in the store's Context Packs, so that no reaction made
     /// later with one of their identifiers is shared by a pack.
     private func forget(_ removed: [ReactionID], in store: ItemStore) {
-        let identity = store.identity
-        settings.mutateLoggingFailure { hostSettings in
-            for identifier in removed { hostSettings.clearWebhookBinding(for: identifier, in: store) }
-        }
+        settings.mutateLoggingFailure { $0.clearBindings(removed, in: store) }
+        forgetFromPacks(removed, in: store)
+    }
+
+    private func forgetFromPacks(_ removed: [ReactionID], in store: ItemStore) {
         let packs = contextPacks.contextPacks()
+        guard !packs.isEmpty else { return }
+        let identity = store.identity
         let kept = packs.map { pack in
             guard pack.isForStore(identity) else { return pack }
             var pack = pack
@@ -305,5 +371,12 @@ final class ReactionCatalog {
         } catch {
             lastProblem = "The reaction was removed, but the Context Packs that shared it could not be changed: \(error.localizedDescription)"
         }
+    }
+}
+
+private extension HostSettings {
+    mutating func clearBindings(_ removed: some Sequence<ReactionID>, in store: ItemStore) {
+        guard !reactionWebhookBindings.isEmpty else { return }
+        for identifier in removed { clearWebhookBinding(for: identifier, in: store) }
     }
 }

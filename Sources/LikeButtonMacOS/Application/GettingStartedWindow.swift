@@ -9,8 +9,11 @@ import SwiftUI
 @MainActor
 @Observable
 final class GettingStartedState {
-    var offeredProfile: ArchiveProfile?
-    private var selection: (profile: ArchiveProfile, session: StoreSession)?
+    var offeredProfile: ArchiveProfile? {
+        didSet { offerRevision &+= 1 }
+    }
+    private var offerRevision = 0
+    private var selection: (profile: ArchiveProfile, session: StoreSession, offerRevision: Int)?
     @ObservationIgnored private(set) var application: Task<Void, Never>?
 
     var pendingProfile: ArchiveProfile? { selection?.profile }
@@ -26,7 +29,7 @@ final class GettingStartedState {
     /// Highlight immediately. Never interrupt a folder edit, but keep only the latest
     /// choice waiting behind it. Closing the window doesn't cancel an accepted click.
     func select(_ profile: ArchiveProfile, using controller: ArchiveProfileController) {
-        selection = (profile, controller.catalog.session)
+        selection = (profile, controller.catalog.session, offerRevision)
         guard application == nil else { return }
         application = Task {
             defer {
@@ -34,10 +37,10 @@ final class GettingStartedState {
                 application = nil
             }
             while let current = selection, current.session === controller.catalog.session {
-                let offer = offeredProfile
                 let applied = await controller.apply(current.profile)
                 guard selection?.session === current.session, pendingProfile?.id == current.profile.id else { continue }
-                if applied, offeredProfile == offer { offeredProfile = nil }
+                // Opening another link, even to the same setup, is a new preview.
+                if applied, current.offerRevision == offerRevision { offeredProfile = nil }
                 break
             }
         }
@@ -119,6 +122,8 @@ struct GettingStartedView: View {
     let mcpCommand: String?
     let done: () -> Void
 
+    @State private var slowProfileID: String?
+    @FocusState private var focusedProfileID: String?
     @State private var copiedMCPCommand = false
     @State private var copiedMCPJSON = false
 
@@ -182,13 +187,11 @@ struct GettingStartedView: View {
             }
 
             Step(number: 1, title: "Choose a starting setup") {
+                Text("One click changes your button, site recording and History settings immediately. Saved files and custom folders stay in place.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 profileGrid
-                if let outcome = state.pendingProfile.map({ "Applying \($0.title)…" }) ?? profileController?.lastOutcome {
-                    Text(outcome)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                setupStatus
                 HStack(spacing: 10) {
                     ButtonPreview(catalog: catalog)
                     Button("Customize Reactions…") { chooseReactions() }
@@ -241,6 +244,41 @@ struct GettingStartedView: View {
 
     // MARK: - Profile Grid
 
+    private var setupStatus: some View {
+        let message = statusMessage
+        return HStack(spacing: 8) {
+            Text(message)
+                .font(.caption)
+                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(.secondary)
+                .help(message)
+                .accessibilityLabel(message)
+            if state.pendingProfile == nil, let profileController, let retry = profileController.retryProfile {
+                Button("Retry") { state.select(retry, using: profileController) }
+                    .controlSize(.small)
+                    .accessibilityLabel("Retry " + retry.title)
+            }
+        }
+        .task(id: state.pendingProfile?.id) {
+            slowProfileID = nil
+            guard let id = state.pendingProfile?.id else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(200))
+                if !Task.isCancelled { slowProfileID = id }
+            } catch {}
+        }
+    }
+
+    private var statusMessage: String {
+        if let pending = state.pendingProfile, slowProfileID == pending.id {
+            return "Applying \(pending.title)…"
+        }
+        if let outcome = profileController?.lastOutcome { return outcome }
+        if let profile = profileController?.activeProfile { return "Last applied setup · \(profile.title)" }
+        return "You can also keep your current settings and edit individual reactions."
+    }
+
     private var profileGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             ForEach(ArchiveProfile.all) { profile in
@@ -261,12 +299,11 @@ struct GettingStartedView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.accentColor)
-                            .font(.subheadline)
-                            .accessibilityHidden(true)
-                    }
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .font(.subheadline)
+                        .opacity(isSelected ? 1 : 0)
+                        .accessibilityHidden(true)
                 }
                 HStack(spacing: 4) {
                     ForEach(profile.reactionSet.entries) { entry in
@@ -278,7 +315,7 @@ struct GettingStartedView: View {
                 Text(profile.behaviorSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -294,7 +331,23 @@ struct GettingStartedView: View {
         }
         .buttonStyle(.plain)
         .disabled(profileController == nil)
+        .focused($focusedProfileID, equals: profile.id)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            guard let index = ArchiveProfile.all.firstIndex(of: profile) else { return .ignored }
+            let offset = switch press.key {
+            case .leftArrow: -1
+            case .rightArrow: 1
+            case .upArrow: -2
+            default: 2
+            }
+            let next = index + offset
+            guard ArchiveProfile.all.indices.contains(next) else { return .ignored }
+            focusedProfileID = ArchiveProfile.all[next].id
+            return .handled
+        }
         .accessibilityLabel(profile.title)
+        .accessibilityValue(isSelected ? (state.pendingProfile == nil ? "Last applied setup" : "Applying") : "")
+        .accessibilityHint("\(profile.behaviorSummary). Applies these settings immediately.")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

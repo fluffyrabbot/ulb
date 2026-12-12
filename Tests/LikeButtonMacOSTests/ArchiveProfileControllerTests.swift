@@ -233,6 +233,166 @@ import Testing
         #expect(fixture.clickController.clickAction == clickAction)
     }
 
+    @Test func everySetupCanBeAppliedAndDeliberatelyReappliedAfterCustomization() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        let controller = fixture.controller
+        let state = GettingStartedState()
+        let settings = fixture.temporary.settings
+        try settings.mutate {
+            $0.captureBar.setHostPolicy(.excluded, for: "retained.example")
+            $0.discordSaveEmoji = "🌊"
+        }
+        let custom = try #require(fixture.catalog.addReaction())
+        let folder = fixture.temporary.store.folder(of: custom)
+        let file = folder.appending(path: "Keep this.txt")
+        let data = Data("A note from Finder".utf8)
+        try data.write(to: file)
+        #expect(ArchiveProfile.all.count == 7)
+        for profile in ArchiveProfile.all {
+            state.select(profile, using: controller)
+            #expect(state.pendingProfile == profile)
+            await state.application?.value
+            let saved = try settings.readForMutation()
+            #expect(saved.recordingChoice == profile.recordingChoice)
+            #expect(saved.symbolStyle == profile.symbolStyle)
+            #expect(saved.captureBar.hostRules == ["retained.example": .excluded])
+            #expect(saved.discordSaveEmoji == "🌊")
+            #expect(saved.notesClipboardOrigin == profile.notesClipboardOrigin)
+            #expect(fixture.buttonVisibleBox.value == profile.showsFloatingButton)
+            #expect(fixture.history.layout == profile.historyLayout)
+            #expect(fixture.history.grouping == profile.historyGrouping)
+            #expect(fixture.catalog.reactions.contains(custom))
+            #expect(try Data(contentsOf: file) == data)
+            #expect(controller.retryProfile == nil)
+            fixture.recordingController.isRecording.toggle()
+            let reopened = GettingStartedState()
+            #expect(reopened.selectedProfileID(using: controller) == profile.id)
+            #expect(fixture.recordingController.isRecording != profile.recordingChoice.isRecording)
+            reopened.select(profile, using: controller)
+            await reopened.application?.value
+            #expect(fixture.recordingController.choice == profile.recordingChoice)
+        }
+    }
+
+    @Test func returningToTheRunningChoiceCoalescesClicksAndPreservesANewerOffer() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        await fixture.history.waitUntilShown()
+        let first = try #require(ArchiveProfile.profile(identifiedBy: "visual-library"))
+        let other = try #require(ArchiveProfile.profile(identifiedBy: "manual-vault"))
+        let state = GettingStartedState(offeredProfile: first)
+        let controller = fixture.controller
+        var notifications = 0
+        fixture.catalog.observe { [weak controller] in
+            guard let controller else { return }
+            notifications += 1
+            if notifications == 1 {
+                state.select(other, using: controller)
+                state.select(first, using: controller)
+                state.select(first, using: controller)
+                state.offeredProfile = first
+            }
+        }
+        state.select(first, using: controller)
+        await state.application?.value
+        await fixture.history.waitUntilShown()
+        #expect(notifications == 1)
+        #expect(controller.activeProfile == first)
+        #expect(state.offeredProfile == first)
+        #expect(state.pendingProfile == nil)
+    }
+
+    @Test func failedSettingsWriteCanBeRetriedWithoutLosingOrResurrectingBindings() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        await fixture.history.waitUntilShown()
+        let store = fixture.temporary.store
+        let settings = fixture.temporary.settings
+        let kept = try #require(fixture.catalog.reactions.first)
+        let removed = try #require(fixture.catalog.reactions.last)
+        _ = try store.save(Capture(content: .text("Do not remove")), reaction: kept, method: .drop)
+        let destination = DiscordWebhookDestination(name: "Fixture", createdAt: Date(timeIntervalSince1970: 123))
+        try settings.mutate {
+            $0.discordWebhooks = [destination]
+            _ = $0.setWebhookBinding(destination.id, for: kept, in: store)
+            _ = $0.setWebhookBinding(destination.id, for: removed, in: store)
+        }
+        let before = try settings.readForMutation()
+        #expect(before.webhookDestination(for: kept, in: store) == destination)
+        #expect(before.webhookDestination(for: removed, in: store) == destination)
+        let previous = try Data(contentsOf: settings.file)
+        let broken = Data("not valid settings".utf8)
+        try broken.write(to: settings.file, options: .atomic)
+        let manual = try #require(ArchiveProfile.profile(identifiedBy: "manual-vault"))
+        let controller = fixture.controller
+        #expect(await controller.apply(manual) == false)
+        #expect(controller.lastAppliedProfileID == nil)
+        #expect(controller.lastOutcome?.contains("Reactions updated") == true)
+        #expect(fixture.catalog.reaction(removed.id) == nil)
+        #expect(try Data(contentsOf: settings.file) == broken)
+        let retry = try #require(controller.retryProfile)
+        #expect(retry == manual)
+        try previous.write(to: settings.file, options: .atomic)
+        #expect(await controller.apply(retry))
+        #expect(controller.retryProfile == nil)
+        let saved = try settings.readForMutation()
+        #expect(saved.webhookDestination(for: kept, in: store) == destination)
+        #expect(saved.webhookDestination(for: removed, in: store) == nil)
+        #expect(saved.recordingChoice == manual.recordingChoice)
+    }
+
+    @Test func changingArchivesWhileTheSettingsLockIsBusyDoesNotChangeRecording() async throws {
+        let fixture = try makeFixture()
+        defer {
+            fixture.clipboardOrigin.stop()
+            fixture.cleanupPreferences()
+        }
+        await fixture.history.waitUntilShown()
+        let next = try TemporaryStore()
+        let store = fixture.temporary.store
+        let settings = fixture.temporary.settings
+        try settings.mutate { $0.recordsExternalReactions = true }
+        let (held, ready) = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let lock = Task.detached {
+            defer { ready.finish() }
+            try FileLock.withLock(at: settings.lockURL) {
+                ready.yield()
+                _ = release.wait(timeout: .now() + 5)
+            }
+        }
+        for await _ in held { break }
+        defer { release.signal() }
+        let manual = try #require(ArchiveProfile.profile(identifiedBy: "manual-vault"))
+        let state = GettingStartedState()
+        state.select(manual, using: fixture.controller)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while store.reactions().first?.id != manual.reactionSet.entries.first?.id, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(store.reactions().first?.id == manual.reactionSet.entries.first?.id)
+        #expect(state.pendingProfile == manual)
+        fixture.catalog.open(StoreSession(store: next.store, indexing: NoOpStoreIndexer()))
+        release.signal()
+        try await lock.value
+        await state.application?.value
+        #expect(settings.read().recordsExternalReactions)
+        #expect(fixture.controller.lastAppliedProfileID == nil)
+        #expect(fixture.controller.retryProfile == nil)
+        #expect(fixture.controller.lastOutcome?.contains("archive changed") == true)
+        #expect(next.store.reactions() == Reaction.standard)
+    }
+
     @Test func offeringProfileInGettingStartedDoesNotMutateUntilApplied() throws {
         let fixture = try makeFixture()
         defer {
