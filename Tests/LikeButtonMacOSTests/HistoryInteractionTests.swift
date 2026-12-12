@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import Testing
 import LikeButtonCore
 import LikeButtonHost
@@ -6,7 +7,8 @@ import LikeButtonHost
 
 @MainActor
 @Suite struct HistoryInteractionTests {
-    @Test func submittingAndClearingBypassTheDelayAndOlderDraftsCannotWin() async throws {
+    @Test(.timeLimit(.minutes(2)))
+    func submittingAndClearingBypassTheDelayAndOlderDraftsCannotWin() async throws {
         let temporary = try TemporaryStore()
         let reaction = try #require(temporary.store.reactions().first)
         let first = try temporary.store.save(Capture(content: .text("Orchard notes")), reaction: reaction, method: .drop)
@@ -26,12 +28,21 @@ import LikeButtonHost
         await history.waitForQuery()
         #expect(Set(history.visibleItemIDs) == [first.id, second.id])
 
+        // Wait for the first committed edit. A busy main actor can delay both
+        // the debounce and a timer polling it, even after the timer expires.
+        let commits = AsyncStream<Void> { continuation in
+            withObservationTracking { _ = history.searchText } onChange: {
+                continuation.yield()
+                continuation.finish()
+            }
+        }
         history.editSearch("wrong")
         history.editSearch("Orchard")
-        let deadline = ContinuousClock.now + .seconds(3)
-        while history.searchText != "Orchard", ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        var iterator = commits.makeAsyncIterator()
+        let committed: Void? = await iterator.next()
+        try #require(committed != nil)
+        #expect(history.searchDraft == "Orchard")
+        #expect(history.searchText == "Orchard")
         await history.waitForQuery()
         #expect(history.visibleItemIDs == [first.id])
         history.editSearch("wrong")
