@@ -462,7 +462,11 @@ struct HistoryContent: View {
                     } actions: {
                         if let reaction = notice.folderReaction {
                             Button(StoreLocationController.finderTitle) {
-                                history.desktop.revealInFinder([history.store.folder(of: reaction)])
+                                // A folder that cannot be read is shown by its name, where it is.
+                                let folder = history.contents.unreadableFolders[reaction.folderName] == nil
+                                    ? history.store.folder(of: reaction)
+                                    : history.store.rootDirectory.appending(path: reaction.folderName, directoryHint: .isDirectory)
+                                history.desktop.revealInFinder([folder])
                             }
                         } else if history.section == .all {
                             Button(StoreLocationController.finderTitle) {
@@ -477,17 +481,42 @@ struct HistoryContent: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            switch history.layout {
-            case .grid:
-                VStack(spacing: 0) {
-                    HistoryGrid(history: history, revealedItem: $revealedItem) { focus = .grid }
+            VStack(spacing: 0) {
+                if let unreadable = EmptySectionNotice.unreadable(history.contents.unreadableFolders) {
+                    unreadableFoldersBar(unreadable)
                     Divider()
-                    HistoryGridBar(history: history)
                 }
-            case .list:
-                HistoryList(history: history, revealedItem: $revealedItem) { focus = .grid }
+                switch history.layout {
+                case .grid:
+                    VStack(spacing: 0) {
+                        HistoryGrid(history: history, revealedItem: $revealedItem) { focus = .grid }
+                        Divider()
+                        HistoryGridBar(history: history)
+                    }
+                case .list:
+                    HistoryList(history: history, revealedItem: $revealedItem) { focus = .grid }
+                }
             }
         }
+    }
+
+    /// Over the items shown, which folders' items are not, because they could not be read.
+    private func unreadableFoldersBar(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.lock")
+                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(StoreLocationController.finderTitle) {
+                let folders = history.contents.unreadableFolders.keys.sorted()
+                let shown = folders.first.map { $0.isEmpty ? history.store.rootDirectory : history.store.rootDirectory.appending(path: $0) }
+                history.desktop.revealInFinder([shown ?? history.store.rootDirectory])
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 
     /// Whether a key press is of the Delete key or of Forward Delete. The keyboard

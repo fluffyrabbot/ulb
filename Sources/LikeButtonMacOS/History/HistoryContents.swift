@@ -19,6 +19,8 @@ final class HistoryContents {
     @ObservationIgnored private(set) var fileSizes: [Item.ID: Int] = [:]
     @ObservationIgnored private(set) var modificationDates: [Item.ID: Date] = [:]
     @ObservationIgnored private(set) var datalessItems: Set<Item.ID> = []
+    /// The folders of the store that could not be read when it was last read, and why.
+    private(set) var unreadableFolders: [String: String] = [:]
 
     init(store: ItemStore, catalog: ReactionCatalog) {
         self.store = store
@@ -55,6 +57,7 @@ final class HistoryContents {
         fileSizes = snapshot.fileSizes
         modificationDates = snapshot.modificationDates
         datalessItems = snapshot.datalessItems
+        if unreadableFolders != snapshot.unreadableFolders { unreadableFolders = snapshot.unreadableFolders }
     }
 
     func applying(

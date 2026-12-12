@@ -59,6 +59,10 @@ public struct StoreSnapshot: Sendable, Equatable {
     /// What the files hold, for the items a digest was taken of. Empty unless the snapshot
     /// was asked to take digests (see `ItemStore.snapshot(preparing:digestingContent:)`).
     public let contentDigests: [ItemID: ContentDigest]
+    /// Each folder of the store that is there and could not be read, by name, with why in
+    /// the system's words, as when its permissions keep the application out. Its items are
+    /// missing from `items`, not gone. The store's own folder is named by an empty string.
+    public let unreadableFolders: [String: String]
 
     private let queryCache = QueryCache()
     let externalReactionIDs: Set<ReactionID>
@@ -74,13 +78,14 @@ public struct StoreSnapshot: Sendable, Equatable {
         datalessItems: Set<ItemID> = [],
         rawSearchTextByID: [ItemID: String] = [:],
         foldedSearchTextByID: [ItemID: String] = [:],
-        contentDigests: [ItemID: ContentDigest] = [:]
+        contentDigests: [ItemID: ContentDigest] = [:],
+        unreadableFolders: [String: String] = [:]
     ) {
         self.init(
             reactions: reactions, groups: groups, items: items, fileSizes: fileSizes,
             modificationDates: modificationDates, datalessItems: datalessItems,
             rawSearchTextByID: rawSearchTextByID, foldedSearchTextByID: foldedSearchTextByID,
-            contentDigests: contentDigests, bodyStore: nil
+            contentDigests: contentDigests, unreadableFolders: unreadableFolders, bodyStore: nil
         )
     }
 
@@ -94,6 +99,7 @@ public struct StoreSnapshot: Sendable, Equatable {
         rawSearchTextByID: [ItemID: String] = [:],
         foldedSearchTextByID: [ItemID: String] = [:],
         contentDigests: [ItemID: ContentDigest] = [:],
+        unreadableFolders: [String: String] = [:],
         bodyStore: ItemStore?
     ) {
         self.reactions = reactions
@@ -106,6 +112,7 @@ public struct StoreSnapshot: Sendable, Equatable {
         self.rawSearchTextByID = rawSearchTextByID
         self.foldedSearchTextByID = foldedSearchTextByID
         self.contentDigests = contentDigests
+        self.unreadableFolders = unreadableFolders
         self.bodyStore = bodyStore
     }
 
@@ -133,6 +140,7 @@ public struct StoreSnapshot: Sendable, Equatable {
             && lhs.modificationDates == rhs.modificationDates
             && lhs.datalessItems == rhs.datalessItems
             && lhs.contentDigests == rhs.contentDigests
+            && lhs.unreadableFolders == rhs.unreadableFolders
     }
 
     /// What each item is of (see `SubjectKey`).
@@ -150,7 +158,16 @@ extension ItemStore {
     public func snapshot(preparing: Bool = false, digestingContent: Bool = false) -> StoreSnapshot {
         let reactions = preparing ? ((try? prepareReactions()) ?? self.reactions()) : self.reactions()
         let groups = reactionGroups(among: reactions)
-        let entries = itemRepository.readEntries(for: reactions)
+        var unreadableFolders: [String: String] = [:]
+        // A store has a reaction once it is prepared, so none may mean its folder cannot be read.
+        if reactions.isEmpty {
+            do {
+                _ = try FileManager.default.listVisibleDirectoryEntries(of: rootDirectory)
+            } catch {
+                unreadableFolders[""] = ItemRepository.reason(error)
+            }
+        }
+        let entries = itemRepository.readEntries(for: reactions, unreadableFolders: &unreadableFolders)
         var items: [Item] = []
         items.reserveCapacity(entries.count)
         var fileSizes: [ItemID: Int] = [:]
@@ -181,6 +198,7 @@ extension ItemStore {
             rawSearchTextByID: rawSearchTextByID,
             foldedSearchTextByID: foldedSearchTextByID,
             contentDigests: digestingContent ? itemRepository.contentDigests() : [:],
+            unreadableFolders: unreadableFolders,
             bodyStore: self
         )
     }

@@ -279,8 +279,13 @@ package struct ExternalReactionLedger: Sendable {
 
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         if !FileAvailability.isUbiquitous(rootDirectory) {
-            FileManager.default.forEachVisibleEntry(in: folder) { name, info in
-                inspect(name, stat: .from(info), file: folder.appending(path: name), useStatDataless: usesDefaultDatalessCheck)
+            do {
+                try FileManager.default.forEachVisibleEntry(in: folder) { name, info in
+                    inspect(name, stat: .from(info), file: folder.appending(path: name), useStatDataless: usesDefaultDatalessCheck)
+                }
+            } catch {
+                // What was known of a folder that cannot be read now is kept, not forgotten.
+                return ([:], [], [:])
             }
             return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
         }

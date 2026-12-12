@@ -64,6 +64,57 @@ import LikeButtonCore
         #expect(EmptyHistoryContent.forHistory(history) == .section(section))
     }
 
+    /// A folder that could not be read is not one where nothing was saved: the window says
+    /// which it is, why, and offers it in Finder.
+    @Test func aFolderThatCouldNotBeReadIsNotSaidToBeEmpty() throws {
+        let temporary = try TemporaryStore()
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let love = reactions[1], funny = reactions[4]
+        let unreadable = [love.folderName: "Permission denied"]
+
+        let own = EmptySectionNotice(of: .reaction(love.id), unreadableFolders: unreadable, reaction: catalog.reaction)
+        #expect(own.title == "\(love.title) could not be read")
+        #expect(own.description == "“\(love.folderName)” (Permission denied) could not be read, so its items are not shown. Check its permissions in Finder.")
+        #expect(own.folderReaction == love)
+
+        // Another reaction's folder says nothing of this one's.
+        #expect(EmptySectionNotice(of: .reaction(funny.id), unreadableFolders: unreadable, reaction: catalog.reaction)
+            == notice(of: .reaction(funny.id), in: catalog))
+
+        let everything = EmptySectionNotice(of: .all, unreadableFolders: unreadable, reaction: catalog.reaction)
+        #expect(everything.title == "Some items could not be read")
+        #expect(everything != .ofEverything)
+
+        let store = EmptySectionNotice(of: .all, unreadableFolders: ["": "Permission denied"], reaction: catalog.reaction)
+        #expect(store.description.hasPrefix("The folder your items are kept in could not be read (Permission denied)."))
+
+        #expect(EmptySectionNotice.unreadable([:]) == nil)
+        #expect(EmptySectionNotice.unreadable([love.folderName: "Permission denied", funny.folderName: "Operation not permitted"])
+            == "2 folders could not be read, so their items are not shown: “\(love.folderName)” (Permission denied), “\(funny.folderName)” (Operation not permitted). Check their permissions in Finder.")
+    }
+
+    /// History learns which folders could not be read from the store, and forgets them once they can be.
+    @Test(.enabled(if: geteuid() != 0))
+    func historyKnowsWhichFoldersCouldNotBeRead() async throws {
+        let temporary = try TemporaryStore()
+        let (preferences, cleanup) = try temporaryPreferences()
+        defer { cleanup() }
+        let love = reactions[1]
+        let folder = temporary.store.rootDirectory.appending(path: love.folderName, directoryHint: .isDirectory)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false)) }
+        let catalog = ReactionCatalog(store: temporary.store, settings: temporary.settings)
+        let history = History(store: temporary.store, catalog: catalog, preferences: preferences)
+        await history.waitUntilShown()
+        #expect(history.contents.unreadableFolders == [love.folderName: "Permission denied"])
+        #expect(EmptyHistoryContent.forHistory(history)
+            == .section(EmptySectionNotice(of: .all, unreadableFolders: history.contents.unreadableFolders, reaction: catalog.reaction)))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false))
+        history.apply(temporary.store.snapshot())
+        #expect(history.contents.unreadableFolders.isEmpty)
+    }
+
     /// The report this guards against: an empty reaction said what an empty history
     /// says, of the button and of some reaction's folder, and not which.
     @Test func anEmptyReactionIsNamedAndOffersItsFolder() throws {

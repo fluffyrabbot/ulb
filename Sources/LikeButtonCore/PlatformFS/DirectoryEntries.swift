@@ -84,12 +84,28 @@ package struct VisibleItemEntry: Sendable {
 }
 
 extension FileManager {
+    /// Whether `error`, from opening `directory`, says only that it is not there.
+    private static func isAbsent(_ directory: URL, _ error: any Error) -> Bool {
+        VerifiedPath.isMissingFileError(error) || !FileManager.default.fileExists(atPath: directory.path(percentEncoded: false))
+    }
+
     #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
     /// Enumerate and inspect names relative to the same verified directory. The caller
-    /// only needs to build a URL for entries whose contents it will read.
-    func forEachVisibleEntry(in directory: URL, _ visit: (String, stat) -> Void) {
-        guard let descriptor = try? VerifiedPath.directory(directory, readable: true) else { return }
-        guard let stream = fdopendir(descriptor) else { close(descriptor); return }
+    /// only needs to build a URL for entries whose contents it will read. A directory that
+    /// is not there has no entries; one that is there and cannot be read is an error, not
+    /// an empty directory.
+    func forEachVisibleEntry(in directory: URL, _ visit: (String, stat) -> Void) throws {
+        let descriptor: Int32
+        do {
+            descriptor = try VerifiedPath.directory(directory, readable: true)
+        } catch where Self.isAbsent(directory, error) {
+            return
+        }
+        guard let stream = fdopendir(descriptor) else {
+            let code = errno
+            close(descriptor)
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
         defer { closedir(stream) }
         while let entry = readdir(stream) {
             let name = withUnsafeBytes(of: &entry.pointee.d_name) {
@@ -116,9 +132,14 @@ extension FileManager {
     /// Outside Apple's platforms Foundation's listing of a directory with properties
     /// looks at every entry and gives up the whole directory when one has gone.
     func visibleDirectoryEntries(of directory: URL, properties: Set<URLResourceKey> = PlatformFileMetadata.folderResourceKeys) -> [VisibleEntry] {
+        (try? listVisibleDirectoryEntries(of: directory, properties: properties)) ?? []
+    }
+
+    /// The same, but a directory that is there and cannot be read is an error.
+    func listVisibleDirectoryEntries(of directory: URL, properties: Set<URLResourceKey> = PlatformFileMetadata.folderResourceKeys) throws -> [VisibleEntry] {
         #if canImport(Darwin)
         var entries: [VisibleEntry] = []
-        forEachVisibleEntry(in: directory) { name, metadata in
+        try forEachVisibleEntry(in: directory) { name, metadata in
             let isDirectory = metadata.st_mode & S_IFMT == S_IFDIR
             let url = directory.appending(path: name, directoryHint: isDirectory ? .isDirectory : .notDirectory)
             let isPackage: Bool
@@ -135,9 +156,14 @@ extension FileManager {
         }
         return entries
         #else
-        guard (try? VerifiedPath.ensureDirectory(directory)) != nil else { return [] }
-        // The names alone are read here, which asks nothing of any entry.
-        guard let names = try? contentsOfDirectory(atPath: directory.path(percentEncoded: false)) else { return [] }
+        let names: [String]
+        do {
+            try VerifiedPath.ensureDirectory(directory)
+            // The names alone are read here, which asks nothing of any entry.
+            names = try contentsOfDirectory(atPath: directory.path(percentEncoded: false))
+        } catch where Self.isAbsent(directory, error) {
+            return []
+        }
         return names.compactMap { name -> VisibleEntry? in
             guard VerifiedPath.isComponent(name) else { return nil }
             #if os(Windows)
@@ -172,7 +198,15 @@ extension FileManager {
         in directory: URL,
         isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
     ) -> [VisibleItemEntry] {
-        visibleDirectoryEntries(of: directory, properties: PlatformFileMetadata.itemResourceKeys).compactMap { entry in
+        (try? listVisibleItemEntries(in: directory, isFileDataless: isFileDataless)) ?? []
+    }
+
+    /// The same, but a directory that is there and cannot be read is an error.
+    package func listVisibleItemEntries(
+        in directory: URL,
+        isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
+    ) throws -> [VisibleItemEntry] {
+        try listVisibleDirectoryEntries(of: directory, properties: PlatformFileMetadata.itemResourceKeys).compactMap { entry in
             guard let metadata = try? PlatformFileMetadata.of(entry.url, isFileDataless: isFileDataless) else { return nil }
             return VisibleItemEntry(url: entry.url, metadata: metadata)
         }

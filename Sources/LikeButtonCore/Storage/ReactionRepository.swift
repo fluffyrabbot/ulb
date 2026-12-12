@@ -36,8 +36,16 @@ package struct ReactionRepository: Sendable {
     }
 
     func folder(of reaction: Reaction) -> URL {
-        let invalid = lock.storeLockFile.appending(path: "invalid-reaction")
-        guard VerifiedPath.isComponent(reaction.folderName), !reaction.folderName.hasPrefix(".") else { return invalid }
+        (try? checkedFolder(of: reaction)) ?? lock.storeLockFile.appending(path: "invalid-reaction")
+    }
+
+    /// `reaction`'s folder, which may not be there yet; throws why it is no folder to read or
+    /// write in when it is there and is not: a name no folder may have, a link, or a folder
+    /// the application may not enter.
+    func checkedFolder(of reaction: Reaction) throws -> URL {
+        guard VerifiedPath.isComponent(reaction.folderName), !reaction.folderName.hasPrefix(".") else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
         let folder = rootDirectory.appending(path: reaction.folderName, directoryHint: .isDirectory)
         do {
             try VerifiedPath.ensureDirectory(folder)
@@ -47,7 +55,7 @@ package struct ReactionRepository: Sendable {
             #if os(Windows)
             if !FileManager.default.fileExists(atPath: folder.nativePath) { return folder }
             #endif
-            return invalid
+            throw error
         }
         return folder
     }

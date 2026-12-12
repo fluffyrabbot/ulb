@@ -29,8 +29,47 @@ struct EmptySectionNotice: Equatable {
         )
     }
 
-    /// - Parameter reaction: gives the reaction of an identifier, as a catalog does.
-    init(of section: HistorySection, buttonVisible: Bool = true, reaction: (ReactionID) -> Reaction?) {
+    /// What is said of folders of the store that could not be read when it was last read
+    /// (`StoreSnapshot.unreadableFolders`): which, why, and what to do; nil when none.
+    static func unreadable(_ folders: [String: String]) -> String? {
+        if let reason = folders[""] {
+            return "The folder your items are kept in could not be read (\(reason)). Check its permissions in Finder, or choose another folder in Settings."
+        }
+        let named = folders.sorted { $0.key < $1.key }.map { "“\($0.key)” (\($0.value))" }
+        switch named.count {
+        case 0: return nil
+        case 1: return "\(named[0]) could not be read, so its items are not shown. Check its permissions in Finder."
+        default:
+            return "\(named.count) folders could not be read, so their items are not shown: \(named.joined(separator: ", ")). Check their permissions in Finder."
+        }
+    }
+
+    /// - Parameters:
+    ///   - reaction: gives the reaction of an identifier, as a catalog does.
+    ///   - unreadableFolders: the folders that could not be read, whose emptiness is not
+    ///     of nothing having been saved.
+    init(
+        of section: HistorySection, buttonVisible: Bool = true, unreadableFolders: [String: String] = [:],
+        reaction: (ReactionID) -> Reaction?
+    ) {
+        if let description = Self.unreadable(unreadableFolders) {
+            switch section {
+            case .reaction(let identifier):
+                if let reaction = reaction(identifier), let reason = unreadableFolders[reaction.folderName] {
+                    self.init(
+                        title: "\(reaction.title) could not be read",
+                        symbolName: "exclamationmark.lock",
+                        description: Self.unreadable([reaction.folderName: reason]) ?? description,
+                        folderReaction: reaction
+                    )
+                    return
+                }
+            default:
+                // Any other section may hold items of a folder that could not be read.
+                self.init(title: "Some items could not be read", symbolName: "exclamationmark.lock", description: description, folderReaction: nil)
+                return
+            }
+        }
         switch section {
         case .all:
             self = buttonVisible ? .ofEverything : .withButtonHidden
@@ -129,7 +168,8 @@ enum EmptyHistoryContent: Equatable {
         if history.hasActiveVisualFilter { return .visualFilter }
         if history.hasActiveEntityFilter { return .entityFilter }
         return .section(EmptySectionNotice(
-            of: history.section, buttonVisible: history.isButtonVisible, reaction: history.catalog.reaction
+            of: history.section, buttonVisible: history.isButtonVisible,
+            unreadableFolders: history.contents.unreadableFolders, reaction: history.catalog.reaction
         ))
     }
 }

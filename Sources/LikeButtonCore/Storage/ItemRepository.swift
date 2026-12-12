@@ -301,6 +301,15 @@ package struct ItemRepository: Sendable {
     }
 
     func readEntries(for reactionList: [Reaction]) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
+        var unreadableFolders: [String: String] = [:]
+        return readEntries(for: reactionList, unreadableFolders: &unreadableFolders)
+    }
+
+    /// The items of `reactionList`'s folders, and in `unreadableFolders` each folder that is
+    /// there and could not be read, by name, with why: its items are missing, not gone.
+    func readEntries(
+        for reactionList: [Reaction], unreadableFolders: inout [String: String]
+    ) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
         let (revision, cachedEntries) = snapshotCache.snapshotEntries()
         var updatedEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
         updatedEntries.reserveCapacity(cachedEntries.count)
@@ -313,8 +322,14 @@ package struct ItemRepository: Sendable {
         if !isUbiquitous {
             let fileManager = FileManager.default
             for reaction in reactionList {
-                let folder = reactions.folder(of: reaction)
-                fileManager.forEachVisibleEntry(in: folder) { name, info in
+                let folder: URL
+                do {
+                    folder = try reactions.checkedFolder(of: reaction)
+                } catch {
+                    unreadableFolders[reaction.folderName] = Self.reason(error)
+                    continue
+                }
+                do { try fileManager.forEachVisibleEntry(in: folder) { name, info in
                     let fileStat = SnapshotEntryCache.FileStat.from(info)
                     let key = SnapshotEntryCache.Key(
                         reactionID: reaction.id,
@@ -357,6 +372,8 @@ package struct ItemRepository: Sendable {
                         entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
                         updatedEntries[key] = cachedEntry
                     }
+                } } catch {
+                    unreadableFolders[reaction.folderName] = Self.reason(error)
                 }
             }
             if updatedEntries.count != cachedEntries.count { didChange = true }
@@ -367,7 +384,20 @@ package struct ItemRepository: Sendable {
         #endif
 
         for reaction in reactionList {
-            for visible in visibleItems(of: reaction) {
+            do {
+                _ = try reactions.checkedFolder(of: reaction)
+            } catch {
+                unreadableFolders[reaction.folderName] = Self.reason(error)
+                continue
+            }
+            let visibleItems: [VisibleItemEntry]
+            do {
+                visibleItems = try listVisibleItems(of: reaction)
+            } catch {
+                unreadableFolders[reaction.folderName] = Self.reason(error)
+                continue
+            }
+            for visible in visibleItems {
                 let key = SnapshotEntryCache.Key(
                     reactionID: reaction.id,
                     folderName: reaction.folderName,
@@ -409,9 +439,18 @@ package struct ItemRepository: Sendable {
         return entries
     }
 
-    private func visibleItems(of reaction: Reaction) -> [VisibleItemEntry] {
-        FileManager.default.visibleItemEntries(in: reactions.folder(of: reaction), isFileDataless: isFileDataless)
+    private func listVisibleItems(of reaction: Reaction) throws -> [VisibleItemEntry] {
+        try FileManager.default.listVisibleItemEntries(in: reactions.folder(of: reaction), isFileDataless: isFileDataless)
             .filter { !Self.isHiddenItem($0.url) }
+    }
+
+    /// Why a folder could not be read, in the system's words.
+    static func reason(_ error: any Error) -> String {
+        let error = error as NSError
+        if error.domain == NSPOSIXErrorDomain, let code = Int32(exactly: error.code) {
+            return String(cString: strerror(code))
+        }
+        return error.localizedDescription
     }
 
     func itemFiles(of reaction: Reaction) -> [URL] {
@@ -422,7 +461,7 @@ package struct ItemRepository: Sendable {
     func itemCount(of reaction: Reaction) -> Int {
         #if canImport(Darwin)
         var count = 0
-        FileManager.default.forEachVisibleEntry(in: reactions.folder(of: reaction)) { _, _ in count += 1 }
+        try? FileManager.default.forEachVisibleEntry(in: reactions.folder(of: reaction)) { _, _ in count += 1 }
         return count
         #else
         return itemFiles(of: reaction).count
@@ -449,7 +488,7 @@ package struct ItemRepository: Sendable {
         let parts = composedID.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 2,
               let reaction = reactions.reactions().first(where: { PortableFileName.composed($0.folderName) == parts[0] }),
-              let listed = visibleItems(of: reaction).first(where: { PortableFileName.composed($0.url.lastPathComponent) == parts[1] }),
+              let listed = (try? listVisibleItems(of: reaction))?.first(where: { PortableFileName.composed($0.url.lastPathComponent) == parts[1] }),
               let entry = try? itemEntry(at: listed.url, metadata: listed.metadata, reaction: reaction),
               PortableFileName.composed(entry.item.id.rawValue) == composedID
         else { return nil }
