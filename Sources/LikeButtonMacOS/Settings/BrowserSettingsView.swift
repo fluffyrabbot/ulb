@@ -19,10 +19,6 @@ struct BrowserSettingsView: View {
     static let sitesTitle = "On Each Site"
     /// What the switch over every record is called, here and in the menu.
     static let recordingTitle = "Record Reactions Given on Sites"
-    /// The notice a person answers once: everything is recorded unless they say not,
-    /// so they are told, where the browser is connected, and given the way out.
-    static let noticeTitle = "Reactions you give on sites are recorded"
-
     static let discordTriggerEmojiChoices = ["🔖", "⭐", "📌", "📎", "❤️", "🔥"]
 
     static func siteCaption(for site: ExternalReaction.Site) -> String? {
@@ -52,10 +48,12 @@ struct BrowserSettingsView: View {
         return Self.siteCaption(for: site)
     }
 
-    static var noticeText: String {
-        let gestures = ExternalReaction.Gesture.allCases.map { $0.recordTitle.lowercased() }.formatted(.list(type: .and))
-        let sites = ExternalReaction.Site.allCases.map(\.name).formatted(.list(type: .and))
-        return "The \(gestures) you give on \(sites) are filed in the history as you give them. Turn that off here or in the menu bar at any time."
+    static func noticeText(for choice: RecordingChoice) -> String {
+        let active = Set(choice.recorded.map(\.gesture))
+        let gestures = ExternalReaction.Gesture.allCases.filter(active.contains)
+            .map { $0.recordTitle.lowercased() }.formatted(.list(type: .and))
+        let sites = choice.recordedSites.map(\.name).formatted(.list(type: .and))
+        return "With the browser extension, History keeps your \(gestures) on \(sites)."
     }
 
     init(
@@ -71,24 +69,6 @@ struct BrowserSettingsView: View {
     /// An external reaction's own switch, as a toggle reads and sets it.
     private func includes(_ external: ExternalReaction) -> Binding<Bool> {
         Binding { recording.includes(external) } set: { recording.setIncluded(external, $0) }
-    }
-
-    private var notice: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label {
-                Text(Self.noticeTitle).fontWeight(.semibold)
-            } icon: {
-                Image(systemName: "info.circle.fill").foregroundStyle(Color.accentColor)
-            }
-            Text(Self.noticeText)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Don’t Record") { recording.isRecording = false }
-                Button("Keep Recording") { recording.keepRecording() }
-            }
-        }
     }
 
     var body: some View {
@@ -111,8 +91,7 @@ struct BrowserSettingsView: View {
                 }
             }
             Section {
-                if recording.showsNotice { notice }
-                SiteRecordingToggle(recording: recording)
+                SiteRecordingControls(recording: recording)
             }
             // Compact rows for all seven sites inside one grouped form row so the pane
             // fits comfortably on small displays even while the initial notice is visible.
@@ -331,21 +310,38 @@ private struct CaptureBarSettingsSheet: View {
     }
 }
 
-/// The same choice as the menu bar command, including the per-site defaults
-/// that are kept when the main switch is off.
-struct SiteRecordingToggle: View {
+/// Answering the notice and leaving Getting Started are separate actions.
+/// The same controls in either window use the choice on disk, even after
+/// applying a setup that records on just some sites.
+struct SiteRecordingControls: View {
     @Bindable var recording: RecordingController
 
     var body: some View {
-        Toggle(isOn: $recording.isRecording) {
-            Text(BrowserSettingsView.recordingTitle)
-            Text("Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if let error = recording.recordingError {
-            Label(error, systemImage: "exclamationmark.triangle")
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 5) {
+            if recording.showsNotice {
+                HStack {
+                    Label("Site recording is on", systemImage: "info.circle")
+                        .font(.headline)
+                    Spacer()
+                    Button("Don’t Record") { recording.isRecording = false }
+                    Button("Keep Recording") { recording.keepRecording() }
+                }
+                Text(BrowserSettingsView.noticeText(for: recording.choice))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Toggle(isOn: $recording.isRecording) {
+                    Text(BrowserSettingsView.recordingTitle)
+                    Text("Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let error = recording.recordingError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

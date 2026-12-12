@@ -11,9 +11,9 @@ enum LocalSave {
 
     static func instruction(buttonVisible: Bool, reaction: String? = nil) -> String {
         if buttonVisible {
-            return "Drop a file onto \(reaction ?? "a reaction") on the floating button. Find it in that reaction’s folder or in History."
+            return "Drop a file onto \(reaction ?? "a reaction") on the floating button. In History, right-click the item and choose Show in Finder."
         }
-        return "Copy some text. In the thumbs-up menu in the menu bar, choose \(clipboardTitle), then \(reaction ?? "a reaction")."
+        return "Copy text. Click the thumbs-up in the menu bar and choose \(clipboardTitle), then \(reaction ?? "a reaction")."
     }
 }
 

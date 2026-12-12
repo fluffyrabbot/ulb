@@ -167,7 +167,7 @@ struct GeneralSettingsView: View {
     }()
 
     /// What the pane says of noting where the clipboard came from.
-    static let clipboardOriginNote = "A clipboard you save then says which application it was copied in, and which page where the browser extension can read the site. Nothing you copy is read or kept until you save it."
+    static let clipboardOriginNote = "Include the source app when you save from the clipboard. If the extension can read the page, include its address too. Nothing you copy is read or kept until you save it."
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
@@ -197,8 +197,8 @@ struct GeneralSettingsView: View {
                     LabeledContent {
                         Button(GettingStartedWindow.menuTitle, action: showGettingStarted)
                     } label: {
-                        Text("Starting setup")
-                        Text("Review your options. Opening this window keeps your settings.")
+                        Text("Setup options")
+                        Text("Opening Getting Started keeps your current settings.")
                     }
                 }
             }
@@ -237,7 +237,7 @@ struct GeneralSettingsView: View {
                     ForEach(SymbolStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
                     Text("Show reactions as")
-                    Text("On the button, in the menus, in the history and in the browser.")
+                    Text("On the button, in menus, in History and in the browser.")
                 }
                 .pickerStyle(.segmented)
                 LabeledContent {

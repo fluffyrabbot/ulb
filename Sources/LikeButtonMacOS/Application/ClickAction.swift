@@ -12,8 +12,8 @@ enum ClickAction: String, CaseIterable {
     /// The action's name in the settings, completing "Clicking the button".
     var title: String {
         switch self {
-        case .showHistory: "Opens the History"
-        case .saveClipboard: "Saves the Clipboard"
+        case .showHistory: "Opens History"
+        case .saveClipboard: "Saves the clipboard"
         }
     }
 

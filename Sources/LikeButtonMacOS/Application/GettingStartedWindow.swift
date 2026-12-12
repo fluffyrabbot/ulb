@@ -13,7 +13,7 @@ final class GettingStartedState {
     var offeredProfile: ArchiveProfile? {
         didSet { offerRevision &+= 1 }
     }
-    private var offerRevision = 0
+    fileprivate private(set) var offerRevision = 0
     private var selection: (profile: ArchiveProfile, session: StoreSession, offerRevision: Int)?
     @ObservationIgnored private(set) var application: Task<Void, Never>?
 
@@ -137,27 +137,38 @@ struct GettingStartedView: View {
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
 
-    /// Keep local saving and Done visible, even on a small laptop display.
-    static func maximumStepsHeight(screenHeight: CGFloat) -> CGFloat {
-        max(screenHeight - 188, 240)
+    /// Leave room for the title bar and keep the controls in reach on a laptop.
+    static func contentHeight(visibleHeight: CGFloat) -> CGFloat {
+        min(760, max(440, visibleHeight - 56))
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                steps
-                    .padding([.horizontal, .top], 20)
-                    .padding(.bottom, 14)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    steps
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
+                        .id("setup-top")
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: state.offerRevision) {
+                    // A link is a new preview, even if it offers the same setup.
+                    // Applying a card or dismissing an offer leaves the scroll alone.
+                    if state.offeredProfile != nil { scroll.scrollTo("setup-top", anchor: .top) }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: Self.maximumStepsHeight(screenHeight: NSScreen.main?.visibleFrame.height ?? 800))
+            Divider()
+            SiteRecordingControls(recording: recording)
+                .disabled(state.pendingProfile != nil)
+                .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
             Divider()
             localSave
         }
-        .frame(width: Self.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: Self.width, height: Self.contentHeight(visibleHeight: NSScreen.main?.visibleFrame.height ?? 800))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // Back from System Settings, where a permission may have been granted.
             loginItem.refresh()
             for permission in permissions { permission.refresh() }
         }
@@ -167,8 +178,8 @@ struct GettingStartedView: View {
     /// setup can both change the current visibility of the floating button.
     private var localSave: some View {
         let visible = recording.preferences.isButtonVisible
-        return VStack(alignment: .leading, spacing: 7) {
-            Label("Save locally", systemImage: visible ? "hand.draw" : "doc.on.clipboard")
+        return VStack(alignment: .leading, spacing: 5) {
+            Label(visible ? "Save a file" : "Save from the clipboard", systemImage: visible ? "hand.draw" : "doc.on.clipboard")
                 .font(.headline)
             Text(catalog.countsLoaded && catalog.reactions.isEmpty
                  ? "Choose a setup or edit your reactions before saving."
@@ -189,48 +200,47 @@ struct GettingStartedView: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
     }
 
     private var steps: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
                     .resizable()
-                    .frame(width: 48, height: 48)
+                    .frame(width: 42, height: 42)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.isReturningUser ? "Your current setup" : "Welcome to Universal Like Button")
                         .font(.title2.weight(.semibold))
                     Text(state.isReturningUser
-                         ? "We found your archive and preferences. They stay as you left them until you make a change."
+                         ? "We found your archive and preferences. Nothing changes until you choose."
                          : Self.summary)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-
             if let offered = state.offeredProfile {
                 offeredBanner(for: offered)
             }
-
-            Step(number: 1, title: "Choose a setup (optional)") {
-                Text("One click changes your button, site recording and History settings immediately. Saved files and custom folders stay in place.")
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("Choose a setup (optional)").font(.headline)
+                    Spacer()
+                    Button("Edit Reactions…") { chooseReactions() }
+                        .help("Change individual reactions without applying a setup.")
+                        .disabled(state.pendingProfile != nil)
+                }
+                Text("Click a card to change your button, site recording and History right away. Your files and custom folders stay in place.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 setupStatus
                 profileGrid
-                HStack(spacing: 10) {
-                    Button("Edit Reactions…") { chooseReactions() }
-                        .disabled(state.pendingProfile != nil)
-                    Text("Change individual reactions without applying a setup.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
             }
-
-            ForEach(Array(followUpSteps.enumerated()), id: \.element) { index, step in
-                followUpStep(step, number: index + 2)
+            Divider()
+            ForEach(followUpSteps, id: \.self) { step in
+                followUpStep(step)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -306,7 +316,7 @@ struct GettingStartedView: View {
         }
         if let outcome = profileController?.lastOutcome { return outcome }
         if let profile = profileController?.activeProfile { return "Last applied setup · \(profile.title)" }
-        return "Keep your current settings by choosing Done."
+        return "Edit Reactions lets you change individual reactions without applying a setup."
     }
 
     private var profileGrid: some View {
@@ -323,7 +333,7 @@ struct GettingStartedView: View {
         return Button {
             if let profileController { state.select(profile, using: profileController) }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(profile.title)
                         .font(.subheadline.weight(.semibold))
@@ -349,7 +359,7 @@ struct GettingStartedView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(7)
+            .padding(6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045), in: shape)
             .overlay {
@@ -412,31 +422,25 @@ struct GettingStartedView: View {
     }
 
     @ViewBuilder
-    private func followUpStep(_ step: GettingStartedStep, number: Int) -> some View {
+    private func followUpStep(_ step: GettingStartedStep) -> some View {
         switch step {
         case .assistant:
-            mcpStep(number: number)
+            mcpStep()
         case .browser:
-            browserStep(number: number)
+            browserStep()
         case .location:
-            locationStep(number: number)
+            locationStep()
         case .startAtLogin:
-            startAtLoginStep(number: number)
+            startAtLoginStep()
         case .permission(let id):
             if let permission = permissions.first(where: { $0.permission.id == id }) {
-                permissionStep(permission, number: number)
+                permissionStep(permission)
             }
         }
     }
 
-    private func browserStep(number: Int) -> some View {
-        Step(number: number, title: "Browser saving (optional)") {
-            SiteRecordingToggle(recording: recording)
-                .disabled(state.pendingProfile != nil)
-            if recording.showsNotice {
-                Text(BrowserSettingsView.noticeText)
-                    .foregroundStyle(.secondary)
-            }
+    private func browserStep() -> some View {
+        SetupOption(title: "Browser saving (optional)") {
             BrowserConnectionView(connection: connection, showsAdvancedControls: false)
             if emphasis == .shoppingWishlists {
                 Text("With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.")
@@ -449,10 +453,10 @@ struct GettingStartedView: View {
         }
     }
 
-    private func mcpStep(number: Int) -> some View {
+    private func mcpStep() -> some View {
         let command = mcpCommand ?? Self.mcpCLICommand()
         let jsonConfig = Self.mcpServersJSON(executablePath: Self.executablePath(from: mcpCommand))
-        return Step(number: number, title: "Connect your AI assistant") {
+        return SetupOption(title: "Connect your AI assistant") {
             Text("Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 6) {
@@ -496,14 +500,14 @@ struct GettingStartedView: View {
         }
     }
 
-    private func startAtLoginStep(number: Int) -> some View {
-        Step(number: number, title: "Start at login (optional)") {
+    private func startAtLoginStep() -> some View {
+        SetupOption(title: "Start at login (optional)") {
             LoginItemControls(loginItem: loginItem)
         }
     }
 
-    private func permissionStep(_ permission: SettingsPermissionController, number: Int) -> some View {
-        Step(number: number, title: permission.permission.title) {
+    private func permissionStep(_ permission: SettingsPermissionController) -> some View {
+        SetupOption(title: permission.permission.title) {
             Text(permission.permission.purpose)
                 .foregroundStyle(.secondary)
             switch permission.standing {
@@ -531,8 +535,8 @@ struct GettingStartedView: View {
         }
     }
 
-    private func locationStep(number: Int) -> some View {
-        Step(number: number, title: StoreLocationController.folderTitle) {
+    private func locationStep() -> some View {
+        SetupOption(title: StoreLocationController.folderTitle) {
             Text(verbatim: storeLocation.displayedPath)
                 .textSelection(.enabled)
                 .foregroundStyle(.secondary)
@@ -613,24 +617,21 @@ enum GettingStartedStep: Hashable {
     case permission(id: String)
 }
 
-/// A numbered step of the Getting Started window.
-private struct Step<Content: View>: View {
-    let number: Int
+/// The first save works without any of these optional details.
+private struct SetupOption<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)")
-                .font(.callout.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(Color.accentColor))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.headline)
-                content.fixedSize(horizontal: false, vertical: true)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                content
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+        } label: {
+            Text(title).font(.headline)
         }
     }
 }

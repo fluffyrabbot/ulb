@@ -373,6 +373,7 @@ import LikeButtonHost
         try await settle(window)
         #expect(fixture.recordingController.showsNotice)
         let withNotice = window.frame
+        let initialHeight = fittingHeight(of: window)
         _ = try render(window, named: "settings-browser-notice")
         // Every site's row is in it, and it is still no taller than a small display
         // shows: a section to each site made it taller than a large one.
@@ -381,8 +382,12 @@ import LikeButtonHost
         fixture.recordingController.keepRecording()
         try await settle(window) { window.frame.height < withNotice.height }
         let answered = window.frame
-        // The notice's title, its text and its two buttons are gone, and nothing else.
-        #expect(withNotice.height - answered.height > 60)
+        // The explicit choices are replaced by the switch. Match the actual
+        // change in the pane's height, even if both states need a scroll bar.
+        #expect(!fixture.recordingController.showsNotice)
+        let answeredHeight = fittingHeight(of: window)
+        #expect(abs((withNotice.height - answered.height) - (initialHeight - answeredHeight)) <= 1)
+        #expect(answered.height < withNotice.height || answeredHeight == min(780, SettingsPane.maximumHeight))
         #expect(withNotice.height - answered.height < 160)
         #expect(answered.maxY == withNotice.maxY)
         #expect(answered.width == withNotice.width)
@@ -403,7 +408,9 @@ import LikeButtonHost
         let withNotice = fixture.window.frame
         fixture.recordingController.isRecording = false
         try await settle(fixture.window) { fixture.window.frame.height < withNotice.height }
-        #expect(fixture.window.frame.height < withNotice.height)
+        let answer = fixture.window.frame
+        #expect(answer.height < withNotice.height || fittingHeight(of: fixture.window) == min(780, SettingsPane.maximumHeight))
+        #expect(answer.maxY == withNotice.maxY)
         #expect(!fixture.recordingController.showsNotice)
         #expect(fixture.temporaryStore.settings.read().recordingChoice.recorded == [])
         #expect(fixture.temporaryStore.settings.read().recordingChoice.included == ExternalReaction.allCases)

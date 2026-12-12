@@ -268,7 +268,12 @@ private final class Clock: @unchecked Sendable {
         let content = try #require(window.contentView)
         content.layoutSubtreeIfNeeded()
         #expect(window.title == "Getting Started")
-        #expect(content.fittingSize.height > 300)
+        let visibleHeight = NSScreen.main?.visibleFrame.height ?? 800
+        #expect(content.fittingSize.height == GettingStartedView.contentHeight(visibleHeight: visibleHeight))
+        #expect(window.frame.height <= visibleHeight)
+        for height: CGFloat in [620, 700, 793, 900] {
+            #expect(GettingStartedView.contentHeight(visibleHeight: height) + 40 <= height)
+        }
         #expect(content.fittingSize.width == GettingStartedView.width)
         #expect(recording.showsNotice)
 

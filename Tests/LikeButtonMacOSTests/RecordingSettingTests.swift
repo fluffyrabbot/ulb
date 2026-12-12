@@ -240,7 +240,11 @@ import LikeButtonCore
         #expect(BrowserSettingsView.recordNote.contains("Nothing is recorded in a private window."))
         #expect(BrowserSettingsView.recordNote.contains("a copy of what you reacted to"))
         #expect(BrowserSettingsView.sitesTitle == "On Each Site")
-        #expect(BrowserSettingsView.noticeText == "The likes, bookmarks, upvotes, saves, and stars you give on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord are filed in the history as you give them. Turn that off here or in the menu bar at any time.")
+        let text = BrowserSettingsView.noticeText(for: .everything)
+        for site in ExternalReaction.Site.allCases { #expect(text.contains(site.name)) }
+        for gesture in ExternalReaction.Gesture.allCases { #expect(text.contains(gesture.recordTitle.lowercased())) }
+        let pins = BrowserSettingsView.noticeText(for: .recording(only: [.saveOnPinterest]))
+        #expect(pins == "With the browser extension, History keeps your saves on Pinterest.")
     }
 
     /// Said as the extension's popup says it (`siteNotFoundText` in protocol.js).
