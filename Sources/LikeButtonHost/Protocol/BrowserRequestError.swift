@@ -14,7 +14,18 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     case missingKind
     case missingContent
     case unsupportedAddress
+    /// Storing failed for a reason the person can do nothing about but try again.
     case storeFailed
+    /// The store refused the change, and says why (`StoreError`).
+    case storeRefused(String)
+    /// The application may not change the folder the store is kept in.
+    case storeNotPermitted
+    /// The disk the store is kept on is full.
+    case storeFull
+    /// The disk the store is kept on can only be read.
+    case storeReadOnly
+    /// The disk or cloud provider holding the store stopped answering.
+    case storeNotAnswering
     /// The folder the person chose to keep the store in is not there, as on a disk not
     /// connected, so nothing is stored until it is back or another is chosen.
     case storeMissing
@@ -69,6 +80,14 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
         case .missingContent: "There is nothing to save."
         case .unsupportedAddress: "Only http and https addresses can be saved."
         case .storeFailed: "The item could not be stored."
+        case .storeRefused(let reason): reason
+        case .storeNotPermitted:
+            "Universal Like Button may not change the folder your items are kept in. Check its permissions in Finder, or choose another folder in the application."
+        case .storeFull: "The disk your items are kept on is full. Make room on it and try again."
+        case .storeReadOnly:
+            "The disk your items are kept on can only be read. Choose another folder in the application."
+        case .storeNotAnswering:
+            "The disk or cloud provider your items are kept on did not answer in time. Try again in a moment."
         case .storeMissing:
             "The folder your items are kept in cannot be found. Open Universal Like Button to find it or choose another."
         case .storeBeingMoved: "Your items are being moved to another folder. Try again when that is done."
@@ -93,5 +112,51 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
         case .mediaUnavailable: "The media could not be downloaded from its temporary link, so nothing was saved."
         case .backlogRescueUnavailable: "Backlog rescue requires an active Pro license."
         }
+    }
+}
+
+extension BrowserRequestError {
+    /// What the person is told when storing failed with `error`: what to do about it when
+    /// the cause is one they can act on, and that it failed when it is not.
+    package static func storing(_ error: any Error) -> BrowserRequestError {
+        switch error {
+        case let error as BrowserRequestError: return error
+        case StoreError.beingMoved: return .storeBeingMoved
+        case let error as StoreError: return .storeRefused(error.errorDescription ?? BrowserRequestError.storeFailed.message)
+        case LocalFileReadError.timedOut: return .storeNotAnswering
+        default: break
+        }
+        for cause in causes(of: error) {
+            switch cause {
+            case .EACCES, .EPERM: return .storeNotPermitted
+            case .ENOSPC, .EDQUOT: return .storeFull
+            case .EROFS: return .storeReadOnly
+            case .ETIMEDOUT: return .storeNotAnswering
+            default: continue
+            }
+        }
+        return .storeFailed
+    }
+
+    /// The system's reasons in `error` and the errors under it, outermost first.
+    private static func causes(of error: any Error) -> [POSIXErrorCode] {
+        var causes: [POSIXErrorCode] = []
+        var next: NSError? = error as NSError
+        var depth = 0
+        while let current = next, depth < 8 {
+            if current.domain == NSPOSIXErrorDomain, let code = POSIXErrorCode(rawValue: Int32(current.code)) {
+                causes.append(code)
+            } else if current.domain == NSCocoaErrorDomain {
+                switch CocoaError.Code(rawValue: current.code) {
+                case .fileWriteNoPermission, .fileReadNoPermission: causes.append(.EACCES)
+                case .fileWriteOutOfSpace: causes.append(.ENOSPC)
+                case .fileWriteVolumeReadOnly: causes.append(.EROFS)
+                default: break
+                }
+            }
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return causes
     }
 }

@@ -8,7 +8,9 @@ import os
 
 /// Where the host reports what went wrong. Standard output carries only replies, so
 /// nothing is ever written there: the system log on Apple platforms, and standard
-/// error elsewhere, which a browser passes on to its own.
+/// error elsewhere, which a browser passes on to its own. The message is public, as the
+/// application's own are: what went wrong is the point of it, and a release build would
+/// otherwise keep only `<private>`.
 enum HostLog {
     #if canImport(os)
     private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "native-messaging")
@@ -16,7 +18,7 @@ enum HostLog {
 
     static func error(_ message: String) {
         #if canImport(os)
-        logger.error("\(message)")
+        logger.error("\(message, privacy: .public)")
         #else
         try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
         #endif

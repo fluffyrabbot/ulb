@@ -221,8 +221,13 @@ package struct BrowserRequestDispatcher: Sendable {
         }
 
         if needsStore {
-            guard let (store, isStoreMissing) = try? resolveStore(currentSettings) else {
-                return attachState(to: .failure(.storeFailed), requestId: requestId,
+            let store: ItemStore
+            let isStoreMissing: Bool
+            do {
+                (store, isStoreMissing) = try resolveStore(currentSettings)
+            } catch {
+                HostLog.error("Opening the store failed: \(String(describing: error))")
+                return attachState(to: .failure(.storing(error)), requestId: requestId,
                                    settings: currentSettings, revision: nil)
             }
             if isStoreMissing {
@@ -496,7 +501,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (try await save(plan: plan, reaction: reaction, in: store), currentSettings)
             } catch {
                 HostLog.error("Storing a browser capture failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
+                return (.failure(.storing(error)), currentSettings)
             }
 
         case .recordExternalReaction(let event):
@@ -513,7 +518,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (try await record(event, in: store), currentSettings)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
+                return (.failure(.storing(error)), currentSettings)
             }
 
         case .withdrawExternalReaction(let event):
@@ -525,7 +530,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (try await withdraw(event, in: store), currentSettings)
             } catch {
                 HostLog.error("Withdrawing an external reaction failed: \(String(describing: error))")
-                return (.failure(.storeFailed), currentSettings)
+                return (.failure(.storing(error)), currentSettings)
             }
 
         case .listExternalKeys(let external):
