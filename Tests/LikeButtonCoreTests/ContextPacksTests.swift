@@ -70,8 +70,8 @@ import Testing
         )
 
         // Empty allowedReactionIDs denies EVERYTHING by default!
-        let storePath = temporary.store.rootDirectory.path(percentEncoded: false)
-        let emptyPack = MCPContextPack(name: "Empty", title: "Empty", storePath: storePath)
+        let storeID = try #require(try temporary.store.establishIdentity())
+        let emptyPack = MCPContextPack(name: "Empty", title: "Empty", storeID: storeID)
         #expect(!emptyPack.allows(allowedGithub))
         #expect(!emptyPack.allows(otherReaction))
 
@@ -83,7 +83,7 @@ import Testing
             allowedSites: ["github.com"],
             excludeDiscordDirectMessages: true,
             excludeReceiptsAndOrders: true,
-            storePath: storePath
+            storeID: storeID
         )
         #expect(engPack.name == "engineering-notes")
         #expect(engPack.allows(allowedGithub))
@@ -93,13 +93,20 @@ import Testing
         #expect(!engPack.allows(receipt))
     }
 
-    @Test func aPackIsForTheStoreItWasMadeForAlone() {
-        let pack = MCPContextPack(name: "assistant", title: "Assistant", storePath: "/Users/someone/Work Store")
-        #expect(pack.isForStore(at: URL(fileURLWithPath: "/Users/someone/Work Store", isDirectory: true)))
-        #expect(pack.isForStore(at: URL(fileURLWithPath: "/Users/someone/Other/../Work Store/", isDirectory: true)))
-        #expect(!pack.isForStore(at: URL(fileURLWithPath: "/Users/someone/Personal Store", isDirectory: true)))
-        let unbound = MCPContextPack(name: "assistant", title: "Assistant", storePath: " ")
-        #expect(!unbound.isForStore(at: URL(fileURLWithPath: "/", isDirectory: true)))
+    @Test func aPackIsForTheStoreItWasMadeForAlone() throws {
+        let work = StoreID(UUID())
+        let pack = MCPContextPack(name: "assistant", title: "Assistant", storeID: work)
+        #expect(pack.isForStore(work))
+        #expect(!pack.isForStore(StoreID(UUID())))
+        #expect(!pack.isForStore(nil))
+
+        // A pack saved before packs named their store is read, and is for no store.
+        var saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(pack)) as? [String: Any] ?? [:]
+        saved.removeValue(forKey: "storeID")
+        let older = try JSONDecoder().decode(MCPContextPack.self, from: JSONSerialization.data(withJSONObject: saved))
+        #expect(older.name == "assistant")
+        #expect(older.storeID == nil)
+        #expect(!older.isForStore(work))
     }
 
     @Test func localLLMEndpointValidatorEnforcesLoopbackOnlyByDefaultAndBlocksCredentials() throws {

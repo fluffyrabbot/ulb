@@ -38,9 +38,9 @@ package struct DiscordWebhookDestination: Codable, Equatable, Hashable, Sendable
     }
 }
 
-/// Locally verified `(storeIdentifier, ReactionID)` key preventing a webhook binding in one
-/// store from authorizing outbound sends for an identically named reaction (`heart`, `bookmark`)
-/// in a different or replaced store.
+/// A `(store, ReactionID)` key, so that a webhook binding in one store never authorizes
+/// outbound sends for a reaction of the same identifier (`heart`, `bookmark`) in another
+/// store, a copy, or a store made where the first was.
 package struct StoreScopedReactionKey: Equatable, Hashable, Sendable {
     package let storeIdentifier: String
     package let reactionID: ReactionID
@@ -49,7 +49,15 @@ package struct StoreScopedReactionKey: Equatable, Hashable, Sendable {
         "\(storeIdentifier)::\(reactionID.rawValue)"
     }
 
-    package static func make(storeDirectory: URL, reactionID: ReactionID) -> StoreScopedReactionKey {
+    /// The key of `reactionID` in the store of identity `store`, wherever it is.
+    package static func make(store: StoreID, reactionID: ReactionID) -> StoreScopedReactionKey {
+        StoreScopedReactionKey(storeIdentifier: "store:\(store)", reactionID: reactionID)
+    }
+
+    /// The key a binding was saved under before stores had identities (up to version
+    /// 0.5): the folder's path and, where there is one, its device and inode. Still read,
+    /// so those bindings are kept until they are next changed, and then dropped.
+    package static func legacy(storeDirectory: URL, reactionID: ReactionID) -> StoreScopedReactionKey {
         let resolved = storeDirectory.resolvingSymlinksInPath()
         let comparable = StoreLocation.comparablePath(of: resolved)
         let identity = directoryIdentity(of: resolved)

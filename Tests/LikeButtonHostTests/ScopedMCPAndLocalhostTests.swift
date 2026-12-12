@@ -85,7 +85,7 @@ import Glibc
             redactSecretsAndPII: true,
             allowInlineImages: false,
             defaultMaxChars: 24_000,
-            storePath: temporary.store.rootDirectory.path(percentEncoded: false)
+            storeID: try #require(try temporary.store.establishIdentity())
         )
         let provider = StubContextPackProvider(isAvailable: true, packs: [pack])
         let server = ModelContextServer(
@@ -200,8 +200,9 @@ import Glibc
         )
         let pack = MCPContextPack(
             name: "assistant", title: "Assistant", allowedReactionIDs: [love.id],
-            storePath: work.store.rootDirectory.path(percentEncoded: false)
+            storeID: try #require(try work.store.establishIdentity())
         )
+        try personal.store.establishIdentity()
         let provider = StubContextPackProvider(packs: [pack])
         let open = OpenStore(work.store)
         let server = ModelContextServer(
@@ -252,7 +253,7 @@ import Glibc
 
         let pack = MCPContextPack(
             name: "eng", title: "Eng", allowedReactionIDs: [like.id],
-            storePath: temporary.store.rootDirectory.path(percentEncoded: false)
+            storeID: try #require(try temporary.store.establishIdentity())
         )
         let validToken = "ulb_mcp_test_secret_token_1234567890"
         let provider = StubContextPackProvider(
@@ -358,8 +359,9 @@ import Glibc
         let personal = try TemporaryStore()
         let pack = MCPContextPack(
             name: "assistant", title: "Assistant", allowedReactionIDs: [Reaction.standard[1].id],
-            storePath: work.store.rootDirectory.path(percentEncoded: false)
+            storeID: try #require(try work.store.establishIdentity())
         )
+        try personal.store.establishIdentity()
         let personalDirectory = personal.store.rootDirectory
         let errors = Pipe()
         let status = StoreCommand.run(
@@ -373,7 +375,56 @@ import Glibc
         try errors.fileHandleForWriting.close()
         let message = String(decoding: try errors.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
         #expect(status == 1)
-        #expect(message.contains("was made for the store at"))
+        #expect(message.contains("was made for another store than the one at"))
+    }
+
+    @Test func aContextPackFollowsItsStoreToAnotherFolderButNotToACopy() throws {
+        let temporary = try TemporaryStore()
+        let known = KnownStores(file: temporary.directory.appending(path: "known-stores.json"))
+        let love = Reaction.standard[1]
+        let item = try temporary.store.save(
+            Capture(content: .text("Design review notes"), title: "Design Review"),
+            reaction: love, method: .clipboard
+        )
+        let original = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: nil, knownStores: known)
+        let pack = MCPContextPack(
+            name: "assistant", title: "Assistant", allowedReactionIDs: [love.id],
+            storeID: try #require(try original.establishIdentity())
+        )
+        let provider = StubContextPackProvider(packs: [pack])
+        // The person moves the store to another folder in Finder; the server, which only
+        // reads, finds it there, and so does the application when it opens it.
+        let moved = temporary.directory.appending(path: "Moved Store", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: original.rootDirectory, to: moved)
+        let open = OpenStore(ItemStore(rootDirectory: moved, catalogCacheDirectory: nil, knownStores: known))
+        #expect(open.store.identity == pack.storeID)
+        let server = ModelContextServer(
+            resolveStore: { (open.store, false) },
+            version: "2.0.0",
+            capabilities: ProCapabilities(contextPacks: provider),
+            activePack: pack
+        )
+        func items() throws -> (isError: Bool, text: String) {
+            let reply = try sendRPC(server, [
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": ["name": "items", "arguments": [:]],
+            ])
+            let result = try #require(reply["result"] as? [String: Any])
+            let text = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined() ?? ""
+            return (result["isError"] as? Bool == true, text)
+        }
+        let fromMoved = try items()
+        #expect(!fromMoved.isError)
+        #expect(fromMoved.text.contains(item.id.rawValue))
+        #expect(try open.store.establishIdentity() == pack.storeID)
+
+        // A copy made in Finder holds the same identifier while the store is still here.
+        let duplicate = temporary.directory.appending(path: "Moved Store copy", directoryHint: .isDirectory)
+        try FileManager.default.copyItem(at: moved, to: duplicate)
+        open.store = ItemStore(rootDirectory: duplicate, catalogCacheDirectory: nil, knownStores: known)
+        let fromCopy = try items()
+        #expect(fromCopy.isError)
+        #expect(!fromCopy.text.contains(item.id.rawValue))
     }
 
     @Test func storeCommandServeMCPGatesPackAndHTTPBehindV2() throws {

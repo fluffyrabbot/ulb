@@ -28,6 +28,12 @@ package enum StoreCodec {
         var external: String?
     }
 
+    /// `.store.json`: what the store is, apart from its folder (`StoreID`).
+    struct StoreRecord: Codable, Equatable {
+        var version: Int
+        var id: StoreID
+    }
+
     struct ReactionGroupsRecord: Codable, Equatable {
         var version: Int
         var groups: [ReactionGroup]

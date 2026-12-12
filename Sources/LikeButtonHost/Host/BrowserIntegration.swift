@@ -141,14 +141,7 @@ package enum BrowserIntegration {
     /// Application Support on a Mac; on Linux, where programs keep their settings
     /// (see `XDGDirectories`); on Windows, the account's local application data.
     package static func supportDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        #if canImport(Darwin)
-        URL.applicationSupportDirectory
-        #elseif os(Windows)
-        if let path = environment["LOCALAPPDATA"], !path.isEmpty { return URL(fileURLWithPath: path, isDirectory: true) }
-        return FileManager.default.homeDirectoryForCurrentUser.appending(path: "AppData/Local", directoryHint: .isDirectory)
-        #else
-        XDGDirectories.configuration(environment: environment)
-        #endif
+        StoreLocation.supportDirectory(environment: environment)
     }
 
     /// Gives a key under the signed-in person's registry keys its unnamed value. Only

@@ -257,15 +257,15 @@ import Testing
         let destination = try controller.addDestination(name: "Club", rawWebhookURL: Self.sampleWebhookURLString)
 
         let heart = try #require(Reaction.standard.first { $0.id == "heart" })
-        #expect(controller.setBinding(destination.id, for: heart, in: storeA.store.rootDirectory))
-        #expect(controller.boundDestination(for: heart, in: storeA.store.rootDirectory)?.id == destination.id)
-        #expect(controller.boundDestination(for: heart, in: storeB.store.rootDirectory) == nil)
+        #expect(controller.setBinding(destination.id, for: heart, in: storeA.store))
+        #expect(controller.boundDestination(for: heart, in: storeA.store)?.id == destination.id)
+        #expect(controller.boundDestination(for: heart, in: storeB.store) == nil)
 
         // Removing the reaction via ReactionCatalog clears its binding in storeA.
         let catalog = ReactionCatalog(store: storeA.store, settings: storeA.settings)
         catalog.remove(heart)
         controller.reload()
-        #expect(controller.boundDestination(for: heart, in: storeA.store.rootDirectory) == nil)
+        #expect(controller.boundDestination(for: heart, in: storeA.store) == nil)
     }
 
     @Test func dropChuteTriggersOnlyOnBadgedPanelDropAndNeverOnClipboardOrHistoryMove() async throws {
@@ -299,7 +299,7 @@ import Testing
             rawWebhookURL: Self.sampleWebhookURLString
         )
         let like = try #require(parts.catalog.reactions.first)
-        #expect(parts.discordWebhooks.setBinding(destination.id, for: like, in: parts.store.rootDirectory))
+        #expect(parts.discordWebhooks.setBinding(destination.id, for: like, in: parts.store))
 
         // Panel shows outbound badge name for the bound reaction.
         let panel = try #require(windows.panel)

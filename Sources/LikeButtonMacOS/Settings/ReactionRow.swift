@@ -135,7 +135,7 @@ struct ReactionRow<Handle: View>: View {
     }
 
     private var boundDestination: DiscordWebhookDestination? {
-        webhooks?.boundDestination(for: reaction, in: catalog.store.rootDirectory)
+        webhooks?.boundDestination(for: reaction, in: catalog.store)
     }
 
     private var problem: ReactionProblem? {
@@ -206,7 +206,7 @@ struct ReactionRow<Handle: View>: View {
             if let webhooks, !webhooks.destinations.isEmpty {
                 Menu {
                     Button {
-                        webhooks.setBinding(nil, for: reaction, in: catalog.store.rootDirectory)
+                        webhooks.setBinding(nil, for: reaction, in: catalog.store)
                     } label: {
                         if boundDestination == nil {
                             Label("Local Only", systemImage: "checkmark")
@@ -217,7 +217,7 @@ struct ReactionRow<Handle: View>: View {
                     Divider()
                     ForEach(webhooks.destinations) { destination in
                         Button {
-                            webhooks.setBinding(destination.id, for: reaction, in: catalog.store.rootDirectory)
+                            webhooks.setBinding(destination.id, for: reaction, in: catalog.store)
                         } label: {
                             let label = destination.hasThreadTarget ? "\(destination.name) (Thread)" : destination.name
                             if boundDestination?.id == destination.id {

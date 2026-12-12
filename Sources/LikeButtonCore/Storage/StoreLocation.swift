@@ -112,6 +112,19 @@ public enum StoreLocation {
         return !protected.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 
+    /// Where the application keeps its own files, apart from its caches and every store:
+    /// Application Support on macOS, `LOCALAPPDATA` on Windows, `XDG_CONFIG_HOME` elsewhere.
+    public static func supportDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        #if canImport(Darwin)
+        URL.applicationSupportDirectory
+        #elseif os(Windows)
+        if let path = environment["LOCALAPPDATA"], !path.isEmpty { return URL(fileURLWithPath: path, isDirectory: true) }
+        return FileManager.default.homeDirectoryForCurrentUser.appending(path: "AppData/Local", directoryHint: .isDirectory)
+        #else
+        XDGDirectories.configuration(environment: environment)
+        #endif
+    }
+
     /// A folder's path in the one form two folders are compared in: standardized, with
     /// no separator at its end.
     public static func comparablePath(of directory: URL) -> String {

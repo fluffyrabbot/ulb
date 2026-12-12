@@ -124,38 +124,46 @@ package struct HostSettings: Codable, Equatable, Sendable {
         reactionWebhookBindings = (try? container.decodeIfPresent([String: UUID].self, forKey: .reactionWebhookBindings)) ?? [:]
     }
 
-    /// Resolves the bound webhook destination strictly for `(storeDirectory, reactionID)`,
-    /// returning `nil` for other stores or unbound/external reactions.
-    package func webhookDestination(for reaction: Reaction, in storeDirectory: URL) -> DiscordWebhookDestination? {
+    /// The webhook destination `reaction` of `store` is bound to: none for an external
+    /// reaction, or a store without an identity unless bound before stores had them.
+    package func webhookDestination(for reaction: Reaction, in store: ItemStore) -> DiscordWebhookDestination? {
         guard !reaction.isExternal else { return nil }
-        let key = StoreScopedReactionKey.make(storeDirectory: storeDirectory, reactionID: reaction.id).storageKey
-        guard let destinationID = reactionWebhookBindings[key] else { return nil }
-        return discordWebhooks.first { $0.id == destinationID }
+        let bound = store.identity.flatMap {
+            reactionWebhookBindings[StoreScopedReactionKey.make(store: $0, reactionID: reaction.id).storageKey]
+        } ?? reactionWebhookBindings[StoreScopedReactionKey.legacy(storeDirectory: store.rootDirectory, reactionID: reaction.id).storageKey]
+        guard let bound else { return nil }
+        return discordWebhooks.first { $0.id == bound }
     }
 
-    /// Binds or clears a personal button reaction to a configured webhook destination for `storeDirectory`.
-    /// External-reaction folders (`Given Elsewhere`) cannot be bound.
+    /// Binds a personal button reaction of `store` to a configured webhook destination, or
+    /// clears its binding. External reactions (`Given Elsewhere`) are never bound, nor are
+    /// the reactions of a store without an identity.
     @discardableResult
     package mutating func setWebhookBinding(
         _ destinationID: UUID?,
         for reaction: Reaction,
-        in storeDirectory: URL
+        in store: ItemStore
     ) -> Bool {
         guard !reaction.isExternal else { return false }
-        let key = StoreScopedReactionKey.make(storeDirectory: storeDirectory, reactionID: reaction.id).storageKey
         if let destinationID {
-            guard discordWebhooks.contains(where: { $0.id == destinationID }) else { return false }
-            reactionWebhookBindings[key] = destinationID
+            guard let identity = store.identity,
+                  discordWebhooks.contains(where: { $0.id == destinationID }) else { return false }
+            clearWebhookBinding(for: reaction.id, in: store)
+            reactionWebhookBindings[StoreScopedReactionKey.make(store: identity, reactionID: reaction.id).storageKey] = destinationID
         } else {
-            reactionWebhookBindings.removeValue(forKey: key)
+            clearWebhookBinding(for: reaction.id, in: store)
         }
         return true
     }
 
-    /// Clears any binding for `reactionID` inside `storeDirectory` (called when a reaction is deleted or replaced).
-    package mutating func clearWebhookBinding(for reactionID: ReactionID, in storeDirectory: URL) {
-        let key = StoreScopedReactionKey.make(storeDirectory: storeDirectory, reactionID: reactionID).storageKey
-        reactionWebhookBindings.removeValue(forKey: key)
+    /// Clears any binding of `reactionID` in `store` (when the reaction is removed or replaced).
+    package mutating func clearWebhookBinding(for reactionID: ReactionID, in store: ItemStore) {
+        if let identity = store.identity {
+            reactionWebhookBindings.removeValue(forKey: StoreScopedReactionKey.make(store: identity, reactionID: reactionID).storageKey)
+        }
+        reactionWebhookBindings.removeValue(
+            forKey: StoreScopedReactionKey.legacy(storeDirectory: store.rootDirectory, reactionID: reactionID).storageKey
+        )
     }
 
     /// Removes `destinationID` and every store-scoped reaction binding referencing it.

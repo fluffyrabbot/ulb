@@ -48,6 +48,13 @@ final class StoreSession {
             } catch {
                 Self.logger.error("The reaction folders could not be made: \(String(describing: error), privacy: .public)")
             }
+            // What is kept for the store outside it follows its identity, which a store the
+            // application opens for the first time, or a copy, is given now.
+            do {
+                try store.establishIdentity()
+            } catch {
+                Self.logger.error("The store could not be given an identity: \(String(describing: error), privacy: .public)")
+            }
             store.removeAbandonedStaging(olderThan: 60 * 60)
         }
         let preparation = Task { [weak self] in

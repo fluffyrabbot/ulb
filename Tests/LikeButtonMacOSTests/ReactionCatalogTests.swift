@@ -45,9 +45,9 @@ import LikeButtonHost
         let packs = RecordingContextPacks([
             MCPContextPack(
                 name: "assistant", title: "Assistant", allowedReactionIDs: ["heart", "star"],
-                storePath: temporary.store.rootDirectory.path(percentEncoded: false)
+                storeID: try #require(try temporary.store.establishIdentity())
             ),
-            MCPContextPack(name: "elsewhere", title: "Elsewhere", allowedReactionIDs: ["heart"], storePath: "/another/store"),
+            MCPContextPack(name: "elsewhere", title: "Elsewhere", allowedReactionIDs: ["heart"], storeID: StoreID(UUID())),
         ])
         let catalog = ReactionCatalog(
             session: StoreSession(store: temporary.store, indexing: NoOpStoreIndexer()), settings: temporary.settings,

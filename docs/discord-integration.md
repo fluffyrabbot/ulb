@@ -164,12 +164,13 @@ Milestone 2 ships in two ordered sub-stages: **M2A** (Keychain custody, `SafeFet
 | Data | Storage Location | Scoped By | Synced with Store / `export` / `serve-mcp`? |
 | --- | --- | --- | --- |
 | `DiscordWebhookDestination` (`id: UUID`, `name: String`, `channelLabel: String?`, `guildLabel: String?`, `hasThreadTarget: Bool`, `createdAt: Date`) | `settings.json` (`HostSettings`) | Host-local | Never |
-| `reactionWebhookBindings` (`[StoreScopedReactionKey: UUID]`) | `settings.json` (`HostSettings`) | `(canonicalStoreIdentifier, ReactionID)` | Never |
+| `reactionWebhookBindings` (`[StoreScopedReactionKey: UUID]`) | `settings.json` (`HostSettings`) | `(StoreID, ReactionID)` | Never |
 | Webhook secret URL (`https://discord.com/api/v10/webhooks/<id>/<token>[?thread_id=<id>]`) | macOS login keychain (`SecItem` generic password, service `com.memorysynchub.universal-like-button.discord-webhooks`, account `<destination.id>`) | Local macOS user login keychain | Never |
 
 - **Store-scoped binding safety:**
-  - `StoreScopedReactionKey` pairs `StoreLocation.comparablePath` (plus filesystem volume/inode identity when available) with `ReactionID`.
-  - Switching stores in `ApplicationParts.switchStore(to:)` or deleting/replacing a reaction in `ReactionSetChange` never transfers a webhook binding onto another store's standard reaction (`heart`, `bookmark`, etc.). If store identity cannot be verified after relocation, bindings stay inactive until explicitly reconfirmed.
+  - `StoreScopedReactionKey` pairs the store's identity (`StoreID`, kept in its `.store.json`) with `ReactionID`, so a binding follows its store to another folder. A copy of the store has no identity until the application opens it and gives it its own, so a binding never applies to a copy, nor to a store made where the first was.
+  - Bindings saved by version 0.5 and earlier were keyed by `StoreLocation.comparablePath` plus the folder's device and inode. They are still read for the store in that folder, and are replaced by the identity key when next set or cleared.
+  - Switching stores in `ApplicationParts.switchStore(to:)` or deleting/replacing a reaction in `ReactionSetChange` never transfers a webhook binding onto another store's standard reaction (`heart`, `bookmark`, etc.). A store without an identity, such as one whose `.store.json` is still in the cloud, has no bindings that apply until it has one.
 - **macOS Keychain contract (matching non-sandboxed Hardened Runtime):**
   - Uses the standard file-based macOS login keychain (`kSecClassGenericPassword`, default keychain—*not* the data-protection keychain and *not* `kSecAttrAccessibleAfterFirstUnlock`, which requires provisioning/entitlements absent from non-sandboxed Developer ID builds in [RELEASE.md](../RELEASE.md)).
   - Keychain retrieval lives strictly inside `LikeButtonMacOS` GUI send paths—never linked or invoked by `like-button-host`, CLI `export`, `serve-mcp`, or native-messaging dispatch.
@@ -305,7 +306,7 @@ Before enabling Milestone 2 in any release:
 | --- | --- |
 | Signed CDN URL (`ex`/`is`/`hm`) leaking to disk | Kept strictly in memory; never written to `PendingMediaQueue`, `.webloc`/`.url`, xattrs, PNG `iTXt` / JPEG `COM`, `export`, or `serve-mcp`; verified by sentinel leakage tests across every sink. |
 | Private ULB provenance leaking inside uploaded PNG/JPEG | `ImageMetadata.strippingULBRecord` removes ULB `iTXt`/`COM` chunks into an in-memory share copy before webhook upload. |
-| Webhook binding firing in the wrong store | Keyed by `(canonicalStoreIdentifier, ReactionID)` in `settings.json`; invalidated on store replacement or reaction deletion; authorized strictly on badged `ReactionPanel` drops. |
+| Webhook binding firing in the wrong store | Keyed by `(StoreID, ReactionID)` in `settings.json`; never applies to a copy or a replacing store, which have identities of their own; cleared on reaction deletion; authorized strictly on badged `ReactionPanel` drops. |
 | Webhook secrets leaking into iCloud/Dropbox/Git or `argv` | Stored only in macOS login keychain (GUI-only read paths); never in store files or `curl` `process.arguments`; production loopback hard-disabled. |
 | SSRF, open redirects, or thread misrouting on webhooks | Component-parsed `https://discord.com/api/v10/webhooks/<snowflake>/<token>` preserving validated `thread_id`; IP-pinned TLS; `maximumRedirects = 0`. |
 | Unconfirmed or duplicated webhook delivery | `wait=true` verifies returned message ID; post-transmission timeouts report **Delivery Unknown** without auto-retry. |

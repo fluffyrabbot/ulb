@@ -1181,9 +1181,10 @@ import Testing
         )
 
         let destination = DiscordWebhookDestination(name: "Personal Channel")
+        try vaultA.store.establishIdentity()
         try vaultA.settings.mutate { settings in
             settings.discordWebhooks = [destination]
-            _ = settings.setWebhookBinding(destination.id, for: like, in: vaultA.store.rootDirectory)
+            _ = settings.setWebhookBinding(destination.id, for: like, in: vaultA.store)
         }
 
         let namedA = NamedVault(
@@ -1219,7 +1220,7 @@ import Testing
         history.revealedItemID = itemA.id
         history.present(HistorySheet { Text("A sheet of a private build") })
         history.beginReview()
-        #expect(parts.discordWebhooks.boundDestination(for: like, in: vaultA.store.rootDirectory)?.id == destination.id)
+        #expect(parts.discordWebhooks.boundDestination(for: like, in: vaultA.store)?.id == destination.id)
 
         // Switch to Named Vault B!
         let switched = parts.switchToNamedVault(namedB)
@@ -1243,6 +1244,6 @@ import Testing
         #expect(history.section == .all)
         #expect(history.undoableChanges.isEmpty)
         // Store-scoped webhook binding from Vault A does NOT leak onto Vault B!
-        #expect(parts.discordWebhooks.boundDestination(for: like, in: vaultB.store.rootDirectory) == nil)
+        #expect(parts.discordWebhooks.boundDestination(for: like, in: vaultB.store) == nil)
     }
 }

@@ -4,6 +4,7 @@ import Foundation
 import LikeButtonCore
 import LikeButtonHost
 import Observation
+import os
 import SafeFetch
 
 /// Validation and setup errors raised when managing Discord webhook destinations.
@@ -184,6 +185,7 @@ struct DiscordSendRequest: Identifiable, Equatable {
 @MainActor
 @Observable
 final class DiscordWebhookController {
+    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "discord-webhooks")
     static let maximumBatchItems = 10
 
     typealias SendPayload = @Sendable (DiscordWebhookPayload, DiscordWebhookURL) async -> DiscordWebhookDeliveryResult
@@ -310,24 +312,34 @@ final class DiscordWebhookController {
 
     // MARK: - Store-Scoped Reaction Bindings
 
-    func boundDestination(for reaction: Reaction, in storeDirectory: URL) -> DiscordWebhookDestination? {
+    func boundDestination(for reaction: Reaction, in store: ItemStore) -> DiscordWebhookDestination? {
         _ = bindingRevision
-        return settings.read().webhookDestination(for: reaction, in: storeDirectory)
+        return settings.read().webhookDestination(for: reaction, in: store)
     }
 
-    func boundDestinations(for reactions: [Reaction], in directory: URL) -> [ReactionID: DiscordWebhookDestination] {
+    func boundDestinations(for reactions: [Reaction], in store: ItemStore) -> [ReactionID: DiscordWebhookDestination] {
         let current = settings.read()
         return Dictionary(uniqueKeysWithValues: reactions.compactMap { reaction in
-            current.webhookDestination(for: reaction, in: directory).map { (reaction.id, $0) }
+            current.webhookDestination(for: reaction, in: store).map { (reaction.id, $0) }
         })
     }
 
+    /// Binds `reaction` of `store` to a destination, or clears its binding. A binding is
+    /// kept for the store's identity, so a store the application has not yet opened is
+    /// given one first.
     @discardableResult
-    func setBinding(_ destinationID: UUID?, for reaction: Reaction, in storeDirectory: URL) -> Bool {
+    func setBinding(_ destinationID: UUID?, for reaction: Reaction, in store: ItemStore) -> Bool {
         guard !reaction.isExternal else { return false }
+        if destinationID != nil, store.identity == nil {
+            do {
+                try store.establishIdentity()
+            } catch {
+                Self.logger.error("The store could not be given an identity: \(String(describing: error), privacy: .public)")
+            }
+        }
         var updated = false
         settings.mutateLoggingFailure { hostSettings in
-            updated = hostSettings.setWebhookBinding(destinationID, for: reaction, in: storeDirectory)
+            updated = hostSettings.setWebhookBinding(destinationID, for: reaction, in: store)
         }
         if updated {
             bindingRevision &+= 1
@@ -336,19 +348,19 @@ final class DiscordWebhookController {
         return updated
     }
 
-    func clearBinding(for reactionID: ReactionID, in storeDirectory: URL) {
+    func clearBinding(for reactionID: ReactionID, in store: ItemStore) {
         settings.mutateLoggingFailure { hostSettings in
-            hostSettings.clearWebhookBinding(for: reactionID, in: storeDirectory)
+            hostSettings.clearWebhookBinding(for: reactionID, in: store)
         }
         bindingRevision &+= 1
         onBindingsChanged()
     }
 
-    func clearBindings(for reactionIDs: [ReactionID], in storeDirectory: URL) {
+    func clearBindings(for reactionIDs: [ReactionID], in store: ItemStore) {
         guard !reactionIDs.isEmpty else { return }
         settings.mutateLoggingFailure { hostSettings in
             for reactionID in reactionIDs {
-                hostSettings.clearWebhookBinding(for: reactionID, in: storeDirectory)
+                hostSettings.clearWebhookBinding(for: reactionID, in: store)
             }
         }
         bindingRevision &+= 1

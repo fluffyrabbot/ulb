@@ -257,13 +257,14 @@ final class ReactionCatalog {
     /// bindings, and their places in the store's Context Packs, so that no reaction made
     /// later with one of their identifiers is shared by a pack.
     private func forget(_ removed: [ReactionID]) {
-        let directory = store.rootDirectory
+        let store = self.store
+        let identity = store.identity
         settings.mutateLoggingFailure { hostSettings in
-            for identifier in removed { hostSettings.clearWebhookBinding(for: identifier, in: directory) }
+            for identifier in removed { hostSettings.clearWebhookBinding(for: identifier, in: store) }
         }
         let packs = contextPacks.contextPacks()
         let kept = packs.map { pack in
-            guard pack.isForStore(at: directory) else { return pack }
+            guard pack.isForStore(identity) else { return pack }
             var pack = pack
             pack.allowedReactionIDs.removeAll { removed.contains($0) }
             return pack

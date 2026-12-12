@@ -102,7 +102,7 @@ final class ApplicationWindows {
         let panel = ReactionPanel(reactions: parts.catalog.buttonReactions, preferences: parts.preferences)
         panel.dropView.dropHandler = { [parts, weak view = panel.dropView] pasteboard, reaction, application in
             let targetStore = parts.store
-            let boundDestination = parts.discordWebhooks.boundDestination(for: reaction, in: targetStore.rootDirectory)
+            let boundDestination = parts.discordWebhooks.boundDestination(for: reaction, in: targetStore)
             guard let saveTask = parts.captureController.saveIfAvailable(
                 contentsOf: pasteboard,
                 reaction: reaction,
@@ -171,7 +171,7 @@ final class ApplicationWindows {
         let reactions = parts.catalog.buttonReactions
         view.setAppearance(
             faces: Dictionary(uniqueKeysWithValues: reactions.map { ($0.id, parts.catalog.face(of: $0)) }),
-            destinations: parts.discordWebhooks.boundDestinations(for: reactions, in: parts.store.rootDirectory)
+            destinations: parts.discordWebhooks.boundDestinations(for: reactions, in: parts.store)
         )
     }
 

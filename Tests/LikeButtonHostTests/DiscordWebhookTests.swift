@@ -229,19 +229,21 @@ import LikeButtonCore
             externalIdentifier: ExternalReaction.likeOnX.rawValue
         )
 
+        try workStore.store.establishIdentity()
+        try personalStore.store.establishIdentity()
         try settingsStore.mutate { settings in
             settings.discordWebhooks.append(destination)
-            let boundHeart = settings.setWebhookBinding(destination.id, for: heart, in: workStore.store.rootDirectory)
-            let boundExternal = settings.setWebhookBinding(destination.id, for: externalX, in: workStore.store.rootDirectory)
+            let boundHeart = settings.setWebhookBinding(destination.id, for: heart, in: workStore.store)
+            let boundExternal = settings.setWebhookBinding(destination.id, for: externalX, in: workStore.store)
             #expect(boundHeart)
             #expect(!boundExternal)
         }
 
         let loaded = settingsStore.read()
         // Bound in workStore, NOT in personalStore even though both share standard ReactionID("heart").
-        #expect(loaded.webhookDestination(for: heart, in: workStore.store.rootDirectory)?.id == destination.id)
-        #expect(loaded.webhookDestination(for: heart, in: personalStore.store.rootDirectory) == nil)
-        #expect(loaded.webhookDestination(for: externalX, in: workStore.store.rootDirectory) == nil)
+        #expect(loaded.webhookDestination(for: heart, in: workStore.store)?.id == destination.id)
+        #expect(loaded.webhookDestination(for: heart, in: personalStore.store) == nil)
+        #expect(loaded.webhookDestination(for: externalX, in: workStore.store) == nil)
 
         // Verify settings.json never holds webhook URLs or secrets.
         let rawSettings = try String(contentsOf: settingsFile, encoding: .utf8)
@@ -251,7 +253,58 @@ import LikeButtonCore
         try settingsStore.mutate { settings in
             settings.removeWebhookDestination(id: destination.id)
         }
-        #expect(settingsStore.read().webhookDestination(for: heart, in: workStore.store.rootDirectory) == nil)
+        #expect(settingsStore.read().webhookDestination(for: heart, in: workStore.store) == nil)
         #expect(settingsStore.read().reactionWebhookBindings.isEmpty)
+    }
+
+    @Test func aBindingFollowsItsStoreToAnotherFolderAndNeverToACopy() throws {
+        let temporary = try TemporaryStore()
+        let known = KnownStores(file: temporary.directory.appending(path: "known-stores.json"))
+        let original = ItemStore(rootDirectory: temporary.store.rootDirectory, catalogCacheDirectory: nil, knownStores: known)
+        try original.establishIdentity()
+        let destination = DiscordWebhookDestination(name: "#team-refs")
+        let heart = Reaction.standard[1]
+        var settings = HostSettings()
+        settings.discordWebhooks = [destination]
+        let bound = settings.setWebhookBinding(destination.id, for: heart, in: original)
+        #expect(bound)
+
+        // Moved to another folder, as in Finder, and opened there by the application.
+        let moved = temporary.directory.appending(path: "Moved Store", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: original.rootDirectory, to: moved)
+        let store = ItemStore(rootDirectory: moved, catalogCacheDirectory: nil, knownStores: known)
+        #expect(settings.webhookDestination(for: heart, in: store)?.id == destination.id)
+        try store.establishIdentity()
+
+        // A copy of it sends nothing anywhere, until it is opened and is another store.
+        let duplicate = temporary.directory.appending(path: "Moved Store copy", directoryHint: .isDirectory)
+        try FileManager.default.copyItem(at: moved, to: duplicate)
+        let copy = ItemStore(rootDirectory: duplicate, catalogCacheDirectory: nil, knownStores: known)
+        #expect(settings.webhookDestination(for: heart, in: copy) == nil)
+        try copy.establishIdentity()
+        #expect(settings.webhookDestination(for: heart, in: copy) == nil)
+        #expect(settings.webhookDestination(for: heart, in: store)?.id == destination.id)
+    }
+
+    @Test func aBindingSavedByFolderIsReadUntilItIsNextChanged() throws {
+        let temporary = try TemporaryStore()
+        let first = DiscordWebhookDestination(name: "#first")
+        let second = DiscordWebhookDestination(name: "#second")
+        let heart = Reaction.standard[1]
+        let saved = StoreScopedReactionKey.legacy(storeDirectory: temporary.store.rootDirectory, reactionID: heart.id).storageKey
+        var settings = HostSettings()
+        settings.discordWebhooks = [first, second]
+        settings.reactionWebhookBindings = [saved: first.id]
+        #expect(settings.webhookDestination(for: heart, in: temporary.store)?.id == first.id)
+
+        let identity = try #require(try temporary.store.establishIdentity())
+        #expect(settings.webhookDestination(for: heart, in: temporary.store)?.id == first.id)
+        let rebound = settings.setWebhookBinding(second.id, for: heart, in: temporary.store)
+        #expect(rebound)
+        #expect(settings.reactionWebhookBindings == [
+            StoreScopedReactionKey.make(store: identity, reactionID: heart.id).storageKey: second.id,
+        ])
+        settings.clearWebhookBinding(for: heart.id, in: temporary.store)
+        #expect(settings.reactionWebhookBindings.isEmpty)
     }
 }

@@ -128,7 +128,7 @@ struct HistorySidebar: View {
             }
             Section {
                 ForEach(history.reactions) { reaction in
-                    let boundDestination = history.webhooks?.boundDestination(for: reaction, in: history.store.rootDirectory)
+                    let boundDestination = history.webhooks?.boundDestination(for: reaction, in: history.store)
                     Label {
                         HStack(spacing: 5) {
                             Text(reaction.title)

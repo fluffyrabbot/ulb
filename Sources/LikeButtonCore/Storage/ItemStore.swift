@@ -32,6 +32,7 @@ public struct ItemStore: Sendable {
     let groupRepository: ReactionGroupRepository
     let externalLedger: ExternalReactionLedger
     let relocator: StoreRelocator
+    let identityRepository: StoreIdentityRepository
 
     public init(
         rootDirectory: URL,
@@ -41,7 +42,8 @@ public struct ItemStore: Sendable {
         self.init(
             rootDirectory: rootDirectory,
             moveToTrash: moveToTrash,
-            catalogCacheDirectory: enableCatalogCache ? StoreCatalogCache.defaultCatalogDirectory(for: rootDirectory) : nil
+            catalogCacheDirectory: enableCatalogCache ? StoreCatalogCache.defaultCatalogDirectory(for: rootDirectory) : nil,
+            knownStores: KnownStores.default(for: rootDirectory)
         )
     }
 
@@ -60,7 +62,8 @@ public struct ItemStore: Sendable {
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
         isFileDataless: (@Sendable (URL) -> Bool)? = nil,
-        catalogCacheDirectory: URL?
+        catalogCacheDirectory: URL?,
+        knownStores: KnownStores? = nil
     ) {
         self.rootDirectory = rootDirectory
         let usesDefaultDatalessCheck = isFileDataless == nil
@@ -104,6 +107,57 @@ public struct ItemStore: Sendable {
         self.groupRepository = groups
         self.externalLedger = ledger
         self.relocator = relocator
+        self.identityRepository = StoreIdentityRepository(
+            rootDirectory: rootDirectory, lock: lock, isFileDataless: isFileDataless, knownStores: knownStores
+        )
+    }
+
+    // MARK: - Identity
+
+    /// What the store is, apart from its folder (`StoreID`). None while the store has no
+    /// record of it, its record is in the cloud, or it is a copy of a store still in another
+    /// folder on this computer; what is kept for a store by its identity is then not used.
+    public var identity: StoreID? {
+        identityRepository.identity()
+    }
+
+    /// The identity of the store in `directory`, as `identity` is. Kept for each folder
+    /// while its record is unchanged, so asking for each item reads nothing more.
+    public static func identity(ofStoreAt directory: URL) -> StoreID? {
+        let key = StoreLocation.comparablePath(of: directory)
+        let repository = IdentityRepositories.shared.repository(for: key) {
+            StoreIdentityRepository(
+                rootDirectory: directory,
+                lock: StoreLock(rootDirectory: directory),
+                isFileDataless: FileAvailability.isDataless,
+                knownStores: KnownStores.default(for: directory)
+            )
+        }
+        return repository.identity()
+    }
+
+    /// The identity records read by folder, one for each folder asked about.
+    private final class IdentityRepositories: @unchecked Sendable {
+        static let shared = IdentityRepositories()
+        private let lock = NSLock()
+        private var repositories: [String: StoreIdentityRepository] = [:]
+
+        func repository(for key: String, make: () -> StoreIdentityRepository) -> StoreIdentityRepository {
+            lock.withLock {
+                if let repository = repositories[key] { return repository }
+                let repository = make()
+                repositories[key] = repository
+                return repository
+            }
+        }
+    }
+
+    /// Gives the store an identity if it has none, or one of its own if it is a copy of a
+    /// store still in another folder, and notes on this computer the folder it is in. The
+    /// application does this when it opens a store.
+    @discardableResult
+    public func establishIdentity() throws -> StoreID? {
+        try identityRepository.establish()
     }
 
     var incomingDirectory: URL { lock.incomingDirectory }
@@ -359,8 +413,13 @@ public struct ItemStore: Sendable {
 
     // MARK: - Relocation
 
+    /// Moves the store into the empty folder `destination`, and notes that its identity is
+    /// there now, so that the folder it was in is not taken for the original if anything of
+    /// the store is left in it.
     public func move(to destination: URL, isOnSameVolume: Bool? = nil) throws {
+        let identity = self.identity
         try relocator.move(to: destination, isOnSameVolume: isOnSameVolume)
+        if let identity { try? identityRepository.note(identity, isIn: destination) }
     }
 
     public func isBeingMoved(now: Date = Date()) -> Bool {

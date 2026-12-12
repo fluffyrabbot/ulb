@@ -352,9 +352,9 @@ package enum StoreCommand {
                 writeError("No MCP Context Pack is named '\(packName)'.", to: errorOutput)
                 return 1
             }
-            if let directory = try? location().directory, !pack.isForStore(at: directory) {
+            if let directory = try? location().directory, !pack.isForStore(cache.store(at: directory).identity) {
                 writeError(
-                    "The Context Pack '\(pack.name)' was made for the store at \(pack.storePath), not the one at \(directory.nativePath).",
+                    "The Context Pack '\(pack.name)' was made for another store than the one at \(directory.nativePath).",
                     to: errorOutput
                 )
                 return 1

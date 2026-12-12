@@ -158,7 +158,7 @@ package struct ModelContextServer: Sendable {
         guard let pack else { return resolveStore }
         return {
             let resolved = try resolveStore()
-            guard pack.isForStore(at: resolved.store.rootDirectory) else {
+            guard pack.isForStore(resolved.store.identity) else {
                 throw ToolFailure("The Context Pack '\(pack.name)' was made for another store than the one open now.")
             }
             return resolved
