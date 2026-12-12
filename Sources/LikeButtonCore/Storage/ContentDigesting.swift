@@ -39,6 +39,22 @@ extension ContentDigest {
     }
 }
 
+extension ContentDigest {
+    /// The digest of what an item's file holds, as the store tells it (see `SubjectKey`
+    /// and `StoreSnapshot.contentDigests`): a picture's bytes less the record embedded in
+    /// them, and any other file's bytes. Whatever is kept of an item's content, by any
+    /// build, is kept under this. Reads only what is on this computer: a file in the cloud
+    /// is an error.
+    public static func ofContent(at file: URL, kind: ItemKind) throws -> ContentDigest {
+        try ofFile(file, isPicture: kind == .images)
+    }
+
+    /// The same, of a file's bytes already read.
+    public static func ofContent(_ data: Data, kind: ItemKind) -> ContentDigest {
+        ContentDigest(of: kind == .images ? ImageMetadata.strippingULBRecord(from: data) : data)
+    }
+}
+
 extension ItemRepository {
     /// The digests of what the store's files hold, as far as telling one subject from
     /// another needs them: of every picture, since each save of a picture differs in the

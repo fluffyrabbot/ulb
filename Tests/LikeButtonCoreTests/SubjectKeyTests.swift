@@ -103,6 +103,26 @@ import Testing
         #expect(digests[third.id] != digests[first.id])
     }
 
+    @Test func whatAnItemHoldsHasOneDigestForEveryBuild() throws {
+        let temporary = try TemporaryStore()
+        let saves = try (0..<2).map { number in
+            try temporary.store.save(
+                Capture(content: .image(Self.minimalPNG, typeIdentifier: "public.png"), pageURL: URL(string: "https://example.org/\(number)")),
+                reaction: Reaction.standard[number], method: .drop, date: Date(timeIntervalSince1970: 1_800_000_000 + Double(number))
+            )
+        }
+        let files = saves.map(temporary.store.fileURL(of:))
+        #expect(try Data(contentsOf: files[0]) != Data(contentsOf: files[1]))
+        let digests = try files.map { try ContentDigest.ofContent(at: $0, kind: .images) }
+        #expect(digests[0] == digests[1])
+        #expect(try ContentDigest.ofContent(Data(contentsOf: files[0]), kind: .images) == digests[0])
+        #expect(temporary.store.snapshot(digestingContent: true).contentDigests[saves[0].id] == digests[0])
+
+        let note = try temporary.store.save(Capture(content: .text("words")), reaction: Reaction.standard[0], method: .clipboard)
+        let noteFile = temporary.store.fileURL(of: note)
+        #expect(try ContentDigest.ofContent(at: noteFile, kind: .text) == ContentDigest(of: Data(contentsOf: noteFile)))
+    }
+
     @Test func otherFilesAreDigestedOnlyWhenAsLargeAsAnother() throws {
         let temporary = try TemporaryStore()
         let store = temporary.store
