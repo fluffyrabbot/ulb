@@ -436,6 +436,66 @@ import Testing
         #expect(report.remainingCount == 0)
     }
 
+    /// A download that failed is tried again when its retry is due, with nothing saved
+    /// or launched meanwhile: once after 15 seconds and again after 60, when it comes.
+    @Test func aFailedDownloadIsTriedAgainWhenItsRetryIsDue() async throws {
+        final class Clock: @unchecked Sendable {
+            private let lock = NSLock()
+            private var current = Date(timeIntervalSince1970: 1_750_000_000)
+            var now: Date { lock.withLock { current } }
+            func advance(_ seconds: TimeInterval) { lock.withLock { current = current.addingTimeInterval(seconds) } }
+        }
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let like = try #require(workspace.store.reactions().first)
+        let address = URL(string: "https://cdn.example.com/slow.png")!
+        let placeholder = try workspace.store.save(Capture(content: .link(address)), reaction: like, method: .browserExtension)
+        let clock = Clock()
+        let storePath = NativeMessagingHost.storePath(of: workspace.store.rootDirectory)
+        try workspace.queue.enqueue(PendingMediaJob(
+            storePath: storePath, reactionIdentifier: like.id, placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds, method: .browserExtension,
+            downloads: [.init(mediaRawValue: "image", url: address)], enqueuedAtMilliseconds: clock.now.unixMilliseconds
+        ), now: clock.now)
+
+        let attempts = Recorder<Date>()
+        let waits = Recorder<TimeInterval>()
+        let (upgrades, upgraded) = AsyncStream.makeStream(of: Void.self)
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader(download: { _ in
+                attempts.record(clock.now)
+                return attempts.values.count < 3 ? .transportError : .downloaded(.image(Self.minimalValidPNG, typeIdentifier: "public.png"))
+            }),
+            resolveStore: { _ in workspace.store },
+            onItemsDidChange: { _, _ in upgraded.yield() },
+            clock: { clock.now },
+            wait: { seconds in
+                waits.record(seconds)
+                clock.advance(seconds)
+            }
+        )
+        await coordinator.requestDrain(storePath: storePath)
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(30))
+            upgraded.finish()
+        }
+        var iterator = upgrades.makeAsyncIterator()
+        let didUpgrade = await iterator.next() != nil
+        timeout.cancel()
+
+        #expect(didUpgrade)
+        #expect(waits.values == [15, 60])
+        #expect(attempts.values.count == 3)
+        #expect(workspace.queue.jobs().isEmpty)
+        let items = try workspace.store.items()
+        #expect(items.count == 1)
+        #expect(items.map(ItemKind.init(of:)) == [.images])
+        #expect(await coordinator.nextRetryDate(storePath: storePath) == nil)
+        await coordinator.stop()
+    }
+
     @Test func repeatedFailuresBackOffAndEvictAfterMaximumAttempts() async throws {
         let workspace = try Self.makeWorkspace()
         defer { try? FileManager.default.removeItem(at: workspace.directory) }

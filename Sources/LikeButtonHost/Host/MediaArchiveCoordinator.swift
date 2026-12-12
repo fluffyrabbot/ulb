@@ -32,9 +32,13 @@ package actor MediaArchiveCoordinator {
     private let allowLoopback: Bool
     private let resolveStore: @Sendable (URL) -> ItemStore
     private let onItemsDidChange: @Sendable (URL, Reaction) -> Void
+    private let clock: @Sendable () -> Date
+    private let wait: @Sendable (TimeInterval) async throws -> Void
 
     private var isDraining = false
     private var drainRequestedAgain = false
+    /// The drain that runs when the next retry is due, if one is waiting.
+    private var wake: Task<Void, Never>?
 
     package init(
         queue: PendingMediaQueue,
@@ -45,23 +49,70 @@ package actor MediaArchiveCoordinator {
                 rootDirectory: directory
             )
         },
-        onItemsDidChange: @escaping @Sendable (URL, Reaction) -> Void = { _, _ in }
+        onItemsDidChange: @escaping @Sendable (URL, Reaction) -> Void = { _, _ in },
+        clock: @escaping @Sendable () -> Date = { Date() },
+        wait: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     ) {
         self.queue = queue
         self.downloader = downloader
         self.allowLoopback = allowLoopback
         self.resolveStore = resolveStore
         self.onItemsDidChange = onItemsDidChange
+        self.clock = clock
+        self.wait = wait
+    }
+
+    deinit {
+        wake?.cancel()
     }
 
     /// Triggers an asynchronous drain if one is not already running; coalesces overlapping triggers.
+    /// A job still waiting afterwards is drained again when its retry is due, so a download that
+    /// failed is tried again on time rather than at the next save or launch.
     package func requestDrain(storePath: String? = nil) {
         if isDraining {
             drainRequestedAgain = true
             return
         }
         Task {
-            _ = await self.drain(storePath: storePath)
+            _ = await self.drain(storePath: storePath, now: self.clock())
+            await self.wakeWhenDue(storePath: storePath)
+        }
+    }
+
+    /// Stops waiting for the next retry; a later `requestDrain` waits again.
+    package func stop() {
+        wake?.cancel()
+        wake = nil
+    }
+
+    /// When the earliest job of `storePath` still to be tried is next due, if any is.
+    package func nextRetryDate(storePath: String? = nil) -> Date? {
+        let normalizedStorePath = storePath.map {
+            NativeMessagingHost.storePath(of: URL(fileURLWithPath: $0, isDirectory: true))
+        }
+        let lifetime = Int64((PendingMediaQueue.expirationInterval * 1000).rounded())
+        return queue.jobs()
+            .filter { job in
+                job.attempts < PendingMediaQueue.maximumAttempts
+                    && (normalizedStorePath == nil || job.storePath == normalizedStorePath)
+                    && job.nextAttemptMilliseconds <= job.enqueuedAtMilliseconds.addingReportingOverflow(lifetime).partialValue
+            }
+            .map(\.nextAttemptMilliseconds)
+            .min()
+            .map(Date.fromUnixMilliseconds)
+    }
+
+    private func wakeWhenDue(storePath: String?) {
+        wake?.cancel()
+        wake = nil
+        guard let due = nextRetryDate(storePath: storePath) else { return }
+        let delay = max(0, due.timeIntervalSince(clock()))
+        let wait = self.wait
+        wake = Task { [weak self] in
+            do { try await wait(delay) } catch { return }
+            guard !Task.isCancelled else { return }
+            await self?.requestDrain(storePath: storePath)
         }
     }
 

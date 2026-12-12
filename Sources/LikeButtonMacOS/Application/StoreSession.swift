@@ -187,6 +187,7 @@ final class StoreSession {
         isStopped = true
         watcher?.stop()
         watcher = nil
+        if let media { Task { await media.stop() } }
         media = nil
         let coordinator = self.coordinator
         let preparation = self.preparation
