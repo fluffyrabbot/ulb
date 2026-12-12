@@ -952,6 +952,12 @@ private actor ExternalReactionSubjectGate {
     private struct Key: Hashable {
         let reaction: ExternalReaction
         let subjectKey: String
+
+        /// Two keys of one subject (a post by its DID and by its handle) share a gate.
+        init(reaction: ExternalReaction, subjectKey: String) {
+            self.reaction = reaction
+            self.subjectKey = reaction.site.subjectIdentity(of: subjectKey)
+        }
     }
 
     private struct Entry {

@@ -1,0 +1,16 @@
+{
+  "about": "What tells one subject of a site from another: Swift ExternalSiteDescriptor and Site.subjectIdentity(of:), and the extension's externalSubjectKey and subjectIdentity, are checked against these cases. A key named by an address is the key the address gives; two keys name one subject exactly when their identities are equal.",
+  "cases": [
+    { "externalReaction": "x-like", "address": "https://x.com/NASA/status/2123520987698270687", "key": "2123520987698270687", "identity": "2123520987698270687" },
+    { "externalReaction": "x-bookmark", "address": "https://x.com/i/web/status/999", "key": "999", "identity": "999" },
+    { "externalReaction": "bluesky-like", "address": "https://bsky.app/profile/Alice.Bsky.Social/post/3k2abc", "key": "alice.bsky.social/3k2abc", "identity": "3k2abc" },
+    { "externalReaction": "bluesky-like", "address": "https://bsky.app/profile/did:plc:AbC123/post/3k2abc", "key": "did:plc:AbC123/3k2abc", "identity": "3k2abc" },
+    { "externalReaction": "bluesky-save", "address": "https://bsky.app/profile/alice.example.com/post/3k2abc", "key": "alice.example.com/3k2abc", "identity": "3k2abc" },
+    { "externalReaction": "bluesky-save", "address": "https://bsky.app/profile/did:web:example.com:First/post/3k2xyz", "key": "did:web:example.com:First/3k2xyz", "identity": "3k2xyz" },
+    { "externalReaction": "reddit-save", "address": "https://old.reddit.com/r/swift/comments/1ABC2D/post_title/", "key": "1abc2d", "identity": "1abc2d" },
+    { "externalReaction": "bluesky-like", "key": "3k2abc", "identity": "3k2abc" },
+    { "externalReaction": "bluesky-like", "key": "/3k2abc", "identity": "/3k2abc" },
+    { "externalReaction": "bluesky-like", "key": "alice.bsky.social/", "identity": "alice.bsky.social/" },
+    { "externalReaction": "x-like", "key": "alice/3k2abc", "identity": "alice/3k2abc" }
+  ]
+}

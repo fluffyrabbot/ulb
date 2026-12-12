@@ -49,6 +49,22 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         public var name: String {
             ExternalSiteDescriptor.descriptor(for: self).name
         }
+
+        /// What tells one of the site's subjects from another, of its key: two keys name
+        /// one subject exactly when their identities are equal. This is the one rule, kept
+        /// by deduplication, by History's grouping and by the extension
+        /// (`TestSupport/subjectRules.json`).
+        ///
+        /// A Bluesky post's key is `<repository>/<record key>`, and its repository is named
+        /// by a DID in an archive and by a handle, which can change, on a page. Nothing
+        /// tells which DID a handle is without asking the network, so a post is told by its
+        /// record key alone: a timestamp to the microsecond with a random clock number,
+        /// which two posts share only by a coincidence far rarer than a mistyped address.
+        public func subjectIdentity(of key: String) -> String {
+            guard self == .bluesky, let slash = key.firstIndex(of: "/") else { return key }
+            let recordKey = key[key.index(after: slash)...]
+            return slash == key.startIndex || recordKey.isEmpty ? key : String(recordKey)
+        }
     }
 
     /// What a person does on a site to react: its control's own word for it.
@@ -160,19 +176,9 @@ public enum ExternalReaction: String, CaseIterable, Sendable {
         return nil
     }
 
-    /// Whether `existingKey` and `candidateKey` identify the same subject for `self`,
-    /// accounting for Bluesky `<did>/<rkey>` versus `<handle>/<rkey>` representations.
+    /// Whether `existingKey` and `candidateKey` name one subject (see `Site.subjectIdentity(of:)`).
     public func matchesSubjectKey(_ existingKey: String, _ candidateKey: String) -> Bool {
-        if existingKey == candidateKey { return true }
-        guard site == .bluesky else { return false }
-        let existing = existingKey.split(separator: "/", omittingEmptySubsequences: false)
-        let candidate = candidateKey.split(separator: "/", omittingEmptySubsequences: false)
-        guard existing.count == 2, candidate.count == 2,
-              !existing[0].isEmpty, !candidate[0].isEmpty, !existing[1].isEmpty,
-              existing[0].hasPrefix("did:") != candidate[0].hasPrefix("did:")
-        else { return false }
-        let handle = existing[0].hasPrefix("did:") ? candidate[0] : existing[0]
-        return !handle.contains(":") && existing[1] == candidate[1]
+        site.subjectIdentity(of: existingKey) == site.subjectIdentity(of: candidateKey)
     }
 
     /// Returns `items` less external reaction records that were copied into a non-external reaction.

@@ -234,6 +234,24 @@ import Testing
         )
     }
 
+    @Test func anImportedBlueskyLikeAndALaterSaveOfThePostAreOneSubject() {
+        let imported = item(
+            .link(URL(string: "https://bsky.app/profile/did:plc:abc123/post/3k2abc")!), named: "imported",
+            externalReaction: .likeOnBluesky
+        )
+        let saved = item(
+            .image(fileName: "a.jpg"), named: "saved", externalReaction: .saveOnBluesky,
+            sourceURL: "https://cdn.bsky.app/img/feed_fullsize/a.jpg",
+            pageURL: "https://bsky.app/profile/alice.bsky.social/post/3k2abc"
+        )
+        let wordsFromItsPage = item(.text("hello"), named: "words", pageURL: "https://bsky.app/profile/Alice.Bsky.Social/post/3k2abc")
+        let visited = SubjectKey(page: URL(string: "https://bsky.app/profile/alice.example.com/post/3k2abc")!)
+        #expect(SubjectKey(of: imported) == SubjectKey(of: saved))
+        #expect(SubjectKey(of: saved) == SubjectKey(of: wordsFromItsPage))
+        #expect(SubjectKey(of: imported) == visited)
+        #expect(SubjectKey(of: imported) != SubjectKey(page: URL(string: "https://bsky.app/profile/alice.bsky.social/post/3k2xyz")!))
+    }
+
     @Test func aLinkFoundOnAPostIsOfThePageItLeadsTo() {
         let found = item(.link(URL(string: "https://example.org/article")!), pageURL: "https://x.com/jack/status/20")
         #expect(SubjectKey(of: found) == .address("https://example.org/article"))

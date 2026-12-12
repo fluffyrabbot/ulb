@@ -537,6 +537,18 @@
     return null;
   }
 
+  /**
+   * What tells one subject from another, of its key, as Swift `Site.subjectIdentity(of:)`
+   * has it (`TestSupport/subjectRules.json`): a Bluesky post by its record key alone, since
+   * an archive names its repository by DID and a page by handle.
+   */
+  function subjectIdentity(externalReactionId, key) {
+    if (typeof key !== "string") return key;
+    if (externalReactionId !== "bluesky-like" && externalReactionId !== "bluesky-save") return key;
+    const slash = key.indexOf("/");
+    return slash > 0 && slash < key.length - 1 ? key.slice(slash + 1) : key;
+  }
+
   globalThis.universalLikeButtonCommon = {
     api,
     EXTENSION_VERSION,
@@ -579,6 +591,7 @@
     RESCUE_START_MESSAGE_TYPE,
     detectBacklogRescueTarget,
     externalSubjectKey,
+    subjectIdentity,
     MAXIMUM_SEEN_ADDRESSES,
     MAXIMUM_COPY_COUNT,
     MAXIMUM_TEXT_LENGTH,

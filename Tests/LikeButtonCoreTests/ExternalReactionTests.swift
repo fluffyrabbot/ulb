@@ -20,22 +20,54 @@ import Testing
         #expect(ExternalReaction.likeOnX.subject(at: try #require(URL(string: address))) == post)
     }
 
+    struct SubjectRules: Decodable {
+        struct Case: Decodable {
+            let externalReaction: String
+            let address: String?
+            let key: String
+            let identity: String
+        }
+
+        let cases: [Case]
+
+        static func load() throws -> SubjectRules {
+            let repository = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let data = try Data(contentsOf: repository.appending(path: "TestSupport/subjectRules.json"))
+            return try JSONDecoder().decode(SubjectRules.self, from: data)
+        }
+    }
+
+    @Test func subjectsAreToldApartAsTheSharedRulesSay() throws {
+        let rules = try SubjectRules.load()
+        #expect(!rules.cases.isEmpty)
+        for rule in rules.cases {
+            let reaction = try #require(ExternalReaction(rawValue: rule.externalReaction))
+            if let address = rule.address {
+                #expect(reaction.subject(at: try #require(URL(string: address)))?.key == rule.key, "\(address)")
+            }
+            #expect(reaction.site.subjectIdentity(of: rule.key) == rule.identity, "\(rule.key)")
+        }
+    }
+
+    /// An archive names a post's author by DID, a page by handle, and a handle can change:
+    /// a post is one subject under every name, for deduplication as for History.
     @Test(arguments: [
-        ["did:plc:first", "did:plc:second"],
-        ["did:web:example.com:First", "did:web:example.com:first"],
+        ["did:plc:abc123", "alice.bsky.social"],
+        ["alice.bsky.social", "did:plc:abc123"],
+        ["alice.bsky.social", "alice.example.com"],
     ])
-    func blueskyPostKeysFromDistinctRepositoriesStayIndependent(repositories: [String]) throws {
+    func aBlueskyPostIsOneSubjectUnderEveryNameOfItsAuthor(authors: [String]) throws {
         let temporary = try TemporaryStore()
         let reaction = ExternalReaction.likeOnBluesky
-        let first = try #require(reaction.subject(at: URL(string: "https://bsky.app/profile/\(repositories[0])/post/same")!))
-        let second = try #require(reaction.subject(at: URL(string: "https://bsky.app/profile/\(repositories[1])/post/same")!))
-        #expect(!reaction.matchesSubjectKey(first.key, second.key))
-        #expect(reaction.matchesSubjectKey(first.key, "first.bsky.social/same"))
+        let first = try #require(reaction.subject(at: URL(string: "https://bsky.app/profile/\(authors[0])/post/3k2abc")!))
+        let second = try #require(reaction.subject(at: URL(string: "https://bsky.app/profile/\(authors[1])/post/3k2abc")!))
+        #expect(reaction.matchesSubjectKey(first.key, second.key))
         #expect(try temporary.store.record(reaction, givenTo: first).count == 1)
-        #expect(!temporary.store.isOnRecord(second, of: reaction))
-        #expect(try temporary.store.record(reaction, givenTo: second).count == 1)
-        #expect(try temporary.store.withdraw(reaction, from: first) == 1)
         #expect(temporary.store.isOnRecord(second, of: reaction))
+        #expect(try temporary.store.record(reaction, givenTo: second).isEmpty)
+        #expect(try temporary.store.withdraw(reaction, from: second) == 1)
+        #expect(!temporary.store.isOnRecord(first, of: reaction))
     }
 
     @Test func aPostWithoutItsAuthorIsNamedByItsNumber() throws {

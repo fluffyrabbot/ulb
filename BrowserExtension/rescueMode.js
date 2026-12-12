@@ -23,6 +23,7 @@
     RESCUE_START_MESSAGE_TYPE,
     detectBacklogRescueTarget,
     externalSubjectKey,
+    subjectIdentity,
     matchingElements,
     observeLocalSettings,
   } = common;
@@ -37,24 +38,13 @@
   const ROUTE_POLL_MS = 1000;
   const HUD_HOST_ATTR = "data-ulb-rescue-hud";
 
+  /** The application's keys, told apart as the application tells them (`subjectIdentity`). */
   function buildKeyMatcher(externalReaction, keys) {
-    const exact = new Set();
-    const blueskyDidRkeys = new Set();
-    const blueskyHandleRkeys = new Set();
-    const isBluesky = externalReaction === "bluesky-like" || externalReaction === "bluesky-save";
+    const identities = new Set();
 
     function add(key) {
       if (typeof key !== "string" || !key) return;
-      exact.add(key);
-      if (isBluesky) {
-        const slash = key.indexOf("/");
-        if (slash > 0 && slash < key.length - 1) {
-          const repo = key.slice(0, slash);
-          const rkey = key.slice(slash + 1);
-          if (repo.startsWith("did:")) blueskyDidRkeys.add(rkey);
-          else blueskyHandleRkeys.add(rkey);
-        }
-      }
+      identities.add(subjectIdentity(externalReaction, key));
     }
 
     for (const key of keys ?? []) add(key);
@@ -62,14 +52,7 @@
     return {
       add,
       has(candidateKey) {
-        if (!candidateKey) return false;
-        if (exact.has(candidateKey)) return true;
-        if (!isBluesky) return false;
-        const slash = candidateKey.indexOf("/");
-        if (slash <= 0 || slash >= candidateKey.length - 1) return false;
-        const repo = candidateKey.slice(0, slash);
-        const rkey = candidateKey.slice(slash + 1);
-        return repo.startsWith("did:") ? blueskyHandleRkeys.has(rkey) : blueskyDidRkeys.has(rkey);
+        return !!candidateKey && identities.has(subjectIdentity(externalReaction, candidateKey));
       },
     };
   }

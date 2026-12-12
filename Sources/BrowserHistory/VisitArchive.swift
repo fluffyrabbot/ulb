@@ -99,6 +99,17 @@ public struct VisitArchive: Sendable {
                 CREATE INDEX IF NOT EXISTS subjects ON visits(subject,time_us,profile,native_id);
                 CREATE INDEX IF NOT EXISTS chronology ON visits(time_us,profile,native_id);
                 """)
+            // A visit's subject is kept as its key. When what a key holds changes, every
+            // visit is read again from the archive's files.
+            let keptRule = try { () throws -> Int64 in
+                let version = try database.prepare("PRAGMA user_version")
+                return try version.next() ? version.integer(0) : 0
+            }()
+            if keptRule != Int64(SubjectKey.ruleVersion) {
+                try database.transaction {
+                    try database.execute("DELETE FROM imports; DELETE FROM visits; PRAGMA user_version = \(SubjectKey.ruleVersion)")
+                }
+            }
             let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "jsonl" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
             let cached = try database.prepare("SELECT signature FROM imports ORDER BY sequence")

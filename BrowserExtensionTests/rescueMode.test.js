@@ -16,6 +16,7 @@ import {
   externalReactionRequest,
   externalSubjectKey,
   listExternalKeysRequest,
+  subjectIdentity,
   validInternalMessage,
 } from "../BrowserExtension/protocol.js";
 import { readManifest, repositoryDirectory } from "../TestSupport/index.mjs";
@@ -53,6 +54,15 @@ test("externalSubjectKey matches Swift ExternalSiteDescriptor keys across X, Blu
   assert.equal(externalSubjectKey("bluesky-save", "https://bsky.app/profile/Alice.Bsky.Social/post/3k2abc"), "alice.bsky.social/3k2abc");
   assert.equal(externalSubjectKey("bluesky-like", "https://bsky.app/profile/did:plc:AbC123/post/3k2abc"), "did:plc:AbC123/3k2abc");
   assert.equal(externalSubjectKey("reddit-save", "https://old.reddit.com/r/swift/comments/1ABC2D/post_title/"), "1abc2d");
+});
+
+test("subjects are told apart as the shared rules say, as Swift tells them", async () => {
+  const rules = JSON.parse(await readFile(path.join(repositoryDirectory, "TestSupport", "subjectRules.json"), "utf8"));
+  assert.ok(rules.cases.length > 0);
+  for (const rule of rules.cases) {
+    if (rule.address) assert.equal(externalSubjectKey(rule.externalReaction, rule.address), rule.key, rule.address);
+    assert.equal(subjectIdentity(rule.externalReaction, rule.key), rule.identity, rule.key);
+  }
 });
 
 test("internal message validator enforces site scope for rescue-list-keys and postedAt/silent bounds", async () => {

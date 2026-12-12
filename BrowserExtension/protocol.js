@@ -209,6 +209,7 @@ export const {
   matchesPattern,
   normalizeCaptureBarConfiguration,
   normalizeHost,
+  subjectIdentity,
 } = globalThis.universalLikeButtonCommon;
 
 export function listReactionsRequest(knownRevision = undefined) {
