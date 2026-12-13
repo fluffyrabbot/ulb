@@ -3,79 +3,104 @@
 import AppKit
 import LikeButtonCore
 import LikeButtonHost
+import Observation
 import SwiftUI
 
 /// A pane of the Settings window.
-enum SettingsPane: String, CaseIterable {
-    case general, reactions, browser, rates, archive
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, button, reactions, browser, recording, rates, archive, indexing
 
-    /// The width of every pane, so the window keeps its width from one to the next.
+    var id: String { rawValue }
+
+    /// The ideal width of each detail pane.
     static let width: CGFloat = 540
+    /// The width of the Settings sidebar column, wide enough for every label without truncation.
+    static let sidebarWidth: CGFloat = 210
+    /// The default window width: sidebar + divider + detail pane.
+    static let windowWidth: CGFloat = sidebarWidth + 1 + width
+    /// Minimum resizable content size so controls never clip.
+    static let minimumSize = NSSize(width: 660, height: 440)
 
-    /// Keep the toolbar and the bottom of a scrolling form inside a laptop display.
+    /// Keep the Settings window comfortably inside a laptop display without vertical sprawl.
     @MainActor static var maximumHeight: CGFloat {
-        max(320, (NSScreen.main?.visibleFrame.height ?? 800) - 140)
+        max(440, (NSScreen.main?.visibleFrame.height ?? 800) - 140)
+    }
+
+    @MainActor static var defaultHeight: CGFloat {
+        min(540, maximumHeight)
+    }
+
+    static func visiblePanes(isLicensed: Bool) -> [SettingsPane] {
+        SettingsGroup.allCases.flatMap { $0.panes(showingIndexing: isLicensed) }
     }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .button: "Button & Clipboard"
         case .reactions: "Reactions"
         case .browser: "Browser"
+        case .recording: "Site Recording"
         case .rates: "Rates"
         case .archive: "Import & Export"
+        case .indexing: "Search & Indexing"
         }
     }
 
     var symbolName: String {
         switch self {
         case .general: "gearshape"
+        case .button: "cursorarrow.click.2"
         case .reactions: "face.smiling"
         case .browser: "globe"
+        case .recording: "record.circle"
         case .rates: "chart.xyaxis.line"
         case .archive: "arrow.up.arrow.down"
+        case .indexing: "magnifyingglass"
         }
     }
 }
 
-/// The window the application's settings are in, one pane to each kind: what the
-/// button does and how reactions are drawn, the reactions themselves, and the
-/// connection to the browsers with what is recorded of what is done in them, and the
-/// rates of reactions given to the posts seen. The panes are chosen in the toolbar, as in the system's
-/// own applications; the window is titled by the pane shown and as tall as it needs.
+/// Visual sidebar groupings for the Settings window.
+enum SettingsGroup: String, CaseIterable, Identifiable {
+    case application, browser, archive
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .application: "Application"
+        case .browser: "Browser"
+        case .archive: "Archive"
+        }
+    }
+
+    func panes(showingIndexing: Bool) -> [SettingsPane] {
+        switch self {
+        case .application: [.general, .button, .reactions]
+        case .browser: [.browser, .recording, .rates]
+        case .archive: showingIndexing ? [.archive, .indexing] : [.archive]
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class SettingsNavigation {
+    var selectedPane: SettingsPane = .general
+}
+
+/// The window the application's settings live in: a stable, resizable macOS sidebar
+/// window with focused, vertically compact panes grouped by Application, Browser, and Archive.
 final class SettingsWindow: NSWindow {
-    private let panes = PaneController()
+    private let navigation = SettingsNavigation()
     private let loginItemController: LoginItemController
     private let updateController: UpdateController
+    private let browserConnection: BrowserConnection
+    private let rates: ReactionRateModel
+    private let features: ProFeatures
     private let desktop: Desktop
 
-    /// - Parameters:
-    ///   - storeLocation: the store's folder and the change of it; nil for one over the
-    ///     folder the application would open with.
-    ///   - browserConnection: the registration with the browsers and the extension's
-    ///     connection; nil for one that registers with `registerWithBrowsers`.
-    ///   - recordingController: which external reactions are recorded; nil for one
-    ///     over the preferences the click controller keeps its setting in.
-    ///   - buttonOrientation: whether the button opens in a row or a column; nil for
-    ///     one over the preferences the click controller keeps its setting in.
-    ///   - captureBar: unified pointer capture bar configuration shared with the browser
-    ///     extension; nil for one over the host settings store.
-    ///   - clipboardOrigin: whether the origin of the clipboard is noted; nil for one
-    ///     over those same preferences.
-    ///   - rates: the counts the Rates pane shows; nil for those in the file the
-    ///     browser's host adds to.
-    ///   - loginItemController: manages Start at Login; nil for the system login item.
-    ///   - updateController: manages app updates; nil for an unconfigured controller.
-    ///   - registrationStatus: inspects existing browser host manifests when the
-    ///     Browser pane appears; nil to leave registration status unread until clicked.
-    ///   - isClipboardShortcutAvailable: whether the system let the application have
-    ///     the keys that save the clipboard; the General pane says so where it did not.
-    ///   - desktop: what the panes ask the desktop for, as showing the store in the
-    ///     Finder; every pane's view reads it from its environment.
-    ///   - chooseReactions: opens the choosing of the button's reactions, which the
-    ///     Reactions pane leads to.
-    ///   - registerWithBrowsers: registers the application with the browsers in use
-    ///     and says which, as `BrowserIntegration.install` does.
     init(
         catalog: ReactionCatalog,
         clickController: ClickController,
@@ -100,6 +125,7 @@ final class SettingsWindow: NSWindow {
         registerWithBrowsers: @escaping () throws -> BrowserIntegration.Installation
     ) {
         self.desktop = desktop
+        self.features = features
         let settings = catalog.settings
         let recordingController = recordingController ?? RecordingController(settings: settings, preferences: clickController.preferences)
         let buttonOrientation = buttonOrientation ?? OrientationController.button(clickController.preferences)
@@ -119,132 +145,243 @@ final class SettingsWindow: NSWindow {
         let discordWebhooks = discordWebhooks ?? DiscordWebhookController(settings: settings)
         self.loginItemController = loginItemController
         self.updateController = updateController
+        self.browserConnection = browserConnection
+        self.rates = rates
+
+        let initialSize = NSSize(width: SettingsPane.windowWidth, height: SettingsPane.defaultHeight)
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: SettingsPane.width, height: 300),
-            styleMask: [.titled, .closable, .miniaturizable],
+            contentRect: NSRect(origin: .zero, size: initialSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         isReleasedWhenClosed = false
-        toolbarStyle = .preference
-        panes.tabStyle = .toolbar
-        panes.onSelectPane = { [weak loginItemController] selected in
-            if selected == .general { loginItemController?.refresh() }
-        }
-        for pane in SettingsPane.allCases {
-            let controller: NSViewController
-            switch pane {
-            case .general:
-                controller = hosting(
-                    GeneralSettingsView(
-                        catalog: catalog,
-                        clickController: clickController,
-                        buttonOrientation: buttonOrientation,
-                        clipboardOrigin: clipboardOrigin,
-                        storeLocation: storeLocation,
-                        loginItem: loginItemController,
-                        updates: updateController,
-                        features: features,
-                        isClipboardShortcutAvailable: isClipboardShortcutAvailable,
-                        showGettingStarted: showGettingStarted
-                    ),
-                    as: pane
-                )
-            case .reactions:
-                controller = hosting(
-                    ReactionsView(catalog: catalog, webhooks: discordWebhooks, chooseReactions: chooseReactions),
-                    as: pane
-                )
-            case .browser:
-                controller = hosting(
-                    BrowserSettingsView(
-                        recording: recordingController,
-                        connection: browserConnection,
-                        captureBar: captureBar
-                    ),
-                    as: pane
-                )
-            case .rates:
-                controller = hosting(RatesSettingsView(recording: recordingController, rates: rates), as: pane)
-            case .archive:
-                controller = hosting(
-                    ArchiveSettingsView(controller: archiveController),
-                    as: pane
-                )
+        title = SettingsPane.general.title
+        contentMinSize = SettingsPane.minimumSize
+
+        let rootView = SettingsWindowView(
+            navigation: navigation,
+            catalog: catalog,
+            clickController: clickController,
+            buttonOrientation: buttonOrientation,
+            clipboardOrigin: clipboardOrigin,
+            storeLocation: storeLocation,
+            browserConnection: browserConnection,
+            recordingController: recordingController,
+            captureBar: captureBar,
+            rates: rates,
+            loginItemController: loginItemController,
+            updateController: updateController,
+            features: features,
+            archiveController: archiveController,
+            discordWebhooks: discordWebhooks,
+            isClipboardShortcutAvailable: isClipboardShortcutAvailable,
+            chooseReactions: chooseReactions,
+            showGettingStarted: showGettingStarted,
+            onSelectPane: { [weak self] selected in
+                self?.didSelectPane(selected)
             }
-            let item = NSTabViewItem(viewController: controller)
-            item.label = pane.title
-            item.image = NSImage(systemSymbolName: pane.symbolName, accessibilityDescription: nil)
-            panes.addTabViewItem(item)
-        }
-        contentViewController = panes
-        panes.fitWindowToSelectedPane(animating: false)
+        )
+        .environment(\.desktop, desktop)
+
+        let hosting = NSHostingController(rootView: rootView)
+        // Never let a pane's ScrollView or Form resize the Settings window frame.
+        hosting.sizingOptions = []
+        contentViewController = hosting
+        setContentSize(initialSize)
         center()
     }
 
     /// The pane shown.
     var pane: SettingsPane {
-        get { SettingsPane.allCases[panes.selectedTabViewItemIndex] }
+        get { navigation.selectedPane }
         set {
-            guard let index = SettingsPane.allCases.firstIndex(of: newValue) else { return }
-            panes.selectedTabViewItemIndex = index
+            let resolved: SettingsPane = (newValue == .indexing && !features.isLicensed) ? .archive : newValue
+            if navigation.selectedPane != resolved {
+                navigation.selectedPane = resolved
+            }
+            didSelectPane(resolved)
         }
     }
 
-    /// A pane's view in a controller. A pane that comes to need another height, as the
-    /// reactions do when one is added, takes the window with it.
-    private func hosting(_ view: some View, as pane: SettingsPane) -> NSViewController {
-        NSHostingController(rootView: view.environment(\.desktop, desktop).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak panes] height in
-            panes?.fitWindow(to: pane, ofHeight: height)
-        })
+    /// Visible panes currently shown in the sidebar for the active license state.
+    var visiblePanes: [SettingsPane] {
+        SettingsPane.visiblePanes(isLicensed: features.isLicensed)
     }
 
-    /// Shows the panes and keeps the window titled by the one shown and as tall as it.
-    private final class PaneController: NSTabViewController {
-        var onSelectPane: ((SettingsPane) -> Void)?
+    private func didSelectPane(_ selected: SettingsPane) {
+        title = selected.title
+        // A pane shown is not a field chosen: a reaction's name selected unasked would be
+        // replaced by whatever was typed next.
+        makeFirstResponder(nil)
+        switch selected {
+        case .general:
+            loginItemController.refresh()
+        case .browser:
+            browserConnection.inspectRegistration()
+        case .rates:
+            rates.reload()
+        default:
+            break
+        }
+    }
+}
 
-        override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-            super.tabView(tabView, didSelect: tabViewItem)
-            fitWindowToSelectedPane(animating: view.window?.isVisible == true)
-            releaseKeyboard()
-            if SettingsPane.allCases.indices.contains(selectedTabViewItemIndex) {
-                onSelectPane?(SettingsPane.allCases[selectedTabViewItemIndex])
+private struct SettingsWindowView: View {
+    @Bindable var navigation: SettingsNavigation
+    let catalog: ReactionCatalog
+    let clickController: ClickController
+    let buttonOrientation: OrientationController
+    let clipboardOrigin: ClipboardOriginController
+    let storeLocation: StoreLocationController
+    let browserConnection: BrowserConnection
+    let recordingController: RecordingController
+    let captureBar: CaptureBarController
+    let rates: ReactionRateModel
+    let loginItemController: LoginItemController
+    let updateController: UpdateController
+    var features: ProFeatures
+    let archiveController: ArchiveSettingsController
+    let discordWebhooks: DiscordWebhookController
+    let isClipboardShortcutAvailable: Bool
+    let chooseReactions: () -> Void
+    let showGettingStarted: (() -> Void)?
+    let onSelectPane: (SettingsPane) -> Void
+
+    @FocusState private var focusedSidebarPane: SettingsPane?
+
+    private var visiblePanes: [SettingsPane] {
+        SettingsPane.visiblePanes(isLicensed: features.isLicensed)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+                .frame(width: SettingsPane.sidebarWidth)
+                .frame(maxHeight: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+            Divider()
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: navigation.selectedPane) { _, next in
+            onSelectPane(next)
+        }
+        .onChange(of: features.isLicensed) { _, licensed in
+            if !licensed && navigation.selectedPane == .indexing {
+                navigation.selectedPane = .archive
             }
         }
+    }
 
-        override func viewDidAppear() {
-            super.viewDidAppear()
-            releaseKeyboard()
+    private var sidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(SettingsGroup.allCases) { group in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(group.title)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.bottom, 2)
+                        ForEach(group.panes(showingIndexing: features.isLicensed)) { pane in
+                            sidebarRow(for: pane)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 12)
         }
+        .scrollBounceBehavior(.basedOnSize)
+    }
 
-        /// Takes the keyboard from whatever the window gave it to on its own. A pane
-        /// shown is not a field chosen: a reaction's name selected unasked would be
-        /// replaced by whatever was typed next.
-        private func releaseKeyboard() {
-            view.window?.makeFirstResponder(nil)
+    private func sidebarRow(for pane: SettingsPane) -> some View {
+        let isSelected = navigation.selectedPane == pane
+        let showsAttention = pane == .recording && recordingController.showsNotice
+        return Button {
+            navigation.selectedPane = pane
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: pane.symbolName)
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 18)
+                    .foregroundStyle(isSelected ? Color.white : Color.accentColor)
+                Text(pane.title)
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if showsAttention {
+                    Circle()
+                        .fill(isSelected ? Color.white : Color.accentColor)
+                        .frame(width: 7, height: 7)
+                        .accessibilityLabel("Recording notice pending")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isSelected ? Color.accentColor : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6))
         }
-
-        /// Makes the window as tall as a pane has come to be, if it is the pane shown.
-        func fitWindow(to pane: SettingsPane, ofHeight height: CGFloat) {
-            guard SettingsPane.allCases.firstIndex(of: pane) == selectedTabViewItemIndex, height > 0 else { return }
-            fitWindowToSelectedPane(animating: false, height: height)
+        .buttonStyle(.plain)
+        .focused($focusedSidebarPane, equals: pane)
+        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+            let panes = visiblePanes
+            guard let index = panes.firstIndex(of: pane) else { return .ignored }
+            let nextIndex = index + (press.key == .upArrow ? -1 : 1)
+            guard panes.indices.contains(nextIndex) else { return .ignored }
+            let target = panes[nextIndex]
+            navigation.selectedPane = target
+            focusedSidebarPane = target
+            return .handled
         }
+        .accessibilityLabel(pane.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
 
-        /// Titles the window by the pane shown and makes it the pane's size, leaving
-        /// its title bar where it is: the window grows and shrinks at the bottom.
-        ///
-        /// - Parameter height: the height the pane has come to be; nil to ask its view
-        ///   what it needs, as when the pane has only now been chosen.
-        func fitWindowToSelectedPane(animating: Bool, height: CGFloat? = nil) {
-            guard let window = view.window, tabViewItems.indices.contains(selectedTabViewItemIndex) else { return }
-            let item = tabViewItems[selectedTabViewItemIndex]
-            window.title = item.label
-            guard let pane = item.viewController else { return }
-            pane.view.layoutSubtreeIfNeeded()
-            let size = NSSize(width: SettingsPane.width, height: max(height ?? pane.view.fittingSize.height, 1))
-            var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
-            frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-            window.setFrame(frame, display: true, animate: animating)
+    @ViewBuilder private var detail: some View {
+        switch navigation.selectedPane {
+        case .general:
+            GeneralSettingsView(
+                storeLocation: storeLocation,
+                loginItem: loginItemController,
+                updates: updateController,
+                features: features,
+                showGettingStarted: showGettingStarted
+            )
+        case .button:
+            ButtonClipboardSettingsView(
+                catalog: catalog,
+                clickController: clickController,
+                buttonOrientation: buttonOrientation,
+                clipboardOrigin: clipboardOrigin,
+                isClipboardShortcutAvailable: isClipboardShortcutAvailable
+            )
+        case .reactions:
+            ReactionsView(
+                catalog: catalog,
+                webhooks: discordWebhooks,
+                chooseReactions: chooseReactions,
+                fillsHeight: true
+            )
+        case .browser:
+            BrowserSettingsView(
+                connection: browserConnection,
+                captureBar: captureBar
+            )
+        case .recording:
+            SiteRecordingSettingsView(recording: recordingController)
+        case .rates:
+            RatesSettingsView(recording: recordingController, rates: rates)
+        case .archive:
+            ArchiveSettingsView(controller: archiveController)
+        case .indexing:
+            SearchIndexingSettingsView(controller: archiveController)
         }
     }
 }

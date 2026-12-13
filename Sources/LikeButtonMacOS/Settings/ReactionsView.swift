@@ -11,6 +11,8 @@ struct ReactionsView: View {
     var webhooks: DiscordWebhookController? = nil
     /// Opens the choosing of the button's reactions.
     var chooseReactions: () -> Void = {}
+    /// When true, pins the preview and footer while the reaction rows scroll inside the detail pane.
+    var fillsHeight = false
 
     static let chooseReactionsTitle = "Choose Reactions…"
 
@@ -27,60 +29,84 @@ struct ReactionsView: View {
     private static let estimatedRowHeight: CGFloat = 50
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ButtonPreview(catalog: catalog)
-            Text("Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            rows
-            if let problem = catalog.lastProblem {
-                Label(problem, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-                    .font(.callout)
-            }
-            if let webhooks {
-                HStack(spacing: 8) {
-                    Label(
-                        webhooks.destinations.isEmpty
-                            ? "Discord Webhooks"
-                            : (webhooks.destinations.count == 1
-                                ? "1 Discord webhook configured"
-                                : "\(webhooks.destinations.count) Discord webhooks configured"),
-                        systemImage: "paperplane"
-                    )
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Discord Webhooks…") {
-                        isShowingWebhooks = true
+        Group {
+            if fillsHeight {
+                VStack(alignment: .leading, spacing: 12) {
+                    header
+                    ScrollView {
+                        rows
+                            .padding(.vertical, 2)
                     }
-                    .help("Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.")
+                    .scrollBounceBehavior(.basedOnSize)
+                    footer
                 }
-            }
-            HStack {
-                Button {
-                    catalog.addReaction()
-                } label: {
-                    Label("Add Reaction", systemImage: "plus")
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    header
+                    rows
+                    footer
                 }
-                .disabled(catalog.reactions.count >= Reaction.maximumCount)
-                Button(Self.chooseReactionsTitle) { chooseReactions() }
-                    .help("Choose the button's reactions from those the application offers, or take a set made beforehand.")
-                Spacer()
-                Text("\(catalog.reactions.count) of \(Reaction.maximumCount)")
-                    .foregroundStyle(.secondary)
-                Button("Show in Finder") {
-                    desktop.revealInFinder([catalog.store.rootDirectory])
-                }
+                .padding(20)
+                .frame(width: SettingsPane.width)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(20)
-        .frame(width: SettingsPane.width)
-        .fixedSize(horizontal: false, vertical: true)
         .sheet(isPresented: $isShowingWebhooks) {
             if let webhooks {
                 DiscordWebhooksSheet(controller: webhooks)
+            }
+        }
+    }
+
+    @ViewBuilder private var header: some View {
+        ButtonPreview(catalog: catalog)
+        Text("Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let problem = catalog.lastProblem {
+            Label(problem, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.red)
+                .font(.callout)
+        }
+        if let webhooks {
+            HStack(spacing: 8) {
+                Label(
+                    webhooks.destinations.isEmpty
+                        ? "Discord Webhooks"
+                        : (webhooks.destinations.count == 1
+                            ? "1 Discord webhook configured"
+                            : "\(webhooks.destinations.count) Discord webhooks configured"),
+                    systemImage: "paperplane"
+                )
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                Spacer()
+                Button("Discord Webhooks…") {
+                    isShowingWebhooks = true
+                }
+                .help("Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.")
+            }
+        }
+        HStack {
+            Button {
+                catalog.addReaction()
+            } label: {
+                Label("Add Reaction", systemImage: "plus")
+            }
+            .disabled(catalog.reactions.count >= Reaction.maximumCount)
+            Button(Self.chooseReactionsTitle) { chooseReactions() }
+                .help("Choose the button's reactions from those the application offers, or take a set made beforehand.")
+            Spacer()
+            Text("\(catalog.reactions.count) of \(Reaction.maximumCount)")
+                .foregroundStyle(.secondary)
+            Button("Show in Finder") {
+                desktop.revealInFinder([catalog.store.rootDirectory])
             }
         }
     }

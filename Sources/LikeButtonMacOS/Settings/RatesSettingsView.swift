@@ -194,8 +194,7 @@ struct RatesSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: SettingsPane.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { rates.reload() }
         .confirmationDialog("Remove every count of posts seen and reactions given?", isPresented: $isConfirmingRemoval) {
             Button("Remove All Counts", role: .destructive) { rates.removeAll() }

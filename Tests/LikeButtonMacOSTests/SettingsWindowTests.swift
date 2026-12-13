@@ -61,40 +61,31 @@ import LikeButtonHost
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
         let fixture = try Fixture()
         let window = fixture.window
-        #expect(window.toolbar?.items.map(\.label) == ["General", "Reactions", "Browser", "Rates", "Import & Export"])
+        #expect(window.visiblePanes == [.general, .button, .reactions, .browser, .recording, .rates, .archive])
         #expect(window.pane == .general)
         #expect(window.title == "General")
-        let general = window.frame
+        #expect(window.styleMask.contains(.resizable))
+        #expect(window.contentMinSize == SettingsPane.minimumSize)
+        let initial = window.frame
+        #expect(window.contentLayoutRect.width == SettingsPane.windowWidth)
 
-        window.pane = .reactions
-        #expect(window.title == "Reactions")
-        // The window becomes as tall as the reactions need, at the bottom, and keeps
-        // its title bar and its width.
-        #expect(window.frame.height != general.height)
-        #expect(abs(window.contentLayoutRect.height - fittingHeight(of: window)) < 1)
-        #expect(window.frame.maxY == general.maxY)
-        #expect(window.frame.width == general.width)
+        for pane in window.visiblePanes where pane != .general {
+            window.pane = pane
+            #expect(window.title == pane.title)
+            // Switching sidebar panes keeps a calm, stable window frame without vertical jumping.
+            #expect(window.frame == initial)
+        }
 
-        window.pane = .browser
-        #expect(window.title == "Browser")
-        #expect(window.frame.maxY == general.maxY)
-
-        window.pane = .rates
-        #expect(window.title == "Rates")
-        #expect(window.frame.maxY == general.maxY)
-        #expect(window.frame.width == general.width)
-
-        window.pane = .archive
+        // Unlicensed builds do not expose Search & Indexing in the sidebar and fall back cleanly.
+        window.pane = .indexing
+        #expect(window.pane == .archive)
         #expect(window.title == "Import & Export")
-        #expect(window.frame.maxY == general.maxY)
-        #expect(window.frame.width == general.width)
 
         window.pane = .general
-        #expect(window.frame == general)
-        #expect(!window.styleMask.contains(.resizable))
+        #expect(window.frame == initial)
     }
 
-    @Test func theReactionsPaneIsAsTallAsItsReactions() async throws {
+    @Test func theReactionsPaneKeepsAStableWindowHeightAsReactionsChange() async throws {
         let fixture = try Fixture()
         let window = fixture.window
         window.pane = .reactions
@@ -102,14 +93,15 @@ import LikeButtonHost
         let before = window.frame
 
         fixture.catalog.addReaction()
-        try await settle(window) { window.frame.height > before.height }
-        #expect(window.frame.height > before.height)
-        #expect(window.frame.maxY == before.maxY)
+        try await settle(window) { false }
+        #expect(window.frame == before)
+        #expect(fixture.catalog.reactions.count == Reaction.standard.count + 1)
 
         let added = try #require(fixture.catalog.reactions.last)
         fixture.catalog.remove(added)
-        try await settle(window) { window.frame.height == before.height }
+        try await settle(window) { false }
         #expect(window.frame == before)
+        #expect(fixture.catalog.reactions.count == Reaction.standard.count)
     }
 
     /// Every view of a kind in a view, itself included.
@@ -313,8 +305,8 @@ import LikeButtonHost
     }
 
     @Test func theKeysThatSaveTheClipboardAreSaidToDoNothingWhereTheSystemRefusedThem() {
-        #expect(GeneralSettingsView.clipboardShortcutNote(isAvailable: true) == "Under the first reaction, from any application.")
-        let refused = GeneralSettingsView.clipboardShortcutNote(isAvailable: false)
+        #expect(ButtonClipboardSettingsView.clipboardShortcutNote(isAvailable: true) == "Under the first reaction, from any application.")
+        let refused = ButtonClipboardSettingsView.clipboardShortcutNote(isAvailable: false)
         #expect(refused.contains("do nothing here"))
         // Another application with the same keys does not take them from this one, so none is blamed.
         #expect(!refused.localizedCaseInsensitiveContains("another application"))
@@ -364,53 +356,41 @@ import LikeButtonHost
         #expect(!outdated.canUnregister)
     }
 
-    /// The notice that everything is recorded stands at the head of the switches
-    /// until it is answered; the window is as tall as the pane with it and without.
-    @Test func theBrowserPaneShowsTheNoticeUntilItIsAnsweredAndTheWindowFitsEither() async throws {
+    /// The notice that everything is recorded stands at the head of Site Recording
+    /// until it is answered, without jumping the window frame.
+    @Test func theSiteRecordingPaneShowsTheNoticeUntilItIsAnsweredAndKeepsWindowCompact() async throws {
         let fixture = try Fixture()
         let window = fixture.window
-        window.pane = .browser
+        window.pane = .recording
         try await settle(window)
         #expect(fixture.recordingController.showsNotice)
         let withNotice = window.frame
-        let initialHeight = fittingHeight(of: window)
-        _ = try render(window, named: "settings-browser-notice")
-        // Every site's row is in it, and it is still no taller than a small display
-        // shows: a section to each site made it taller than a large one.
-        #expect(withNotice.height <= 900, "\(withNotice.height)")
+        _ = try render(window, named: "settings-recording-notice")
+        #expect(withNotice.height <= 640, "\(withNotice.height)")
 
         fixture.recordingController.keepRecording()
-        try await settle(window) { window.frame.height < withNotice.height }
+        try await settle(window) { false }
         let answered = window.frame
-        // The explicit choices are replaced by the switch. Match the actual
-        // change in the pane's height, even if both states need a scroll bar.
         #expect(!fixture.recordingController.showsNotice)
-        let answeredHeight = fittingHeight(of: window)
-        #expect(abs((withNotice.height - answered.height) - (initialHeight - answeredHeight)) <= 1)
-        #expect(answered.height < withNotice.height || answeredHeight == min(780, SettingsPane.maximumHeight))
-        #expect(withNotice.height - answered.height < 160)
-        #expect(answered.maxY == withNotice.maxY)
-        #expect(answered.width == withNotice.width)
+        #expect(answered == withNotice)
         #expect(fixture.recordingController.isRecording)
 
         // Turning everything off hides no switch: each one's own stays, dimmed.
         fixture.recordingController.isRecording = false
-        try await settle(window) { window.frame.height != answered.height }
+        try await settle(window) { false }
         #expect(window.frame == answered)
-        _ = try render(window, named: "settings-browser-paused")
+        _ = try render(window, named: "settings-recording-paused")
     }
 
     /// Declining from the notice is the one switch turned off.
     @Test func decliningFromTheNoticeTurnsEveryRecordOffAndAnswersIt() async throws {
         let fixture = try Fixture()
-        fixture.window.pane = .browser
+        fixture.window.pane = .recording
         try await settle(fixture.window)
         let withNotice = fixture.window.frame
         fixture.recordingController.isRecording = false
-        try await settle(fixture.window) { fixture.window.frame.height < withNotice.height }
-        let answer = fixture.window.frame
-        #expect(answer.height < withNotice.height || fittingHeight(of: fixture.window) == min(780, SettingsPane.maximumHeight))
-        #expect(answer.maxY == withNotice.maxY)
+        try await settle(fixture.window) { false }
+        #expect(fixture.window.frame == withNotice)
         #expect(!fixture.recordingController.showsNotice)
         #expect(fixture.temporaryStore.settings.read().recordingChoice.recorded == [])
         #expect(fixture.temporaryStore.settings.read().recordingChoice.included == ExternalReaction.allCases)
@@ -436,11 +416,14 @@ import LikeButtonHost
 
     @Test func everyPaneIsDrawnInTheWindow() async throws {
         let fixture = try Fixture()
-        for pane in SettingsPane.allCases {
+        let initialFrame = fixture.window.frame
+        for pane in fixture.window.visiblePanes {
             fixture.window.pane = pane
             try await settle(fixture.window)
+            #expect(fixture.window.frame == initialFrame, "pane \(pane.rawValue) changed window frame to \(fixture.window.frame)")
             let bitmap = try render(fixture.window, named: "settings-\(pane.rawValue)")
-            #expect(bitmap.pixelsWide >= Int(SettingsPane.width))
+            #expect(bitmap.pixelsWide >= Int(SettingsPane.windowWidth))
+            #expect(bitmap.pixelsHigh <= 640, "pane \(pane.rawValue) stretched to \(bitmap.pixelsHigh)px")
         }
     }
 
@@ -458,14 +441,13 @@ import LikeButtonHost
         defer { window.close() }
         window.pane = .reactions
         window.orderFrontRegardless()
-        try await settle(window) { self.fittingHeight(of: window) > 200 }
+        try await settle(window) { false }
 
-        // The pane tells a test process nothing of its controls, so the button is
-        // pressed where it is drawn: at the foot of the pane, the second from the
-        // left, after Add Reaction. A press that lands on neither changes nothing.
+        // Press Choose Reactions… at the foot of the Reactions detail column.
+        let detailOriginX = SettingsPane.sidebarWidth + 1
         func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: 228, y: 32), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                with: type, location: NSPoint(x: detailOriginX + 205, y: 30), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
             ))
         }
@@ -497,13 +479,12 @@ import LikeButtonHost
         defer { window.close() }
         window.pane = .reactions
         window.orderFrontRegardless()
-        try await settle(window) { self.fittingHeight(of: window) > 200 }
+        try await settle(window) { false }
 
-        // Show in Finder is the last button at the foot of the pane, pressed where it
-        // is drawn, as Choose Reactions is above.
+        // Show in Finder is the last button at the foot of the Reactions detail column.
         func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: SettingsPane.width - 70, y: 32), modifierFlags: [],
+                with: type, location: NSPoint(x: SettingsPane.windowWidth - 70, y: 30), modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
             ))
@@ -601,23 +582,35 @@ import LikeButtonHost
         }
         defer { window.close() }
 
+        #expect(!window.visiblePanes.contains(.indexing))
+
         window.pane = .general
         try await settle(window)
         _ = try render(window, named: "settings-general-unlicensed")
 
         window.pane = .archive
         try await settle(window)
-        let unlicensedArchiveHeight = window.frame.height
         _ = try render(window, named: "settings-archive-unlicensed")
 
         try license.activate(key: "VALID-ULB-KEY")
-        try await settle(window) { window.frame.height != unlicensedArchiveHeight }
-        #expect(window.frame.height != unlicensedArchiveHeight)
+        try await settle(window) { window.visiblePanes.contains(.indexing) }
+        #expect(window.visiblePanes.contains(.indexing))
         _ = try render(window, named: "settings-archive-licensed")
+
+        window.pane = .indexing
+        try await settle(window)
+        #expect(window.title == "Search & Indexing")
+        _ = try render(window, named: "settings-indexing-licensed")
 
         window.pane = .general
         try await settle(window)
         _ = try render(window, named: "settings-general-licensed")
+
+        window.pane = .indexing
+        try license.deactivate()
+        try await settle(window) { window.pane == .archive }
+        #expect(window.pane == .archive)
+        #expect(!window.visiblePanes.contains(.indexing))
 
         #expect(GeneralSettingsView.proPageAddress.scheme == "https")
         #expect(GeneralSettingsView.proPageAddress.fragment == "pro")
@@ -718,6 +711,11 @@ import LikeButtonHost
         devContent.layoutSubtreeIfNeeded()
         #expect(devContent.fittingSize.width == GettingStartedView.width)
         #expect(devContent.fittingSize.height > 300)
+        for page in GettingStartedPage.allCases {
+            devWindow.state.page = page
+            try await settle(devWindow)
+            _ = try render(devWindow, named: "getting-started-dev-\(page.rawValue)")
+        }
 
         let shoppingProfile = try #require(ArchiveProfile.profile(identifiedBy: "shopping-wishlists"))
         #expect(await profileController.apply(shoppingProfile))

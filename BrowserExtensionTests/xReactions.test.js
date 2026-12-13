@@ -666,6 +666,7 @@ test("the built application records a like and a bookmark from the start, until 
     // setting, and the page already open stops reporting.
     const popup = await real.context.newPage();
     await popup.goto(`chrome-extension://${real.identifier}/popup.html`);
+    await popup.getByRole("tab", { name: "Sites" }).click();
     const overAll = popup.getByRole("checkbox", { name: "Record reactions given on sites" });
     await waitFor(() => overAll.isEnabled(), "the switch can be used");
     assert.equal(await overAll.isChecked(), true);

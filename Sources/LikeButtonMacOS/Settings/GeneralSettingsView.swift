@@ -109,21 +109,14 @@ final class LicenseController {
     }
 }
 
-/// The General pane: what a click on the button does, whether it opens in a row or a
-/// column, how reactions are drawn, the keys that save the clipboard, whether it is
-/// noted where the clipboard came from, and the folder the items are kept in.
+/// The General pane: the archive folder, startup, software updates, Pro license, and
+/// information about this running copy and Getting Started.
 struct GeneralSettingsView: View {
-    @Bindable var catalog: ReactionCatalog
-    @Bindable var clickController: ClickController
-    @Bindable var buttonOrientation: OrientationController
-    @Bindable var clipboardOrigin: ClipboardOriginController
     @Bindable var storeLocation: StoreLocationController
     @Bindable var loginItem: LoginItemController
     @Bindable var updates: UpdateController
     var features: ProFeatures
     private let app = RunningApplication()
-    /// Whether the system let the application have the keys that save the clipboard.
-    var isClipboardShortcutAvailable = true
     var showGettingStarted: (() -> Void)? = nil
 
     @Environment(\.desktop) private var desktop
@@ -131,26 +124,16 @@ struct GeneralSettingsView: View {
     @State private var isConfirmingDeactivation = false
 
     init(
-        catalog: ReactionCatalog,
-        clickController: ClickController,
-        buttonOrientation: OrientationController,
-        clipboardOrigin: ClipboardOriginController,
         storeLocation: StoreLocationController,
         loginItem: LoginItemController,
         updates: UpdateController,
         features: ProFeatures,
-        isClipboardShortcutAvailable: Bool = true,
         showGettingStarted: (() -> Void)? = nil
     ) {
-        self.catalog = catalog
-        self.clickController = clickController
-        self.buttonOrientation = buttonOrientation
-        self.clipboardOrigin = clipboardOrigin
         self.storeLocation = storeLocation
         self.loginItem = loginItem
         self.updates = updates
         self.features = features
-        self.isClipboardShortcutAvailable = isClipboardShortcutAvailable
         self.showGettingStarted = showGettingStarted
         _licenseController = State(initialValue: LicenseController(features: features))
     }
@@ -166,42 +149,8 @@ struct GeneralSettingsView: View {
         return URL(string: "https://memorysynchub.com/universal-like-button/#pro")!
     }()
 
-    /// What the pane says of noting where the clipboard came from.
-    static let clipboardOriginNote = "Include the source app when you save from the clipboard. If the extension can read the page, include its address too. Nothing you copy is read or kept until you save it."
-
-    /// The keys that save the clipboard under the first reaction, as a menu writes them.
-    static let clipboardShortcutTitle = "⌃⌥⌘L"
-
-    /// What the pane says of those keys: what they do, or, when the system did not let
-    /// the application have them, that they do nothing here and what does it in their place.
-    /// It names no cause: the system gives no reason, and another application that has
-    /// the same keys is not one, since a press then reaches both.
-    static func clipboardShortcutNote(isAvailable: Bool) -> String {
-        isAvailable
-            ? "Under the first reaction, from any application."
-            : "The system refused these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same."
-    }
-
     var body: some View {
         Form {
-            Section("Running app") {
-                LabeledContent {
-                    Button("Reveal App in Finder") { desktop.revealInFinder([app.url]) }
-                } label: {
-                    Text("Universal Like Button \(app.versionAndBuild)")
-                    Text(verbatim: app.url.path(percentEncoded: false))
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let showGettingStarted {
-                    LabeledContent {
-                        Button(GettingStartedWindow.menuTitle, action: showGettingStarted)
-                    } label: {
-                        Text("Setup options")
-                        Text("Opening Getting Started keeps your current settings.")
-                    }
-                }
-            }
             Section(StoreLocationController.folderTitle) {
                 LabeledContent {
                     if storeLocation.isMoving {
@@ -223,34 +172,6 @@ struct GeneralSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Section("Button") {
-                Picker("Clicking the button", selection: $clickController.clickAction) {
-                    ForEach(ClickAction.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                Picker("The button opens", selection: $buttonOrientation.orientation) {
-                    ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Picker(selection: $catalog.symbolStyle) {
-                    ForEach(SymbolStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                } label: {
-                    Text("Show reactions as")
-                    Text("On the button, in menus, in History and in the browser.")
-                }
-                .pickerStyle(.segmented)
-                LabeledContent {
-                    Text(Self.clipboardShortcutTitle)
-                        .accessibilityLabel("Control-Option-Command-L")
-                        .foregroundStyle(isClipboardShortcutAvailable ? .primary : .secondary)
-                } label: {
-                    Text("Save the clipboard")
-                    Text(Self.clipboardShortcutNote(isAvailable: isClipboardShortcutAvailable))
-                }
-                Toggle(isOn: $clipboardOrigin.isNoting) {
-                    Text("Note where copies come from")
-                    Text(Self.clipboardOriginNote)
                 }
             }
             Section("Application") {
@@ -303,11 +224,27 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
+            Section("This app") {
+                LabeledContent {
+                    Button("Reveal App in Finder") { desktop.revealInFinder([app.url]) }
+                } label: {
+                    Text("Universal Like Button \(app.versionAndBuild)")
+                    Text(verbatim: app.url.path(percentEncoded: false))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let showGettingStarted {
+                    LabeledContent {
+                        Button(GettingStartedWindow.menuTitle, action: showGettingStarted)
+                    } label: {
+                        Text("Setup options")
+                        Text("Opening Getting Started keeps your current settings.")
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
-        .frame(width: SettingsPane.width)
-        .frame(maxHeight: SettingsPane.maximumHeight)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $licenseController.isShowingActivationSheet) {
             LicenseActivationSheet(controller: licenseController)
         }

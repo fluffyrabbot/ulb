@@ -16,73 +16,84 @@
         <button id="start-scroll-rescue" type="button">Start Scroll Rescue on this page</button>
         <p id="backlog-rescue-note">Archives visible posts as you scroll through this backlog, skipping items already saved.</p>
       </section>
-      <section id="capture-bar" aria-labelledby="capture-bar-heading">
-        <h2 id="capture-bar-heading">Pointer capture bar</h2>
-        <div class="field-row">
-          <label for="capture-bar-scope">Show on</label>
-          <select id="capture-bar-scope" disabled>
-            <option value="all-sites">All sites</option>
-            <option value="integrated-sites-only">Supported sites only</option>
-            <option value="disabled">Off</option>
-          </select>
-        </div>
-        <p id="capture-bar-permission-warning" role="status" hidden>Right-click bar is limited to supported sites until you grant browser access for all sites.</p>
-        <button id="grant-all-sites" type="button" hidden>Grant browser access for all sites</button>
-        <div class="field-row">
-          <label for="capture-bar-availability">Open for</label>
-          <select id="capture-bar-availability" disabled>
-            <option value="everywhere">Everything</option>
-            <option value="content-only">Content only</option>
-            <option value="media-and-selections">Media, links &amp; selection</option>
-            <option value="custom">Custom</option>
-          </select>
-        </div>
-        <fieldset id="capture-bar-orientation" disabled>
-          <legend>Lay them out</legend>
-          <label><input type="radio" name="capture-bar-orientation" value="horizontal" checked><span>In a row</span></label>
-          <label><input type="radio" name="capture-bar-orientation" value="vertical"><span>In a column</span></label>
-        </fieldset>
-        <label id="capture-bar-host-row" hidden>
-          <input id="capture-bar-hide-host" type="checkbox" disabled>
-          <span id="capture-bar-host-label">Hide on this site</span>
-        </label>
-        <p id="capture-bar-note">
-          Shown beside the pointer on right-click for media, selections, posts, links, code blocks, quotes, or pages. Hold Option to bypass once. Choosing All sites requests browser permission; switching away revokes it. Nothing is shown in a private window. Shared with Browser in Settings.</p>
-      </section>
-      <section id="external-reactions" aria-labelledby="external-heading">
-        <h2 id="external-heading">Reactions given on sites</h2>
-        <label id="recording-switch">
-          <input id="recording" type="checkbox" disabled>
-          <span>Record them</span>
-        </label>
-        <div id="external-switches"></div>
-        <p id="external-unavailable" role="status" hidden></p>
-        <p id="external-note">
-          Each one you give in this browser is filed as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The switches are the application's own, also under Browser in its settings.</p>
-      </section>
-      <section id="posts-seen" aria-labelledby="posts-seen-heading">
-        <h2 id="posts-seen-heading">Reaction rates</h2>
-        <label id="counting-switch">
-          <input id="counting" type="checkbox" disabled>
-          <span>Count posts seen</span>
-        </label>
-        <p id="posts-seen-note">
-          On X, Bluesky and Reddit, counts the posts you see and the ones you react to. Only daily counts are sent to the application; hashed post digests stay in session memory for the day so repeats are not counted twice. Nothing is counted in a private window. Rates appear under Rates in Settings.</p>
-      </section>
-      <section id="clipboard-origin" aria-labelledby="clipboard-origin-heading" hidden>
-        <h2 id="clipboard-origin-heading">Clipboard</h2>
-        <label id="clipboard-origin-switch">
-          <input id="noting-clipboard-origin" type="checkbox" disabled>
-          <span>Note where copies come from</span>
-        </label>
-        <p id="clipboard-origin-note">
-          A clipboard you save in the application then says which application it was copied in, and which page for a copy made in this browser, on the sites the extension may read. The browser tells the application the page's address, its title and the time, never what you copy, and nothing from a private window. The switch is the application's own, also under General in its settings.</p>
-      </section>
-      <details id="diagnostics">
-        <summary>Diagnostics</summary>
-        <button id="copy-diagnostic" type="button">Copy page diagnostic</button>
-        <p id="diagnostic-status" role="status" aria-live="polite"></p>
-      </details>
+      <div id="popup-tabs" role="tablist" aria-label="Extension settings">
+        <button id="tab-capture" type="button" role="tab" aria-selected="true" aria-controls="panel-capture" tabindex="0" data-tab="capture">Capture Bar</button>
+        <button id="tab-sites" type="button" role="tab" aria-selected="false" aria-controls="panel-sites" tabindex="-1" data-tab="sites">Sites<span id="sites-warning-dot" class="tab-dot" hidden aria-hidden="true"></span></button>
+        <button id="tab-more" type="button" role="tab" aria-selected="false" aria-controls="panel-more" tabindex="-1" data-tab="more">More</button>
+      </div>
+      <div id="panel-capture" class="tab-panel" role="tabpanel" aria-labelledby="tab-capture">
+        <section id="capture-bar" aria-labelledby="capture-bar-heading">
+          <h2 id="capture-bar-heading">Pointer capture bar</h2>
+          <div class="field-row">
+            <label for="capture-bar-scope">Show on</label>
+            <select id="capture-bar-scope" disabled>
+              <option value="all-sites">All sites</option>
+              <option value="integrated-sites-only">Supported sites only</option>
+              <option value="disabled">Off</option>
+            </select>
+          </div>
+          <p id="capture-bar-permission-warning" role="status" hidden>Right-click bar is limited to supported sites until you grant browser access for all sites.</p>
+          <button id="grant-all-sites" type="button" hidden>Grant browser access for all sites</button>
+          <div class="field-row">
+            <label for="capture-bar-availability">Open for</label>
+            <select id="capture-bar-availability" disabled>
+              <option value="everywhere">Everything</option>
+              <option value="content-only">Content only</option>
+              <option value="media-and-selections">Media, links &amp; selection</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <fieldset id="capture-bar-orientation" disabled>
+            <legend>Lay them out</legend>
+            <label><input type="radio" name="capture-bar-orientation" value="horizontal" checked><span>In a row</span></label>
+            <label><input type="radio" name="capture-bar-orientation" value="vertical"><span>In a column</span></label>
+          </fieldset>
+          <label id="capture-bar-host-row" hidden>
+            <input id="capture-bar-hide-host" type="checkbox" disabled>
+            <span id="capture-bar-host-label">Hide on this site</span>
+          </label>
+          <p id="capture-bar-note">
+            Right-click media, text, posts, links, or pages. Hold Option to bypass. All sites requests browser permission; switching away revokes it. Off in private windows. Shared with Browser in Settings.</p>
+        </section>
+      </div>
+      <div id="panel-sites" class="tab-panel" role="tabpanel" aria-labelledby="tab-sites" hidden>
+        <section id="external-reactions" aria-labelledby="external-heading">
+          <h2 id="external-heading">Reactions given on sites</h2>
+          <label id="recording-switch">
+            <input id="recording" type="checkbox" disabled>
+            <span>Record them</span>
+          </label>
+          <div id="external-switches"></div>
+          <p id="external-unavailable" role="status" hidden></p>
+          <p id="external-note">
+            Saves copies or links for site reactions; taking one back moves it to the Trash. Nothing is recorded in a private window. The switches are the application's own, also under Site Recording in its settings.</p>
+        </section>
+      </div>
+      <div id="panel-more" class="tab-panel" role="tabpanel" aria-labelledby="tab-more" hidden>
+        <section id="posts-seen" aria-labelledby="posts-seen-heading">
+          <h2 id="posts-seen-heading">Reaction rates</h2>
+          <label id="counting-switch">
+            <input id="counting" type="checkbox" disabled>
+            <span>Count posts seen</span>
+          </label>
+          <p id="posts-seen-note">
+            Counts daily posts seen and reactions on X, Bluesky and Reddit using session-only digests. Nothing is counted in a private window. Rates appear under Rates in Settings.</p>
+        </section>
+        <section id="clipboard-origin" aria-labelledby="clipboard-origin-heading" hidden>
+          <h2 id="clipboard-origin-heading">Clipboard</h2>
+          <label id="clipboard-origin-switch">
+            <input id="noting-clipboard-origin" type="checkbox" disabled>
+            <span>Note where copies come from</span>
+          </label>
+          <p id="clipboard-origin-note">
+            Includes the source app and page address when you save from the clipboard—never what you copy, and never from private windows. Also under Button &amp; Clipboard in Settings.</p>
+        </section>
+        <details id="diagnostics">
+          <summary>Diagnostics</summary>
+          <button id="copy-diagnostic" type="button">Copy page diagnostic</button>
+          <p id="diagnostic-status" role="status" aria-live="polite"></p>
+        </details>
+      </div>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

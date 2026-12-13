@@ -110,8 +110,9 @@ import LikeButtonHost
         let nothingCounted = try await ratesWindow(ReactionRateModel(file: emptyFile)).frame
         let window = try await ratesWindow(rates)
         let content = try #require(window.contentView)
-        // A row to each site and to each of its reactions, and the chart: taller than the pane with nothing counted.
-        #expect(window.frame.height > nothingCounted.height + 200, "\(window.frame.height) against \(nothingCounted.height)")
+        // The Rates pane keeps a stable, compact window frame even once site rows and the chart populate.
+        #expect(window.frame == nothingCounted)
+        #expect(window.frame.height <= 640, "\(window.frame.height)")
         let bitmap = try #require(content.bitmapImageRepForCachingDisplay(in: content.bounds))
         content.cacheDisplay(in: content.bounds, to: bitmap)
         if let directory = ProcessInfo.processInfo.environment["LIKE_BUTTON_RENDER_DIRECTORY"] {

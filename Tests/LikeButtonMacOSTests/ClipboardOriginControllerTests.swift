@@ -232,7 +232,7 @@ import LikeButtonCore
         var count: Int { lock.withLock { value } }
     }
 
-    @Test func theGeneralPaneOffersTheSwitchAndSaysWhatItDoes() async throws {
+    @Test func theButtonAndClipboardPaneOffersTheSwitchAndSaysWhatItDoes() async throws {
         let fixture = try Fixture(isNoting: false)
         defer { fixture.finish() }
         let (preferences, removePreferences) = try temporaryPreferences()
@@ -244,13 +244,13 @@ import LikeButtonCore
         ) {
             BrowserIntegration.Installation(browserNames: [])
         }
-        window.pane = .general
+        window.pane = .button
         for _ in 0..<10 {
             window.contentView?.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(50))
         }
-        let bitmap = try render(window, named: "settings-general-clipboard-origin")
-        #expect(bitmap.pixelsWide >= Int(SettingsPane.width))
-        #expect(GeneralSettingsView.clipboardOriginNote.contains("Nothing you copy is read or kept until you save it."))
+        let bitmap = try render(window, named: "settings-button-clipboard-origin")
+        #expect(bitmap.pixelsWide >= Int(SettingsPane.windowWidth))
+        #expect(ButtonClipboardSettingsView.clipboardOriginNote.contains("Nothing you copy is read or kept until you save it."))
     }
 }

@@ -48,6 +48,9 @@ const storedOnly = (...recorded) => storedSetting(...everyExternalReaction.filte
 const applicationSwitches = (page) => page.locator("#external-reactions, #posts-seen").getByRole("checkbox");
 const reactionButtons = (page) => page.locator("#reactions").getByRole("button");
 const underX = (page, name) => page.getByRole("group", { name: "On X", exact: true }).getByRole("checkbox", { name });
+const openTab = async (page, name) => {
+  await page.getByRole("tab", { name }).click();
+};
 
 async function openPopup(
   width,
@@ -458,6 +461,7 @@ for (const width of widths) {
   test(`where copies come from is not noted until the switch turns it on in the application (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
     try {
+      await openTab(page, "More");
       const noting = page.getByRole("checkbox", { name: "Note where copies come from" });
       await page.waitForFunction(() => !document.getElementById("noting-clipboard-origin").disabled);
       assert.equal(await noting.isChecked(), false);
@@ -473,8 +477,10 @@ for (const width of widths) {
       await page.waitForFunction(() => window.stored.notesClipboardOrigin === true);
       assert.equal(await noting.isChecked(), true);
       assert.equal(await page.getByRole("checkbox", { name: "Count posts seen" }).isChecked(), false);
+      await openTab(page, "Sites");
       assert.equal(await page.getByRole("checkbox", { name: "Record reactions given on sites" }).isChecked(), true);
 
+      await openTab(page, "More");
       await noting.click();
       await page.waitForFunction(() => window.setting.noting === false && window.stored.notesClipboardOrigin === false);
       assert.equal(await noting.isChecked(), false);
@@ -488,6 +494,7 @@ for (const width of widths) {
       tab: { url: "https://example.com/" }, readsEverySite: true, noting: true, setReply: { ok: false, error: "The setting could not be kept." },
     });
     try {
+      await openTab(page, "More");
       const noting = page.getByRole("checkbox", { name: "Note where copies come from" });
       await page.waitForFunction(() => !document.getElementById("noting-clipboard-origin").disabled);
       assert.equal(await noting.isChecked(), true);
@@ -504,6 +511,7 @@ for (const width of widths) {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, noting: null });
     try {
       await reactionButtons(page).filter({ hasText: "❤️" }).waitFor();
+      await openTab(page, "More");
       assert.equal(await page.locator("#clipboard-origin").isHidden(), true);
       assert.equal(await page.getByRole("checkbox", { name: "Note where copies come from" }).count(), 0);
       await assertFitsWidth(page, width);
@@ -515,6 +523,7 @@ for (const width of widths) {
   test(`posts seen are not counted until the switch turns the count on in the application (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
     try {
+      await openTab(page, "More");
       const counting = page.getByRole("checkbox", { name: "Count posts seen" });
       await page.waitForFunction(() => !document.getElementById("counting").disabled);
       assert.equal(await counting.isChecked(), false);
@@ -527,8 +536,10 @@ for (const width of widths) {
       assert.deepEqual(await page.evaluate(() => window.sentRequests.at(-1).request), { version: 2, action: "set-counting-seen", counting: true });
       await page.waitForFunction(() => window.stored.countsPostsSeen === true);
       assert.equal(await counting.isChecked(), true);
+      await openTab(page, "Sites");
       assert.equal(await page.getByRole("checkbox", { name: "Record reactions given on sites" }).isChecked(), true);
 
+      await openTab(page, "More");
       await counting.click();
       await page.waitForFunction(() => window.setting.counting === false && window.stored.countsPostsSeen === false);
     } finally {
@@ -579,6 +590,7 @@ for (const width of widths) {
   test(`everything is recorded until a switch says not, each gesture under its site (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true });
     try {
+      await openTab(page, "Sites");
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
       const likes = underX(page, "Likes");
       const bookmarks = underX(page, "Bookmarks");
@@ -589,7 +601,7 @@ for (const width of widths) {
         assert.equal(await box.isEnabled(), true);
       }
       await page.getByText("Nothing is recorded in a private window.").waitFor();
-      await page.getByText("also under Browser in its settings").waitFor();
+      await page.getByText("also under Site Recording in its settings").waitFor();
       assert.equal(await page.locator("#external-unavailable").isVisible(), false);
       await assertFitsWidth(page, width);
       for (const row of await page.locator("#external-reactions label").all()) {
@@ -620,6 +632,7 @@ for (const width of widths) {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, excluded: ["reddit-upvote"] });
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
+      await openTab(page, "Sites");
       const groups = {};
       for (const group of await page.locator("#external-switches fieldset").all()) {
         const name = await group.locator("legend").innerText();
@@ -687,6 +700,8 @@ for (const width of widths) {
     const changed = "The site may have changed, so reactions given there may not be recorded.";
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
+      assert.equal(await page.locator("#sites-warning-dot").isVisible(), true);
+      await openTab(page, "Sites");
       await noteOf("Pinterest").waitFor();
       assert.equal(await noteOf("Pinterest").innerText(), `Buttons not found since Dec 8. ${changed}`);
       assert.equal(await noteOf("GitHub").innerText(), `Posts not found since Dec 1. ${changed}`);
@@ -705,6 +720,7 @@ for (const width of widths) {
   test(`the one switch stops every record and leaves each own switch as it was (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, { tab: { url: "https://example.com/" }, readsEverySite: true, excluded: ["x-bookmark"] });
     try {
+      await openTab(page, "Sites");
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
       const likes = underX(page, "Likes");
       const bookmarks = underX(page, "Bookmarks");
@@ -742,6 +758,7 @@ for (const width of widths) {
     });
     try {
       await page.getByRole("button", { name: "Funny" }).waitFor();
+      await openTab(page, "Sites");
       assert.equal(await underX(page, "Likes").isChecked(), true);
       assert.equal(await underX(page, "Bookmarks").isChecked(), false);
       assert.equal(await underX(page, "Likes").isEnabled(), true);
@@ -758,6 +775,7 @@ for (const width of widths) {
       stored: { externalReactions: storedSetting("x-bookmark") },
     });
     try {
+      await openTab(page, "Sites");
       const likes = underX(page, "Likes");
       await likes.waitFor();
       await page.getByRole("status").filter({ hasText: "Register in the Browser pane" }).waitFor();
@@ -779,6 +797,7 @@ for (const width of widths) {
       setReply: { ok: false, error: "The setting could not be kept." },
     });
     try {
+      await openTab(page, "Sites");
       const likes = underX(page, "Likes");
       const overAll = page.getByRole("checkbox", { name: "Record reactions given on sites" });
       await page.getByRole("button", { name: "Funny" }).waitFor();
@@ -861,6 +880,7 @@ for (const width of widths) {
           ],
         };
       });
+      await openTab(page, "More");
       await page.locator("#diagnostics summary").click();
       await page.getByRole("button", { name: "Copy page diagnostic" }).click();
       await page.locator("#diagnostic-status").filter({ hasText: "Copied page diagnostic to clipboard." }).waitFor();
@@ -879,6 +899,44 @@ for (const width of widths) {
           pinterestPins: 0,
         },
       });
+      await assertFitsWidth(page, width);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`settings tabs keep every popup panel vertically compact and keyboard-navigable (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/article" },
+      readsEverySite: true,
+    });
+    try {
+      await page.getByRole("button", { name: "Funny" }).waitFor();
+      const captureTab = page.getByRole("tab", { name: "Capture Bar" });
+      const sitesTab = page.getByRole("tab", { name: "Sites" });
+      const moreTab = page.getByRole("tab", { name: "More" });
+
+      assert.equal(await captureTab.getAttribute("aria-selected"), "true");
+      assert.equal(await page.locator("#panel-capture").isVisible(), true);
+      assert.equal(await page.locator("#panel-sites").isVisible(), false);
+      assert.equal(await page.locator("#panel-more").isVisible(), false);
+      const captureHeight = await page.evaluate(() => document.body.getBoundingClientRect().height);
+      assert.ok(captureHeight <= 560, `Capture Bar tab is too tall (${captureHeight}px)`);
+
+      await captureTab.focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await sitesTab.getAttribute("aria-selected"), "true");
+      assert.equal(await page.locator("#panel-sites").isVisible(), true);
+      assert.equal(await page.locator("#panel-capture").isVisible(), false);
+      const sitesHeight = await page.evaluate(() => document.body.getBoundingClientRect().height);
+      assert.ok(sitesHeight <= 580, `Sites tab is too tall (${sitesHeight}px)`);
+
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await moreTab.getAttribute("aria-selected"), "true");
+      assert.equal(await page.locator("#panel-more").isVisible(), true);
+      assert.equal(await page.locator("#panel-sites").isVisible(), false);
+      const moreHeight = await page.evaluate(() => document.body.getBoundingClientRect().height);
+      assert.ok(moreHeight <= 560, `More tab is too tall (${moreHeight}px)`);
       await assertFitsWidth(page, width);
     } finally {
       await page.close();

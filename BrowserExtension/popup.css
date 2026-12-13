@@ -76,9 +76,69 @@ h1 {
   color: #b3261e;
 }
 
-#capture-bar,
-#external-reactions,
-#posts-seen,
+#backlog-rescue {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+#popup-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+  padding: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+#popup-tabs [role="tab"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#popup-tabs [role="tab"][aria-selected="true"] {
+  background: Canvas;
+  color: CanvasText;
+  font-weight: 600;
+  box-shadow: 0 1px 2px color-mix(in srgb, #000 14%, transparent);
+}
+
+#popup-tabs [role="tab"]:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -1px;
+}
+
+.tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d97706;
+  flex: none;
+}
+
+.tab-dot[hidden],
+.tab-panel[hidden] {
+  display: none;
+}
+
+.tab-panel {
+  margin-top: 10px;
+}
+
 #clipboard-origin,
 #diagnostics {
   margin-top: 12px;

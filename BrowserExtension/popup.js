@@ -62,6 +62,42 @@ async function react(reaction, tab, button) {
   setTimeout(() => window.close(), 800);
 }
 
+// MARK: Settings tabs
+
+const tabButtons = [...document.querySelectorAll("#popup-tabs [role='tab']")];
+const tabPanels = new Map(tabButtons.map((button) => [button.dataset.tab, document.getElementById(button.getAttribute("aria-controls"))]));
+const sitesWarningDot = document.getElementById("sites-warning-dot");
+
+function selectTab(tabName, { focus = false } = {}) {
+  for (const button of tabButtons) {
+    const selected = button.dataset.tab === tabName;
+    button.setAttribute("aria-selected", selected ? "true" : "false");
+    button.tabIndex = selected ? 0 : -1;
+    const panel = tabPanels.get(button.dataset.tab);
+    if (panel) panel.hidden = !selected;
+    if (selected && focus) button.focus();
+  }
+}
+
+function makeSettingsTabs() {
+  for (const button of tabButtons) {
+    button.addEventListener("click", () => selectTab(button.dataset.tab));
+    button.addEventListener("keydown", (event) => {
+      const index = tabButtons.indexOf(button);
+      if (index < 0) return;
+      let nextIndex = null;
+      if (event.key === "ArrowRight") nextIndex = (index + 1) % tabButtons.length;
+      else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabButtons.length) % tabButtons.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = tabButtons.length - 1;
+      if (nextIndex !== null) {
+        event.preventDefault();
+        selectTab(tabButtons[nextIndex].dataset.tab, { focus: true });
+      }
+    });
+  }
+}
+
 // MARK: Unified pointer capture bar controls
 
 const scopeSelect = document.getElementById("capture-bar-scope");
@@ -226,11 +262,14 @@ function showRecorded(reply) {
 function showSitesNotFound(reply) {
   const sites = sitesNotFound(reply);
   if (!sites) return false;
+  let hasWarning = false;
   for (const [site, note] of siteNotFoundNotes) {
     const notFound = sites.get(site);
     note.hidden = !notFound;
     note.textContent = notFound ? siteNotFoundText(notFound) : "";
+    if (notFound) hasWarning = true;
   }
+  if (sitesWarningDot) sitesWarningDot.hidden = !hasWarning;
   return true;
 }
 
@@ -461,6 +500,7 @@ function makeDiagnostics(tabProvider) {
 
 async function start() {
   let activeTab = null;
+  makeSettingsTabs();
   makeClipboardOriginSwitch();
   makeBacklogRescueControl();
   makeDiagnostics(() => activeTab);

@@ -277,7 +277,14 @@ private final class Clock: @unchecked Sendable {
         #expect(content.fittingSize.width == GettingStartedView.width)
         #expect(recording.showsNotice)
 
-        // Done is the default button: Return presses it.
+        // Stepping through every page with Return advances to Done and leaves the notice unanswered.
+        #expect(window.state.page == .setup)
+        try pressKey("\r", keyCode: 36, in: window)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(window.state.page == .browser)
+        try pressKey("\r", keyCode: 36, in: window)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(window.state.page == .finish)
         try pressKey("\r", keyCode: 36, in: window)
         #expect(recording.showsNotice)
         #expect(!preferences.hasAnsweredRecordingNotice)

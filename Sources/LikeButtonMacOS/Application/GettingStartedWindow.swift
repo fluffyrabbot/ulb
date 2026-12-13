@@ -6,12 +6,43 @@ import LikeButtonCore
 import Observation
 import SwiftUI
 
+/// The three compact pages of the Getting Started window.
+enum GettingStartedPage: Int, CaseIterable, Identifiable, Hashable {
+    case setup = 0
+    case browser = 1
+    case finish = 2
+
+    var id: Int { rawValue }
+
+    var stepNumber: Int { rawValue + 1 }
+
+    var title: String {
+        switch self {
+        case .setup: "Setup"
+        case .browser: "Browser"
+        case .finish: "Start Saving"
+        }
+    }
+
+    var next: GettingStartedPage? {
+        GettingStartedPage(rawValue: rawValue + 1)
+    }
+
+    var previous: GettingStartedPage? {
+        GettingStartedPage(rawValue: rawValue - 1)
+    }
+}
+
 @MainActor
 @Observable
 final class GettingStartedState {
+    var page: GettingStartedPage = .setup
     var isReturningUser = false
     var offeredProfile: ArchiveProfile? {
-        didSet { offerRevision &+= 1 }
+        didSet {
+            offerRevision &+= 1
+            if offeredProfile != nil { page = .setup }
+        }
     }
     fileprivate private(set) var offerRevision = 0
     private var selection: (profile: ArchiveProfile, session: StoreSession, offerRevision: Int)?
@@ -48,10 +79,8 @@ final class GettingStartedState {
     }
 }
 
-/// The window shown at the first launch, and again from the menu or Settings:
-/// choosing a starting setup, adaptive capture/recall steps, browser connection,
-/// recording controls, where items are kept, starting at login, and the permissions in
-/// System Settings the build's capabilities need.
+/// The window shown at the first launch, and again from the menu or Settings, broken into
+/// three compact steps: starting setup, browser & site recording, and archive/system/first save.
 final class GettingStartedWindow: NSWindow {
     static let menuTitle = "Getting Started…"
     let state: GettingStartedState
@@ -101,19 +130,32 @@ final class GettingStartedWindow: NSWindow {
         let hosting = NSHostingController(rootView: view)
         hosting.sizingOptions = [.preferredContentSize]
         contentViewController = hosting
-        // Centred at the height the steps take, not the height the window was made with.
         setContentSize(hosting.view.fittingSize)
         center()
     }
 
     func reopen(offering profile: ArchiveProfile?) {
         state.isReturningUser = true
+        state.page = .setup
         if let profile { state.offeredProfile = profile }
     }
 }
 
 struct GettingStartedView: View {
-    static let width: CGFloat = 560
+    static let width: CGFloat = 600
+
+    private enum MCPSnippetFormat: String, CaseIterable, Identifiable {
+        case cli
+        case json
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .cli: "Claude Code"
+            case .json: "Claude Desktop / Cursor"
+            }
+        }
+    }
 
     let catalog: ReactionCatalog
     let chooseReactions: () -> Void
@@ -131,41 +173,39 @@ struct GettingStartedView: View {
 
     @State private var slowProfileID: String?
     @FocusState private var focusedProfileID: String?
+    @State private var mcpFormat: MCPSnippetFormat = .cli
     @State private var copiedMCPCommand = false
     @State private var copiedMCPJSON = false
 
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
 
-    /// Leave room for the title bar and keep the controls in reach on a laptop.
+    /// Keep the multi-step window compact and well inside any laptop display.
     static func contentHeight(visibleHeight: CGFloat) -> CGFloat {
-        min(760, max(440, visibleHeight - 56))
+        min(560, max(440, visibleHeight - 64))
     }
 
     var body: some View {
         VStack(spacing: 0) {
+            stepBar
+            Divider()
             ScrollViewReader { scroll in
                 ScrollView {
-                    steps
+                    pageContent
                         .padding(.horizontal, 20)
-                        .padding(.vertical, 14)
+                        .padding(.vertical, 12)
                         .id("setup-top")
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .onChange(of: state.offerRevision) {
-                    // A link is a new preview, even if it offers the same setup.
-                    // Applying a card or dismissing an offer leaves the scroll alone.
                     if state.offeredProfile != nil { scroll.scrollTo("setup-top", anchor: .top) }
+                }
+                .onChange(of: state.page) {
+                    scroll.scrollTo("setup-top", anchor: .top)
                 }
             }
             Divider()
-            SiteRecordingControls(recording: recording)
-                .disabled(state.pendingProfile != nil)
-                .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-            Divider()
-            localSave
+            footerBar
         }
         .frame(width: Self.width, height: Self.contentHeight(visibleHeight: NSScreen.main?.visibleFrame.height ?? 800))
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -174,76 +214,369 @@ struct GettingStartedView: View {
         }
     }
 
-    /// This stays in view while the user explores setups. The menu and a
-    /// setup can both change the current visibility of the floating button.
-    private var localSave: some View {
-        let visible = recording.preferences.isButtonVisible
-        return VStack(alignment: .leading, spacing: 5) {
-            Label(visible ? "Save a file" : "Save from the clipboard", systemImage: visible ? "hand.draw" : "doc.on.clipboard")
-                .font(.headline)
-            Text(catalog.countsLoaded && catalog.reactions.isEmpty
-                 ? "Choose a setup or edit your reactions before saving."
-                 : LocalSave.instruction(buttonVisible: visible))
-                .lineLimit(2, reservesSpace: true)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                if let showHistory {
-                    Button(LocalSave.historyTitle, action: showHistory)
+    // MARK: - Top Step Bar
+
+    private var stepBar: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(GettingStartedPage.allCases.enumerated()), id: \.element) { index, page in
+                let isSelected = state.page == page
+                let showsNoticeDot = page == .browser && recording.showsNotice
+                Button {
+                    state.page = page
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("\(page.stepNumber)")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .frame(width: 18, height: 18)
+                            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                            .background(
+                                isSelected ? Color.accentColor : Color.primary.opacity(0.08),
+                                in: Circle()
+                            )
+                        Text(page.title)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                        if showsNoticeDot {
+                            Circle()
+                                .fill(Color.accentColor)
+                                .frame(width: 6, height: 6)
+                                .accessibilityLabel("Recording notice pending")
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+                        in: Capsule()
+                    )
+                    .contentShape(Capsule())
                 }
-                Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
-                    .disabled(storeLocation.isMoving)
-                Spacer()
-                // Done only closes the window. A recording choice is separate.
-                Button("Done", action: done)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(state.pendingProfile != nil)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Step \(page.stepNumber): \(page.title)")
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+
+                if index + 1 < GettingStartedPage.allCases.count {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
     }
 
-    private var steps: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    // MARK: - Active Page
+
+    @ViewBuilder private var pageContent: some View {
+        switch state.page {
+        case .setup:
+            setupPage
+        case .browser:
+            browserPage
+        case .finish:
+            finishPage
+        }
+    }
+
+    // MARK: - Step 1: Starting Setup
+
+    private var setupPage: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
                     .resizable()
-                    .frame(width: 42, height: 42)
+                    .frame(width: 36, height: 36)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(state.isReturningUser ? "Your current setup" : "Welcome to Universal Like Button")
-                        .font(.title2.weight(.semibold))
+                        .font(.title3.weight(.semibold))
                     Text(state.isReturningUser
                          ? "We found your archive and preferences. Nothing changes until you choose."
                          : Self.summary)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+
             if let offered = state.offeredProfile {
                 offeredBanner(for: offered)
             }
+
             VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text("Choose a setup (optional)").font(.headline)
-                    Spacer()
-                    Button("Edit Reactions…") { chooseReactions() }
-                        .help("Change individual reactions without applying a setup.")
-                        .disabled(state.pendingProfile != nil)
-                }
-                Text("Click a card to change your button, site recording and History right away. Your files and custom folders stay in place.")
+                Text("Choose a starting setup (optional)")
+                    .font(.headline)
+                Text("Click a card to update your button, site recording and History right away. Your files and custom folders stay in place.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 setupStatus
                 profileGrid
             }
-            Divider()
-            ForEach(followUpSteps, id: \.self) { step in
-                followUpStep(step)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Step 2: Browser & Site Recording
+
+    private var browserPage: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Browser & Site Recording")
+                    .font(.title3.weight(.semibold))
+                Text("Connect Safari or Chromium, and choose whether reactions you give on sites are archived automatically.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            SetupCard(title: nil) {
+                SiteRecordingControls(recording: recording)
+                    .disabled(state.pendingProfile != nil)
+                if let showSettings {
+                    HStack {
+                        Spacer()
+                        Button("Site Recording Settings…") { showSettings(.recording) }
+                            .controlSize(.small)
+                            .disabled(state.pendingProfile != nil)
+                    }
+                }
+            }
+
+            SetupCard(title: "Browser extension (optional)") {
+                BrowserConnectionView(connection: connection, showsAdvancedControls: false)
+                if emphasis == .shoppingWishlists {
+                    Text("With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if let showSettings {
+                    HStack {
+                        Spacer()
+                        Button("Browser Settings…") { showSettings(.browser) }
+                            .controlSize(.small)
+                            .disabled(state.pendingProfile != nil)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Step 3: Archive, System & First Save
+
+    private var finishPage: some View {
+        let offeredPermissions = permissions.filter(\.isOffered)
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Archive & First Save")
+                    .font(.title3.weight(.semibold))
+                Text("Your saves live as ordinary Finder folders. Try a save right away or adjust system options below.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            localSaveCard
+            locationCard
+            if emphasis == .modelContextServer {
+                mcpCard
+            }
+            systemCard(offeredPermissions: offeredPermissions)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var localSaveCard: some View {
+        let visible = recording.preferences.isButtonVisible
+        return SetupCard(
+            title: visible ? "Save a file" : "Save from the clipboard",
+            systemImage: visible ? "hand.draw" : "doc.on.clipboard"
+        ) {
+            Text(catalog.countsLoaded && catalog.reactions.isEmpty
+                 ? "Choose a setup or edit your reactions before saving."
+                 : LocalSave.instruction(buttonVisible: visible))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if let showHistory {
+                    Button(LocalSave.historyTitle, action: showHistory)
+                }
+                Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
+                    .disabled(storeLocation.isMoving)
+            }
+        }
+    }
+
+    private var locationCard: some View {
+        SetupCard(title: StoreLocationController.folderTitle, systemImage: "folder") {
+            Text(verbatim: storeLocation.displayedPath)
+                .font(.callout)
+                .textSelection(.enabled)
+                .foregroundStyle(.secondary)
+            switch emphasis {
+            case .browserAndImport:
+                Text("Import bookmarks, likes or stars from an exported file.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            case .clipboardAndReview:
+                Text("In History, press Command-R to review the items you saved.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            case .visualCapture:
+                Text("In History, group images by site to see where you found them.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            default:
+                EmptyView()
+            }
+            if let showSettings {
+                HStack(spacing: 8) {
+                    Button("General Settings…") { showSettings(.general) }
+                    Button(SettingsPane.archive.title + "…") { showSettings(.archive) }
+                }
+                .controlSize(.small)
+                .disabled(storeLocation.isMoving || state.pendingProfile != nil)
+            }
+        }
+    }
+
+    private var mcpCard: some View {
+        let command = mcpCommand ?? Self.mcpCLICommand()
+        let jsonConfig = Self.mcpServersJSON(executablePath: Self.executablePath(from: mcpCommand))
+        return SetupCard(title: "Connect your AI assistant", systemImage: "terminal") {
+            Text("Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Picker("Client", selection: $mcpFormat) {
+                ForEach(MCPSnippetFormat.allCases) { format in
+                    Text(format.title).tag(format)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+
+            switch mcpFormat {
+            case .cli:
+                HStack(spacing: 8) {
+                    Text(command)
+                        .font(.caption.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    Button(copiedMCPCommand ? "Copied" : "Copy Command") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                        copiedMCPCommand = true
+                    }
+                    .controlSize(.small)
+                }
+            case .json:
+                HStack(alignment: .top, spacing: 8) {
+                    Text(jsonConfig)
+                        .font(.caption2.monospaced())
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                    Button(copiedMCPJSON ? "Copied" : "Copy JSON") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(jsonConfig, forType: .string)
+                        copiedMCPJSON = true
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private func systemCard(offeredPermissions: [SettingsPermissionController]) -> some View {
+        SetupCard(title: "System (optional)", systemImage: "gearshape") {
+            LoginItemControls(loginItem: loginItem)
+            ForEach(offeredPermissions, id: \.permission.id) { permission in
+                Divider()
+                permissionRow(permission)
+            }
+        }
+    }
+
+    private func permissionRow(_ permission: SettingsPermissionController) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(permission.permission.title)
+                .font(.subheadline.weight(.medium))
+            Text(permission.permission.purpose)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            switch permission.standing {
+            case .granted:
+                Label {
+                    Text("Allowed")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
+                }
+                .font(.callout)
+            case .unrequested:
+                Button(permission.permission.requestTitle) {
+                    Task { await permission.request() }
+                }
+                .controlSize(.small)
+                .disabled(permission.isRequesting)
+            case .refused:
+                Text(permission.instruction)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Open System Settings") { permission.openSystemSettings() }
+                    .controlSize(.small)
+            case .restricted:
+                Text("This Mac’s configuration does not allow it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Footer Navigation
+
+    private var footerBar: some View {
+        HStack(spacing: 10) {
+            if state.page.previous != nil {
+                Button("Back") {
+                    if let previous = state.page.previous {
+                        state.page = previous
+                    }
+                }
+            }
+            Spacer()
+            if state.page.next != nil {
+                // Done only closes the window. A recording choice is separate.
+                Button("Done", action: done)
+                    .disabled(state.pendingProfile != nil)
+            }
+            Button(state.page.next != nil ? "Continue" : "Done") {
+                if let next = state.page.next {
+                    state.page = next
+                } else {
+                    done()
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+            .disabled(state.pendingProfile != nil)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 
     // MARK: - Offered Profile Banner
@@ -289,7 +622,8 @@ struct GettingStartedView: View {
         return HStack(spacing: 8) {
             Text(message)
                 .font(.caption)
-                .lineLimit(2, reservesSpace: true)
+                .lineLimit(1)
+                .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(.secondary)
                 .help(message)
@@ -316,15 +650,52 @@ struct GettingStartedView: View {
         }
         if let outcome = profileController?.lastOutcome { return outcome }
         if let profile = profileController?.activeProfile { return "Last applied setup · \(profile.title)" }
-        return "Edit Reactions lets you change individual reactions without applying a setup."
+        return "You can change any individual setting later in Settings."
     }
 
     private var profileGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 7) {
             ForEach(ArchiveProfile.all) { profile in
                 profileCard(profile)
             }
+            customReactionsCard
         }
+    }
+
+    private var customReactionsCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        return Button {
+            chooseReactions()
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.accentColor)
+                    Text("Edit Reactions…")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                Text("Change individual reactions in Settings without applying a preset.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.primary.opacity(0.025), in: shape)
+            .overlay(
+                shape.strokeBorder(Color.primary.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .disabled(state.pendingProfile != nil)
+        .help("Change individual reactions without applying a setup.")
     }
 
     private func profileCard(_ profile: ArchiveProfile) -> some View {
@@ -359,7 +730,8 @@ struct GettingStartedView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(isSelected ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.045), in: shape)
             .overlay {
@@ -396,11 +768,7 @@ struct GettingStartedView: View {
         return .icon(reaction.icon)
     }
 
-    // MARK: - Steps After the Starting Setup
-
-    private var followUpSteps: [GettingStartedStep] {
-        Self.followUpSteps(for: emphasis, offering: permissions)
-    }
+    // MARK: - Follow-up Step Ordering
 
     /// The steps after the first: those the starting setup's emphasis puts there, then
     /// starting at login, then each permission the build offers now.
@@ -419,145 +787,6 @@ struct GettingStartedView: View {
     /// the setup changes. The developer setup also offers the local MCP command.
     static func setupSteps(for emphasis: OnboardingEmphasis?) -> [GettingStartedStep] {
         (emphasis == .modelContextServer ? [.assistant] : []) + [.browser, .location]
-    }
-
-    @ViewBuilder
-    private func followUpStep(_ step: GettingStartedStep) -> some View {
-        switch step {
-        case .assistant:
-            mcpStep()
-        case .browser:
-            browserStep()
-        case .location:
-            locationStep()
-        case .startAtLogin:
-            startAtLoginStep()
-        case .permission(let id):
-            if let permission = permissions.first(where: { $0.permission.id == id }) {
-                permissionStep(permission)
-            }
-        }
-    }
-
-    private func browserStep() -> some View {
-        SetupOption(title: "Browser saving (optional)") {
-            BrowserConnectionView(connection: connection, showsAdvancedControls: false)
-            if emphasis == .shoppingWishlists {
-                Text("With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.")
-                    .foregroundStyle(.secondary)
-            }
-            if let showSettings {
-                Button("Browser Settings…") { showSettings(.browser) }
-                    .disabled(state.pendingProfile != nil)
-            }
-        }
-    }
-
-    private func mcpStep() -> some View {
-        let command = mcpCommand ?? Self.mcpCLICommand()
-        let jsonConfig = Self.mcpServersJSON(executablePath: Self.executablePath(from: mcpCommand))
-        return SetupOption(title: "Connect your AI assistant") {
-            Text("Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.")
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Claude Code")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    Text(command)
-                        .font(.caption.monospaced())
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                    Button(copiedMCPCommand ? "Copied" : "Copy Command") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
-                        copiedMCPCommand = true
-                    }
-                }
-                Text("Claude Desktop / Cursor (`mcpServers`)")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .top, spacing: 8) {
-                    Text(jsonConfig)
-                        .font(.caption2.monospaced())
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                    Button(copiedMCPJSON ? "Copied" : "Copy JSON") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(jsonConfig, forType: .string)
-                        copiedMCPJSON = true
-                    }
-                }
-            }
-        }
-    }
-
-    private func startAtLoginStep() -> some View {
-        SetupOption(title: "Start at login (optional)") {
-            LoginItemControls(loginItem: loginItem)
-        }
-    }
-
-    private func permissionStep(_ permission: SettingsPermissionController) -> some View {
-        SetupOption(title: permission.permission.title) {
-            Text(permission.permission.purpose)
-                .foregroundStyle(.secondary)
-            switch permission.standing {
-            case .granted:
-                Label {
-                    Text("Allowed")
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
-                }
-            case .unrequested:
-                Button(permission.permission.requestTitle) {
-                    Task { await permission.request() }
-                }
-                .disabled(permission.isRequesting)
-            case .refused:
-                Text(permission.instruction)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Open System Settings") { permission.openSystemSettings() }
-            case .restricted:
-                Text("This Mac’s configuration does not allow it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func locationStep() -> some View {
-        SetupOption(title: StoreLocationController.folderTitle) {
-            Text(verbatim: storeLocation.displayedPath)
-                .textSelection(.enabled)
-                .foregroundStyle(.secondary)
-            switch emphasis {
-            case .browserAndImport:
-                Text("Import bookmarks, likes or stars from an exported file.")
-            case .clipboardAndReview:
-                Text("In History, press Command-R to review the items you saved.")
-            case .visualCapture:
-                Text("In History, group images by site to see where you found them.")
-            default:
-                EmptyView()
-            }
-            if let showSettings {
-                HStack {
-                    Button("General Settings…") { showSettings(.general) }
-                    Button(SettingsPane.archive.title + "…") { showSettings(.archive) }
-                }
-                .disabled(storeLocation.isMoving || state.pendingProfile != nil)
-            }
-        }
     }
 
     static func defaultMCPExecutablePath(executablePath: String? = Bundle.main.executablePath) -> String {
@@ -617,21 +846,32 @@ enum GettingStartedStep: Hashable {
     case permission(id: String)
 }
 
-/// The first save works without any of these optional details.
-private struct SetupOption<Content: View>: View {
-    let title: String
+/// Compact grouped card used on Steps 2 and 3 of Getting Started.
+private struct SetupCard<Content: View>: View {
+    let title: String?
+    var systemImage: String? = nil
     @ViewBuilder let content: Content
 
     var body: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 8) {
-                content
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                if let systemImage {
+                    Label(title, systemImage: systemImage)
+                        .font(.headline)
+                } else {
+                    Text(title)
+                        .font(.headline)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
-        } label: {
-            Text(title).font(.headline)
+            content
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
 }

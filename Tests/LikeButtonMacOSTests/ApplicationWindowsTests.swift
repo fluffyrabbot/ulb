@@ -121,7 +121,7 @@ import LikeButtonCore
         #expect(!preferences.hasAnsweredRecordingNotice)
     }
 
-    @Test func doneClosesSetupWithoutAnsweringTheRecordingNotice() throws {
+    @Test func doneClosesSetupWithoutAnsweringTheRecordingNotice() async throws {
         let temporary = try TemporaryStore()
         let (preferences, remove) = try temporaryPreferences()
         defer { remove() }
@@ -135,12 +135,24 @@ import LikeButtonCore
         let choice = parts.recordingController.choice
         #expect(parts.recordingController.showsNotice)
         #expect(window.isVisible)
+        #expect(window.state.page == .setup)
+        // Stepping through Setup -> Browser -> Start Saving -> Done with Return never answers the recording notice.
         try pressKey("\r", keyCode: 36, in: window)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(window.state.page == .browser)
+        #expect(window.isVisible)
+        try pressKey("\r", keyCode: 36, in: window)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(window.state.page == .finish)
+        #expect(window.isVisible)
+        try pressKey("\r", keyCode: 36, in: window)
+        try await Task.sleep(for: .milliseconds(50))
         #expect(!window.isVisible)
         #expect(preferences.hasShownGettingStarted)
         #expect(!preferences.hasAnsweredRecordingNotice)
         #expect(parts.recordingController.choice == choice)
         windows.showGettingStarted()
+        #expect(window.state.page == .setup)
         #expect(parts.recordingController.showsNotice)
         window.close()
     }
