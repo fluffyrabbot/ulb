@@ -23,6 +23,7 @@ package enum ScriptGenerator {
         "puzzle", "chevron-right", "lock", "cloud-off", "hand-move", "layout-grid", "terminal", "share",
         "brand-github", "brand-chrome", "brand-discord",
         "device-mobile", "key", "scan", "markdown", "world-search", "database-off", "shield-check",
+        "command", "option", "chevron-up", "arrow-big-up", "backspace",
     ]
 
     package static func renderTablerIconPaths() throws -> String {

@@ -97,7 +97,7 @@
 
     <section id="try" aria-labelledby="try-heading">
       <h2 id="try-heading">Anything can be liked</h2>
-      <p class="section-lede">Drop any kind of content onto the floating button, or watch how it behaves on a real Mac. Everything below runs in this page's memory only.</p>
+      <p class="section-lede">Drop anything below onto the floating button, or watch how it works on a Mac. Everything here stays in this page's memory.</p>
       <div class="samples">
         <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
              data-capture='{"kind":"images","title":"Houseplant by the window","fileName":"houseplant.svg","source":"This page","picture":"samples/houseplant.svg"}'>
@@ -130,7 +130,7 @@
           <video controls muted playsinline preload="none" poster="mac/drop.png" width="1280" height="720" aria-label="Nine-second silent demo of dragging a sailboat picture onto Love on a Mac">
             <source src="mac/drop.mp4" type="video/mp4">
           </video>
-          <p class="video-card-caption">Real Mac recording: drag the sailboat onto Love and it lands directly in Finder.</p>
+          <p class="video-card-caption">Real Mac recording: drop the sailboat on Love and it lands directly in Finder.</p>
         </div>
 
         <section class="video-card demo-panel" id="demo" aria-labelledby="demo-heading">
@@ -142,7 +142,7 @@
             <source src="demo.mp4" type="video/mp4">
             <p class="demo-fallback">Your browser cannot play MP4 video inline. <a href="demo.mp4">Download the walkthrough video (MP4)</a>.</p>
           </video>
-          <p class="video-card-caption">Desktop drops, seven-site archival, offline Quick Look History, Review mode, and search.</p>
+          <p class="video-card-caption">Desktop drops, seven-site archival, Quick Look, Review mode, and search.</p>
         </section>
       </div>
     </section>
@@ -151,11 +151,11 @@
       <div class="split-row">
         <div class="section-words">
           <h2 id="files-heading">Your likes are ordinary files</h2>
-          <p class="section-lede">Everything saved lives in <code>~/Universal Like Button</code>, or any folder you choose, with one folder per reaction. There is no proprietary database and no account, so nothing is locked in.</p>
+          <p class="section-lede">Everything saves into <code>~/Universal Like Button</code> (or any folder you choose), one folder per reaction. No proprietary database, no account, and no lock-in.</p>
           <ul class="points">
-            <li>Drop a file into a reaction's folder in Finder and it appears in History a moment later.</li>
-            <li>Move a file to another folder to change its reaction, or rename a folder to rename the reaction.</li>
-            <li>Links are <code>.webloc</code> files on macOS (<code>.url</code> on Linux and Windows) and text saves as <code>.txt</code>. Get Info shows the source address under "Where from".</li>
+            <li>Drop a file into a reaction folder in Finder and it appears in History.</li>
+            <li>Move a file to change its reaction, or rename a folder to rename the reaction.</li>
+            <li>Links save as <code>.webloc</code> on macOS (<code>.url</code> on Linux and Windows) and text as <code>.txt</code>, with the source URL in Get Info.</li>
           </ul>
         </div>
         <div class="window" aria-label="The store's folder as the Finder would list it">
@@ -179,7 +179,7 @@
 
       <section id="history" class="sub-section" aria-labelledby="history-heading">
         <h2 id="history-heading">A history you can search, group and review</h2>
-        <p class="section-lede">Click a reaction on the floating button to open History there. Filter by reaction, kind or site, and browse items grouped under the day they were saved.</p>
+        <p class="section-lede">Click any reaction on the floating button to open History there. Filter by reaction, kind, or site.</p>
         <div class="window history" aria-label="The history window">
           <div class="history-sidebar" id="history-sidebar"></div>
           <div class="history-main">
@@ -195,20 +195,20 @@
           </div>
         </div>
         <ul class="points points-row">
-          <li>Group by sitting, day, week, month, site or application, or switch to a sortable list view.</li>
-          <li>Press Command-R for Review mode: press 1–9 to move or copy, Delete to move to Trash, and Command-Z to undo.</li>
-          <li>Press Space for Quick Look, drag items out to any app, or search names, titles, addresses and saved text offline.</li>
+          <li><strong>Flexible views:</strong> group by sitting, day, week, month, site, or app, or switch to a sortable list.</li>
+          <li><strong>Review mode:</strong> press <kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>, then <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> to move or copy, <kbd class="shortcut" data-keys="delete">Delete</kbd> to Trash, and <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> to undo.</li>
+          <li><strong>Quick Look &amp; search:</strong> press <kbd class="shortcut" data-keys="space">Space</kbd> to preview, drag items into any app, or search titles, URLs, and saved text offline.</li>
         </ul>
       </section>
     </section>
 
     <section id="sites" aria-labelledby="sites-heading">
       <h2 id="sites-heading">Keep what you like across seven sites</h2>
-      <p class="section-lede">Connect the bundled Safari extension or Chromium extension so reactions given with each site's own controls land in <code>~/Universal Like Button</code>—with images, videos and text saved locally before posts vanish.</p>
+      <p class="section-lede">Connect the bundled Safari or Chromium extension so likes and saves across seven sites land in <code>~/Universal Like Button</code>—with local copies kept before posts vanish.</p>
       <div class="site-grid">
         <article class="site-card">
           <h3><span data-icon="heart"></span>X</h3>
-          <p>Likes (heart or <code>L</code>) and bookmarks (<code>B</code>). Saves full-size images, best-bitrate MP4 videos (up to 250 MB), or post text.</p>
+          <p>Likes (heart or <kbd class="shortcut" data-keys="l">L</kbd>) and bookmarks (<kbd class="shortcut" data-keys="b">B</kbd>). Saves full-size images, MP4 videos up to 250 MB, or post text.</p>
         </article>
         <article class="site-card">
           <h3><span data-icon="bookmark"></span>Bluesky</h3>
@@ -220,11 +220,11 @@
         </article>
         <article class="site-card">
           <h3><span data-icon="pin"></span>Pinterest</h3>
-          <p>Saved pins (English UI). Saves the pin's image.</p>
+          <p>Saved pins (English UI). Saves the pin image.</p>
         </article>
         <article class="site-card">
           <h3><span data-icon="movie"></span>YouTube</h3>
-          <p>Liked videos and Shorts. Saves a link with title and address.</p>
+          <p>Liked videos and Shorts. Saves a link with title and URL.</p>
         </article>
         <article class="site-card">
           <h3><span data-icon="brand-github"></span>GitHub</h3>
@@ -232,24 +232,24 @@
         </article>
         <article class="site-card">
           <h3><span data-icon="brand-discord"></span>Discord</h3>
-          <p>Right-click messages, media or embeds on <code>discord.com</code> to save transcripts and local attachment copies before links expire. Optional 🔖 reaction recording keeps Direct Messages excluded unless enabled.</p>
+          <p>Right-click messages, media, or embeds on <code>discord.com</code> for transcripts and local attachment copies. Optional 🔖 recording skips Direct Messages by default.</p>
         </article>
       </div>
       <ul class="points points-row">
-        <li>Un-reacting on a site moves its record to Trash while copies filed under your own button reactions stay untouched.</li>
-        <li>Drag one site's record onto another under Given Elsewhere to browse them together while folders remain separate on disk.</li>
-        <li>One switch turns site recording off everywhere. Count Posts Seen stays off by default and tracks daily counts only—never which posts.</li>
+        <li>Un-reacting on a site moves its copy to Trash while items filed under your own button reactions stay untouched.</li>
+        <li>Drag one site onto another under Given Elsewhere to browse them together while keeping separate folders on disk.</li>
+        <li>One switch turns site recording off everywhere. Count Posts Seen stays off by default and tallies daily counts only.</li>
       </ul>
 
       <section id="browser" class="sub-section" aria-labelledby="browser-heading">
         <div class="split-row is-reversed">
           <div class="section-words">
-            <h2 id="browser-heading">Bundled Safari extension &amp; right-click capture bar</h2>
-            <p class="section-lede">Enable the included Safari extension right from Safari Settings, or use the Chromium extension. Right-click media, links, posts, code blocks or papers—or press <code>Control-Shift-L</code>—to save straight from the pointer.</p>
+            <h2 id="browser-heading">Safari extension &amp; right-click capture bar</h2>
+            <p class="section-lede">Enable the included Safari extension in Safari Settings, or add the Chromium extension. Right-click anything—or press <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>—to save straight from the pointer.</p>
             <ul class="points">
-              <li><strong>Works on seven sites immediately:</strong> allow optional All sites access for the pointer bar everywhere else. Interactive editors like Figma, Google Docs and Miro are excluded by default; hold <code>Option</code> to bypass once or click <code>Hide on site</code>.</li>
-              <li><strong>Smart target switching:</strong> linked photos offer <code>Image</code> and <code>Link</code>; arXiv papers offer <code>Paper</code> and <code>PDF</code>; Hacker News offers <code>Article</code>, <code>Discussion</code> and <code>Comment</code>; code saves as fenced Markdown and quotes keep citations.</li>
-              <li><strong>Keyboard capture anywhere:</strong> press <code>Control-Shift-L</code> (<code>Alt-Shift-S</code> on Linux and Windows) on any tab—including PDFs—then <code>[</code> / <code>]</code> to switch targets and <code>1</code>–<code>9</code> to save.</li>
+              <li><strong>Seven sites out of the box:</strong> allow optional <strong>All sites</strong> access for the pointer bar everywhere else. Interactive editors like Figma, Google Docs, and Miro are skipped by default—hold <kbd class="shortcut" data-keys="opt" data-keys-other="alt">Option</kbd> to bypass once or click <strong>Hide on site</strong>.</li>
+              <li><strong>Smart targets:</strong> linked photos offer <strong>Image</strong> or <strong>Link</strong>, arXiv offers <strong>Paper</strong> or <strong>PDF</strong>, Hacker News splits <strong>Article</strong>, <strong>Discussion</strong>, and <strong>Comment</strong>, and code saves as Markdown.</li>
+              <li><strong>Keyboard capture anywhere:</strong> press <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd> on any tab (including PDFs), use <span class="key-group"><kbd class="shortcut" data-keys="[">[</kbd><span class="key-sep" aria-hidden="true">/</span><kbd class="shortcut" data-keys="]">]</kbd></span> to switch targets, and <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> to save.</li>
             </ul>
           </div>
           <div class="window browser" id="browser-window" aria-label="A browser window showing the pointer capture bar">
@@ -273,7 +273,7 @@
               </div>
               <div class="browser-controls">
                 <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">Right-click target, or show menu</button>
-                <button type="button" class="quiet-action" id="browser-keyboard-button" aria-haspopup="dialog" aria-expanded="false">Try keyboard capture (⌃⇧L)</button>
+                <button type="button" class="quiet-action" id="browser-keyboard-button" aria-haspopup="dialog" aria-expanded="false">Try keyboard capture <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd></button>
               </div>
               <div class="context-menu" id="context-menu" hidden></div>
             </div>
@@ -284,7 +284,7 @@
 
     <section id="profiles" aria-labelledby="profiles-heading">
       <h2 id="profiles-heading">Customize: starting setups &amp; reaction editor</h2>
-      <p class="section-lede">Pick a preset to adapt the live button, Finder folders and History instantly, then tailor up to nine reactions with your own names and symbols.</p>
+      <p class="section-lede">Pick a preset to update the live button, Finder folders, and History, then customize up to nine reactions.</p>
       <div class="profile-grid" id="profile-grid"></div>
       <div class="profile-detail" id="profile-detail" hidden>
         <div class="profile-detail-copy">
@@ -303,10 +303,10 @@
         <div class="split-row">
           <div class="section-words">
             <h2 id="reactions-heading">Reactions of your own</h2>
-            <p class="section-lede">Hold up to nine reactions shown as emoji or tinted Tabler icons. Every edit here updates the button, folders and History live.</p>
+            <p class="section-lede">Keep up to nine reactions as emoji or tinted Tabler icons. Edits here update the button, folders, and History live.</p>
             <ul class="points">
-              <li>In the Mac app you can also assign custom images, any emoji or Tabler icon, and drag reactions into order.</li>
-              <li>The first reaction is where the clipboard shortcut (<code>Control-Option-Command-L</code>) saves.</li>
+              <li>In the Mac app you can also add custom artwork and drag reactions into order.</li>
+              <li>The clipboard shortcut <kbd class="shortcut" data-keys="ctrl+opt+cmd+l">Control-Option-Command-L</kbd> saves to your first reaction.</li>
             </ul>
           </div>
           <div class="editor" id="editor">
@@ -330,12 +330,12 @@
 
     <section id="ai" aria-labelledby="ai-heading">
       <h2 id="ai-heading">Local AI &amp; read-only MCP</h2>
-      <p class="section-lede">Connect Claude Desktop, Claude Code, Cursor or local scripts over standard input and output with built-in <code>serve-mcp</code>—straight from your Finder folder, free and read-only.</p>
+      <p class="section-lede">Connect Claude Desktop, Claude Code, Cursor, or local scripts with built-in <code>serve-mcp</code>—straight from your Finder folder, free and read-only.</p>
       <pre class="mcp-snippet"><code>claude mcp add universal-like-button -- "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp</code></pre>
       <ul class="points points-row">
-        <li><span data-icon="terminal"></span> Five read-only tools (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>) plus <code>ulb://</code> resources including <code>ulb://digest/weekly</code> and three synthesis prompts.</li>
-        <li>Saved web text is wrapped as untrusted data, and cloud-evicted files are never downloaded during reads.</li>
-        <li>The server stays local on your Mac (or via <code>like-button-host serve-mcp</code> on Linux and Windows). Check any connected assistant's privacy policy before granting access.</li>
+        <li><span data-icon="terminal"></span> Five read-only tools (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>), <code>ulb://</code> resources, and three synthesis prompts.</li>
+        <li>Saved web text is marked as untrusted data, and cloud-evicted files are never downloaded during reads.</li>
+        <li>Runs locally on your Mac (or via <code>like-button-host serve-mcp</code> on Linux and Windows). Check any connected assistant's privacy policy before granting access.</li>
       </ul>
     </section>
 
@@ -343,7 +343,7 @@
       <div class="pro-header">
         <div class="pro-header-copy">
           <h2 id="pro-heading">Free on Mac, with optional&nbsp;$19&nbsp;Pro</h2>
-          <p class="section-lede">One personal offline key unlocks all 11 Pro tools on every Mac you use—no subscription, no account, and no license server calls.</p>
+          <p class="section-lede">One personal offline key unlocks all 11 Pro tools on every Mac you use—no subscription, account, or license server.</p>
         </div>
         <div class="release-control pro-action">
           <a class="primary-action" data-release-link="checkoutAddress"><span data-icon="key"></span>Get Pro ($19)</a>
@@ -354,11 +354,11 @@
       <div class="cards pro-cards">
         <article class="card">
           <h3><span data-icon="circle-check"></span>Free forever (open source)</h3>
-          <p>Floating button, Finder folders, seven-site archival, Safari extension, History, Review (<code>Command-R</code>), bookmark imports, JSONL <code>export</code>, and local stdio <code>serve-mcp</code>. Build <code>like-button-host</code> from source on Linux and Windows.</p>
+          <p>Floating button, Finder folders, seven-site archival, Safari extension, History, Review (<kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>), bookmark imports, JSONL <code>export</code>, and local <code>serve-mcp</code>. Build <code>like-button-host</code> from source on Linux and Windows.</p>
         </article>
         <article class="card">
           <h3><span data-icon="key"></span>Unified Pro · $19 one-time (macOS 14+)</h3>
-          <p>All 11 local power-user features in one unlock inside the official Mac app. Everything runs on your Mac, with optional link indexing and remote LLMs strictly off by default.</p>
+          <p>Unlocks all 11 local power tools inside the official Mac app. Everything runs on your Mac; optional link indexing and remote LLMs stay off by default.</p>
         </article>
       </div>
 
@@ -366,9 +366,9 @@
         <article class="card">
           <h3><span data-icon="scan"></span>Search &amp; Recall</h3>
           <ul class="pro-list">
-            <li>On-device Apple Vision OCR (images &amp; PDFs)</li>
+            <li>On-device Apple Vision OCR for images &amp; PDFs</li>
             <li>Local semantic search &amp; Related Items</li>
-            <li>Visual search (color, scene, dimensions) &amp; Near-Duplicate Resolver</li>
+            <li>Visual search (color, scene, size) &amp; Near-Duplicate Resolver</li>
             <li>On-device audio, video &amp; YouTube transcription</li>
           </ul>
         </article>
@@ -377,16 +377,16 @@
           <ul class="pro-list">
             <li>Obsidian &amp; Markdown vault bridge (<code>export-markdown</code>) &amp; offline <code>.md</code> snapshots</li>
             <li>Backlog Rescue (Scroll Rescue HUD + GitHub Stars &amp; Bluesky Likes sync)</li>
-            <li>Product Comparison, price history &amp; Archive Hygiene (<code>health</code>, link &amp; Wayback checks)</li>
+            <li>Product Comparison, price history &amp; Archive Hygiene (link &amp; Wayback checks)</li>
           </ul>
         </article>
         <article class="card">
           <h3><span data-icon="world-search"></span>Automation &amp; AI</h3>
           <ul class="pro-list">
             <li>Opt-in readable link &amp; GitHub README indexing (off by default)</li>
-            <li>Auto-Filing Rules (<code>rules</code>) &amp; weekly/monthly digests</li>
-            <li>Scoped MCP Context Packs &amp; localhost Streamable HTTP MCP</li>
-            <li>Ask Your Archive (<code>Command-K</code>) with local or opted-in remote LLMs</li>
+            <li>Auto-Filing Rules &amp; weekly/monthly digests</li>
+            <li>Scoped MCP Context Packs &amp; localhost HTTP MCP</li>
+            <li>Ask Your Archive (<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>) with local or opted-in remote LLMs</li>
           </ul>
         </article>
       </div>
@@ -397,27 +397,27 @@
       <div class="cards privacy-cards">
         <article class="card">
           <h3><span data-icon="cloud-off"></span>Your files, on your Mac</h3>
-          <p>Everything you save lives in <code>~/Universal Like Button</code> or the folder you choose. The app fetches media from sites you save from, checks GitHub for signed updates (toggleable in Settings → General), and sends saves to Discord only when you configure and trigger a webhook.</p>
+          <p>Everything lives in <code>~/Universal Like Button</code> or any folder you choose. The app fetches media you save, checks GitHub for signed updates (toggleable in Settings), and posts to Discord only when you trigger a configured webhook.</p>
         </article>
         <article class="card">
           <h3><span data-icon="lock"></span>Minimal macOS permissions</h3>
-          <p>Dragging onto the button needs no Accessibility or Screen Recording access. Saving into your home folder needs no protected-folder prompt. Speech Recognition is asked only if you enable on-device transcription for saved clips.</p>
+          <p>Saving needs no Accessibility, Screen Recording, or protected-folder access. Speech Recognition is requested only if you enable on-device transcription.</p>
         </article>
         <article class="card">
           <h3><span data-icon="puzzle"></span>Seven named sites, more only if allowed</h3>
-          <p>Content scripts run on X, YouTube, Reddit, GitHub, Bluesky, Pinterest and Discord. Other sites are read only if you enable All sites (switching away revokes that host permission) or invoke <code>Control-Shift-L</code> / <code>Alt-Shift-S</code>. Nothing runs in private windows.</p>
+          <p>Content scripts run on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord. Other sites are read only if you enable <strong>All sites</strong> (switching away revokes that host permission) or press <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>. Nothing runs in private windows.</p>
         </article>
         <article class="card">
           <h3><span data-icon="trash"></span>Nothing deleted for good</h3>
-          <p>Removing an item or reaction moves its file or folder to the Trash, and Command-Z puts moved or Trashed items back. Writes are staged and never overwrite another file.</p>
+          <p>Removing an item or reaction moves it to the Trash, and <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> puts it back. Writes are staged and never overwrite another file.</p>
         </article>
         <article class="card">
           <h3><span data-icon="database-off"></span>Rebuildable cache outside your store</h3>
-          <p>When Pro indexing is active, the local search index lives in your Mac's Caches folder—outside your store folder so iCloud and folder sync stay clean—and can be deleted and rebuilt anytime. Vision OCR and Speech Recognition run on device.</p>
+          <p>Pro's search index lives in macOS Caches—outside your store folder so iCloud sync stays clean—and can be deleted and rebuilt anytime. Vision OCR and Speech Recognition run on device.</p>
         </article>
         <article class="card">
           <h3><span data-icon="shield-check"></span>Opt-in networking &amp; offline keys</h3>
-          <p>Link and README indexing, Account Backfill, Wayback lookups, price refreshes and link audits never poll in the background. Optional Pro checkout uses Polar via <code>licenses@memorysynchub.com</code>; keys verify 100% offline inside the app.</p>
+          <p>Link and README indexing, Account Backfill, Wayback lookups, price refreshes, and link audits never poll in the background. Optional Pro checkout uses Polar via <code>licenses@memorysynchub.com</code>; keys verify 100% offline.</p>
         </article>
       </div>
       <details class="privacy-details">
@@ -427,7 +427,7 @@
           <li><strong>Site checks &amp; optional switches:</strong> On sites where reaction recording is enabled, the extension checks whether posts and readable reaction buttons are present and records only calendar days (never page addresses) in <code>site-checks.json</code>, warning after three days without a working button. Count Posts Seen stays off by default (and never runs on Discord). Note Where Copies Come From stays off by default, excludes Discord Direct Messages, and sends only the page's address, title and time—never what you copied.</li>
           <li><strong>Browser scope &amp; offline retry:</strong> Static content scripts run on the seven named sites (plus X's syndication embedding service, <code>cdn.syndication.twimg.com</code>, for streamed video URLs) and refresh open tabs on those sites when the extension updates. On-demand capture uses <code>activeTab</code> and reads only the target under the pointer or selection until you pick a reaction. The manifest declares <code>"incognito": "not_allowed"</code>. Keep the Mac app open when saving with the bundled Safari extension. Browser extension 0.1.132 or later can queue a reaction in your browser while the app is unreachable and retry for up to a week.</li>
           <li><strong>Keychain secrets, webhooks &amp; backfill:</strong> Released builds check a signed Sparkle update feed automatically (toggleable in Settings → General → Automatic) without sending history or user data. Optional Discord channel/thread webhook URLs and optional Pro Backlog Rescue API tokens (GitHub Stars, Bluesky Likes) live strictly in your macOS login keychain—never in store folders, <code>settings.json</code>, <code>export</code> or <code>serve-mcp</code>. Outbound Discord uploads strip embedded ULB metadata from PNG/JPEG images before sending directly to <code>discord.com</code> on an explicit send or bound-reaction drop. Pro-gated Scroll Rescue runs only when licensed and explicitly started while scrolling a Likes, Bookmarks or Saved page.</li>
-          <li><strong>Local AI, indexing &amp; optional Pro checkout:</strong> Local Apple Vision OCR and Speech Recognition run on device. The rebuildable search cache lives outside your store folder in macOS Caches. Opt-in readable link and GitHub README indexing (off by default), manual Wayback Machine lookups, manual price refreshes, manual link checks and manual Account Backfill use HTTPS-only redirects and block private network addresses, with zero background polling. Scoped MCP Context Packs, per-client bearer-token hashes and a local append-only read audit log live strictly on your Mac in Application Support (restricted to your user account and never transmitted). The optional warm Streamable HTTP MCP server stays off by default, binds strictly to <code>127.0.0.1</code>, rejects foreign <code>Origin</code>/<code>Host</code> headers and requires a bearer token. Ask Your Archive (<code>Command-K</code>) restricts local Ollama/LM Studio endpoints to loopback (<code>127.0.0.1</code> / <code>localhost</code>) unless you explicitly opt in to a remote LLM host. Optional $19 Pro checkout is handled by Polar with email key fulfillment from <code>licenses@memorysynchub.com</code>; activation verifies Ed25519 keys 100% offline with zero license-server calls.</li>
+          <li><strong>Local AI, indexing &amp; optional Pro checkout:</strong> Local Apple Vision OCR and Speech Recognition run on device. The rebuildable search cache lives outside your store folder in macOS Caches. Opt-in readable link and GitHub README indexing (off by default), manual Wayback Machine lookups, manual price refreshes, manual link checks and manual Account Backfill use HTTPS-only redirects and block private network addresses, with zero background polling. Scoped MCP Context Packs, per-client bearer-token hashes and a local append-only read audit log live strictly on your Mac in Application Support (restricted to your user account and never transmitted). The optional warm Streamable HTTP MCP server stays off by default, binds strictly to <code>127.0.0.1</code>, rejects foreign <code>Origin</code>/<code>Host</code> headers and requires a bearer token. Ask Your Archive (<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>) restricts local Ollama/LM Studio endpoints to loopback (<code>127.0.0.1</code> / <code>localhost</code>) unless you explicitly opt in to a remote LLM host. Optional $19 Pro checkout is handled by Polar with email key fulfillment from <code>licenses@memorysynchub.com</code>; activation verifies Ed25519 keys 100% offline with zero license-server calls.</li>
         </ul>
       </details>
       <p class="aside">This demo keeps changes in memory until you leave. The website uses cookieless Cloudflare Web Analytics for aggregate traffic and performance metrics. The Mac app has no analytics.</p>

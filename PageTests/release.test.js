@@ -217,6 +217,11 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
 
   assert.match(installSection, /brew install --cask fluffyrabbot\/tap\/universal-like-button/);
   assert.match(markup, /On iPhone\? Send this link to your Mac/);
+  assert.doesNotMatch(
+    markup,
+    /<code>(?:Command|Control|Option|Alt|Shift|Delete|Space)[^<]*<\/code>/i,
+    "keyboard shortcuts must use canonical <kbd data-keys> markup instead of <code>",
+  );
   assert.ok(demoSection, "missing #demo section in docs/index.html");
   assert.match(demoSection, /<source\s+src="demo\.mp4"\s+type="video\/mp4">/);
 });

@@ -665,5 +665,46 @@ for (const engine of engines) {
       assert.equal(await unknown.locator(".reaction-cell").count(), 5);
       await closePage(unknown);
     });
+
+    test(`shortcuts render as Tabler keycaps and auto-swap by visitor OS (${label})`, { skip }, async () => {
+      const mac = await openPage(width, server.origin, "", { platform: "MacIntel" });
+      const macCapture = mac.locator('#browser-keyboard-button kbd[data-keys="ctrl+shift+l"]');
+      assert.equal(await macCapture.getAttribute("data-hydrated"), "true");
+      assert.equal(await macCapture.getAttribute("data-active-keys"), "ctrl+shift+l");
+      assert.equal(await macCapture.getAttribute("title"), "Control-Shift-L");
+      assert.equal(await macCapture.locator(".visually-hidden").textContent(), "Control-Shift-L");
+      assert.equal(await macCapture.locator("kbd.key").count(), 3);
+      assert.equal(await macCapture.locator("kbd.key svg.icon").count(), 2);
+      assert.equal(await macCapture.locator("kbd.key").nth(2).textContent(), "L");
+      const macOption = mac.locator('#browser kbd[data-keys="opt"]');
+      assert.equal(await macOption.getAttribute("title"), "Option");
+      assert.equal(await macOption.locator("kbd.key svg.icon").count(), 1);
+      const macDelete = mac.locator('#history kbd[data-keys="delete"]');
+      assert.equal(await macDelete.getAttribute("title"), "Delete");
+      assert.equal(await macDelete.locator("kbd.key svg.icon").count(), 1);
+      await assertFitsWidth(mac, width);
+      await closePage(mac);
+
+      const linux = await openPage(width, server.origin, "", { platform: "Linux x86_64" });
+      const linuxCapture = linux.locator('#browser-keyboard-button kbd[data-keys="ctrl+shift+l"]');
+      assert.equal(await linuxCapture.getAttribute("data-hydrated"), "true");
+      assert.equal(await linuxCapture.getAttribute("data-active-keys"), "alt+shift+s");
+      assert.equal(await linuxCapture.getAttribute("title"), "Alt-Shift-S");
+      assert.equal(await linuxCapture.locator(".visually-hidden").textContent(), "Alt-Shift-S");
+      assert.equal(await linuxCapture.locator("kbd.key").count(), 3);
+      assert.equal(await linuxCapture.locator("kbd.key").nth(0).textContent(), "Alt");
+      assert.equal(await linuxCapture.locator("kbd.key svg.icon").count(), 1);
+      assert.equal(await linuxCapture.locator("kbd.key").nth(2).textContent(), "S");
+      const linuxOption = linux.locator('#browser kbd[data-keys="opt"]');
+      assert.equal(await linuxOption.getAttribute("data-active-keys"), "alt");
+      assert.equal(await linuxOption.getAttribute("title"), "Alt");
+      assert.equal(await linuxOption.locator("kbd.key").textContent(), "Alt");
+      // Mac-only desktop shortcuts remain canonical on non-Mac visitors.
+      const linuxReview = linux.locator('#history kbd[data-keys="cmd+r"]');
+      assert.equal(await linuxReview.getAttribute("title"), "Command-R");
+      assert.equal(await linuxReview.locator("kbd.key svg.icon").count(), 1);
+      await assertFitsWidth(linux, width);
+      await closePage(linux);
+    });
   }
 }

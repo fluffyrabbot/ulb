@@ -4,6 +4,7 @@
 
 import { BROWSER_SCENES } from "./demonstrationExamples.js";
 import { element, elementOf, iconElement, symbolElement } from "./elements.js";
+import { createKeyElement } from "./shortcuts.js";
 
 export function mountBrowserMenu({ doc, store, saveUnder }) {
   const browserPageElement = doc.querySelector(".browser-page");
@@ -80,13 +81,25 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
       element(doc, "div", { class: "capture-chips", role: "group", "aria-label": "Capture target" }, ...chips),
     ];
     if (isKeyboard) {
+      const hintChildren = scene.candidates.length > 1
+        ? [
+            createKeyElement(doc, "[", { ariaHidden: false }),
+            " / ",
+            createKeyElement(doc, "]", { ariaHidden: false }),
+            " switch · ",
+            createKeyElement(doc, "1", { ariaHidden: false }),
+            "–",
+            createKeyElement(doc, "9", { ariaHidden: false }),
+            " save",
+          ]
+        : [
+            createKeyElement(doc, "1", { ariaHidden: false }),
+            "–",
+            createKeyElement(doc, "9", { ariaHidden: false }),
+            " save",
+          ];
       stripChildren.push(
-        element(
-          doc,
-          "span",
-          { class: "capture-kbd-hint", "aria-hidden": "true" },
-          scene.candidates.length > 1 ? "[ / ] switch · 1–9 save" : "1–9 save",
-        ),
+        element(doc, "span", { class: "capture-kbd-hint", "aria-hidden": "true" }, ...hintChildren),
       );
     }
 

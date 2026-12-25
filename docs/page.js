@@ -12,16 +12,18 @@ import { mountReactionEditor } from "./ui/reactionEditor.js";
 import { mountProfileSwitcher } from "./ui/profileSwitcher.js";
 import { renderRelease } from "./ui/releaseBanner.js";
 import { mountSharedSet } from "./ui/sharedSet.js";
+import { hydrateShortcuts, isApplePlatform } from "./ui/shortcuts.js";
 
 function mountPage(doc = document, store = new DemonstrationStore(), win = window) {
   const platformHint = win.navigator?.platform || win.navigator?.userAgent || "";
   // Emoji are drawn by the visitor's system; only Apple's match the application's.
-  const defaultSymbolStyle = /Mac|iPhone|iPad/.test(platformHint) ? "emoji" : "icons";
+  const defaultSymbolStyle = isApplePlatform(win) ? "emoji" : "icons";
   store.symbolStyle = defaultSymbolStyle;
 
   for (const placeholder of doc.querySelectorAll("[data-icon]")) {
     placeholder.replaceChildren(iconElement(doc, placeholder.dataset.icon));
   }
+  hydrateShortcuts(doc, win);
 
   saveExamples(store);
   renderRelease(doc);
