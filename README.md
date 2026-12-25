@@ -14,6 +14,8 @@ The official download includes optional licensed tools. The free features work w
 
 ### Mac 0.5.1 (build 6) release candidate
 
+The Mac, Safari, and iOS targets in this source tree are prepared at 0.5.1 (build 6), which is not yet tagged or published on GitHub Releases. The download and release-notes links above stay pinned to the published 0.5.0 release, and `docs/release.js` holds `diskImageAddress: null` until 0.5.1 is published.
+
 For a first save, drop a file onto a reaction on the floating button. With the button hidden, copy some text and choose **Save Clipboard As** and a reaction from the menu bar. Use **Show History** to open the saved item or **Show in Finder** to browse its folder.
 
 Open **Getting Started…** from the menu bar or Settings → General. Choosing a card applies its settings immediately, including site recording. Reopening the window keeps your current choices. The last applied setup remains marked after you edit reactions. In General, **Reveal App in Finder** shows the copy you launched and **Show in Finder** opens the archive. This helps when a development build and the installed app share preferences and saved files.
