@@ -8,9 +8,15 @@ Drag a photo, link, file or passage onto a floating button on your Mac. Choose a
 
 **[Download free for Mac](https://github.com/fluffyrabbot/ulb/releases/download/v0.5.0/UniversalLikeButton-0.5.0.dmg)** · [Try the interactive demo](https://memorysynchub.com/universal-like-button/) · [Watch the walkthrough](docs/demo.mp4)
 
-The signed and notarized 0.5.0 release requires **Apple silicon and macOS 14 or later**. Open the disk image, drag Universal Like Button to Applications and launch it. No account or license is needed. To save from Safari, enable Universal Like Button in Safari → Settings → Extensions and allow the sites you choose. The Chrome Web Store listing is currently unavailable.
+The signed and notarized 0.5.0 release requires **Apple silicon and macOS 14 or later**. Open the disk image, drag Universal Like Button to Applications and launch it. No account or license is needed. On macOS, Homebrew cask installation targets the published release channel:
 
-The official download includes optional licensed tools. The free features work without a key. This repository builds the open-source edition. See [release notes and checksums](https://github.com/fluffyrabbot/ulb/releases/tag/v0.5.0) for the packaged version. The rest of this README describes the current source tree.
+```bash
+brew install --cask fluffyrabbot/tap/universal-like-button
+```
+
+To save from Safari, enable Universal Like Button in Safari → Settings → Extensions and allow the sites you choose. The Chrome Web Store listing is currently unavailable.
+
+The official download is one unified binary: all free features work without a key, and an optional **$19 one-time** offline key unlocks the 11 Pro tools (see [Privacy and Permission Model](#privacy-and-permission-model)). This repository builds the open-source edition with no license UI or proprietary modules. See [release notes and checksums](https://github.com/fluffyrabbot/ulb/releases/tag/v0.5.0) for the packaged version. The rest of this README describes the current source tree.
 
 ### Mac 0.5.1 (build 6) release candidate
 
@@ -48,11 +54,11 @@ The desktop button and History window target macOS 14+. The storage engine (`Lik
 
 ## Privacy and Permission Model
 
-- **Local files only (with optional explicit Discord webhooks and opt-in Pro backfill):** Items live in `~/Universal Like Button` (or your chosen folder). Shared host settings live in `settings.json`, per-browser connection timestamps in `browser-contacts.json`, optional daily rate tallies in `reaction-rates.json`, the days on which each site's reaction buttons were or were not found in `site-checks.json`, and in Pro v2: manual product price observations in `price-history.json`, filing rules/undo journal in `filing-rules.json` / `filing-rule-journal.json`, and Scoped MCP policy/token hashes/local append-only MCP read audit log in `mcp-policy.json`, `mcp-tokens.json`, and `mcp-audit.jsonl` (all `0o600`, strictly on disk and never transmitted) under Application Support (`~/.config/universal-like-button` on Linux, `%LOCALAPPDATA%\UniversalLikeButton` on Windows). When an offline Pro license is activated on macOS, the rebuildable `enrichment.sqlite` search index lives in your Mac's Caches folder (`~/Library/Caches/...`), strictly outside your store folder. Optional Discord channel/thread webhook URLs (`com.memorysynchub.universal-like-button.discord-webhooks`) and optional Pro Account Backfill API tokens (`com.memorysynchub.universal-like-button.backlog-token`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) are stored exclusively in the macOS login keychain—never in store folders, `settings.json`, `export`, or `serve-mcp`. Outbound Discord uploads strip embedded ULB PNG/JPEG provenance chunks and send directly to `discord.com` only on an explicit previewed Send (`⇧⌘D`) or drop onto a badged bound reaction. In Pro v2, the optional warm Streamable HTTP MCP server is off by default, binds strictly to `127.0.0.1`, enforces `Origin`/`Host` DNS-rebinding rejection, and requires a minted bearer token; Ask Your Archive (`⌘K`) restricts Ollama/LM Studio endpoints to loopback (`127.0.0.1` / `localhost`) unless you explicitly opt in to a remote host. No analytics or telemetry exist; other network access occurs only when downloading media you saved or reacted to, when you explicitly opt in to link/README indexing (off by default) or trigger manual Pro Account Backfill, manual **Refresh Prices Now**, manual **Audit Links Now**, or explicit **Wayback** lookup (all over SSRF/DNS-pinned `SafeFetch`, with zero background price or link-rot polling), or for Sparkle appcast checks in signed release builds (toggleable in Settings → General).
+- **Local files only (with optional explicit Discord webhooks, opt-in Pro indexing/LLM, and manual checks):** Items live in `~/Universal Like Button` (or your chosen folder). Shared host settings live in `settings.json`, per-browser connection timestamps in `browser-contacts.json`, optional daily rate tallies in `reaction-rates.json`, and the calendar days on which each site's reaction buttons were or were not found (never page addresses) in `site-checks.json`. When an offline Pro key is active inside the unified official Mac binary, the rebuildable search index lives in your Mac's Caches folder (`~/Library/Caches/...`), strictly outside your store folder, and optional Scoped MCP policy/token hashes, local append-only MCP read audit logs, manual price history, and filing rules/undo journals stay under Application Support (`0o600`, strictly on disk and never transmitted). Optional Discord channel/thread webhook URLs (`com.memorysynchub.universal-like-button.discord-webhooks`) and optional Pro Backlog Rescue API tokens (`com.memorysynchub.universal-like-button.backlog-token`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) are stored exclusively in the macOS login keychain—never in store folders, `settings.json`, `export`, or `serve-mcp`. Outbound Discord uploads strip embedded ULB PNG/JPEG provenance chunks and send directly to `discord.com` only on an explicit previewed Send (`⇧⌘D`) or drop onto a badged bound reaction. The optional warm Streamable HTTP MCP server is off by default, binds strictly to `127.0.0.1`, enforces `Origin`/`Host` DNS-rebinding rejection, and requires a minted bearer token; Ask Your Archive (`⌘K`) restricts Ollama/LM Studio endpoints to loopback (`127.0.0.1` / `localhost`) unless you explicitly opt in to a remote LLM host. Optional $19 Pro checkout uses Polar with email key fulfillment from `licenses@memorysynchub.com`; activation verifies Ed25519 keys 100% offline with zero license-server calls. No analytics or telemetry exist; other network access occurs only when downloading media you saved or reacted to, when you explicitly opt in to link/README indexing (off by default) or trigger manual Pro Account Backfill, manual **Refresh Prices Now**, manual **Audit Links Now**, or explicit **Wayback** lookup (all over SSRF/DNS-pinned `SafeFetch`, with zero background polling), or for Sparkle appcast checks in signed release builds (toggleable in Settings → General).
 - **Browser registration** is separate from extension activity. Use **Register** in Getting Started or Settings → Browser for the listed Chromium browsers. After moving the app, launch can repair an obsolete path. If another copy is still present, check its path before selecting **Use This Copy**. **Unregister** in Browser settings removes this copy’s registrations.
 - **macOS permissions:** Saving needs none: no Accessibility, no Screen Recording. **Start at login** (Getting Started and Settings → General, off until turned on) registers the application as a login item; where macOS holds it for approval, a guide beside System Settings ([PermissionGuide](https://github.com/fluffyrabbot/permissionguide)) says which switch to turn on under Login Items. The Pro build asks for Speech Recognition only from Getting Started, while its license unlocks transcription, and transcribes saved clips on this Mac alone (`requiresOnDeviceRecognition`); after a refusal the same guide leads to Privacy & Security → Speech Recognition.
 - **Scoped extension access:** Static content scripts run only on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord (`https://discord.com/*`), providing external-reaction recording and the unified right-click pointer capture bar (including Discord message transcripts, local downloads of expiring CDN attachments, and canonical message permalinks). On Discord, a reaction is recorded only when you click the trigger emoji (`🔖` by default, chosen in Settings → Site Recording), which adds a visible reaction on Discord; it is off after upgrading from a version without Discord, and Direct Messages are excluded from reaction recording and clipboard-origin attribution unless **Include Discord direct messages** is on. The manifest declares `"incognito": "not_allowed"` so the extension never runs in Incognito/private windows. Enabling the pointer capture bar across **All sites** uses `optional_host_permissions` (`http://*/*`, `https://*/*`), requested only when you opt in on the welcome page or popup; switching away from **All sites** in the popup revokes that host permission via `chrome.permissions.remove`. Interactive canvas/editor hosts (such as Figma, Google Docs, and Miro) are excluded by default and can be toggled per host from the bar or popup. Without all-sites access, right-click context menus and the on-demand keyboard capture shortcut (`⌃⇧L` on macOS, `Alt+Shift+S` elsewhere) still work everywhere via `contextMenus` and `activeTab`.
-- **Minimal background alarms:** Released store builds run no periodic polling while connected. Unpacked (`development`) extension installs check `manifest.json` every 30 seconds for live reload, and disconnected hosts retry every 30 seconds until reconnected. **Note where copies come from** (off by default) checks `NSPasteboard.changeCount` only when application focus changes or a clipboard save occurs, never reading clipboard contents until you save. **Count posts seen** (off by default) deduplicates daily impressions in volatile `storage.session` using 64-bit FNV-1a digests (capped at 10,000 keys/day) rather than storing post URLs, flushing only aggregate daily counts to `reaction-rates.json`. **Site checks** run only on a site where a reaction is recorded, 3, 10, and 30 seconds after a page opens and on the post the pointer rests on, looking for posts and for a reaction button the extension can read; the application receives only the site and what was found, at most once a day for each finding, and `site-checks.json` keeps calendar days, never addresses. After three such days without a working button, the popup and Settings → Site Recording say the site may have changed.
+- **Minimal background alarms:** Released store builds run no periodic polling while connected. Unpacked (`development`) extension installs check `manifest.json` every 30 seconds for live reload; disconnected hosts retry every 30 seconds until reconnected; reactions saved while the app could not be reached stay in `storage.local` (up to 500 for up to a week, excluding signed Discord attachment addresses) and retry once a minute via `alarms` until recorded; and `nativeMessaging` talks directly to the local app or `like-button-host` with no remote backend. **Note where copies come from** (off by default) checks `NSPasteboard.changeCount` only when application focus changes or a clipboard save occurs, never reading clipboard contents until you save. **Count posts seen** (off by default) deduplicates daily impressions in volatile `storage.session` using 64-bit FNV-1a digests (capped at 10,000 keys/day) rather than storing post URLs, flushing only aggregate daily counts to `reaction-rates.json`. **Site checks** run only on a site where a reaction is recorded, 3, 10, and 30 seconds after a page opens and on the post the pointer rests on, looking for posts and for a reaction button the extension can read; the application receives only the site and what was found, at most once a day for each finding, and `site-checks.json` keeps calendar days, never addresses. After three such days without a working button, the popup and Settings → Site Recording say the site may have changed.
 
 ## Build, Verify, and Package
 
@@ -105,7 +111,7 @@ On Linux, install from a release archive (requires no Swift runtime) or build `l
 
 ```sh
 mkdir -p "$HOME/.local/lib"
-tar -xzf universal-like-button-0.2.0-linux-x86_64.tar.gz -C "$HOME/.local/lib"
+tar -xzf universal-like-button-<version>-linux-x86_64.tar.gz -C "$HOME/.local/lib"
 "$HOME/.local/lib/universal-like-button/like-button-host" install
 ```
 
@@ -127,25 +133,6 @@ sh Scripts/verify-linux.sh
 powershell -ExecutionPolicy Bypass -File Scripts\verify-windows.ps1
 ```
 
-## Browser visits and saved items on macOS
-
-From this checkout, use the separate `browser-history` command to search visits alongside saved items. Choose a dedicated local folder outside your reaction store. Use a standalone database copy made after the browser has closed and written pending changes to disk. The reader uses only the selected file and never reads a companion write-ahead log.
-
-```sh
-archive="$HOME/Browser History"
-store="$HOME/Universal Like Button"
-swift run browser-history import "$archive" "Chrome Personal" "/path/to/copied/History"
-swift run browser-history visits "$archive" --search "sqlite" --limit 20
-swift run browser-history activity "$archive" "$store" --subject "https://example.org/page"
-swift run browser-history activity "$archive" "$store" --all > "$HOME/activity.jsonl"
-```
-
-The reader recognizes Chromium `History`, Firefox `places.sqlite` and Safari-family `History.db` schemas. Reuse the same label for later copies of one profile. Use distinct labels for different profiles, including different Chromium browsers. The command identifies repeated files by SHA-256 and repeated visits by browser family, normalized profile label and native ID. An inconsistent ID stops the import. Each copy is limited to 100 MiB, 250,000 accepted visits and 32 MiB of decoded address and title text.
-
-Queries return JSON Lines, newest first. The default is 50 events. Use `--limit` for 1 through 1,000 events or `--all` to stream every match. A visit's `sameSubject` lists saved items about that page or post. `capturedFromPage` lists other items captured there. Matching preserves the original visit addresses. If the archive changes during export, the command stops with an error. Discard partial output and run the query again.
-
-Keep the original numbered JSON Lines files together in the archive folder. They contain the full imported snapshots, including overlapping visits, and let the command reconstruct its SQLite index under `~/Library/Caches/UniversalLikeButton/BrowserHistory/`. Both the archive and the cache contain plaintext browsing data. Removing an archive folder alone leaves its cache behind. The cache directory can be deleted with the command stopped. The next query rebuilds the index for the selected archive. The History window, extension and MCP server continue to use the existing reaction store.
-
 ## CLI Export and Model Context Protocol (`serve-mcp`)
 
 On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button"`); on Linux and Windows, invoke `like-button-host`. Pass `--store <folder>` to read a specific folder instead of the configured store.
@@ -154,10 +141,10 @@ On macOS, invoke the app binary (`"/Applications/Universal Like Button.app/Conte
 # Stream all items newest-first as JSON Lines (id, file, reaction, kind, provenance, URLs, text, fileSize):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" export > items.jsonl
 
-# Search saved items (lexical + OCR/link text when indexed; add --semantic in Pro, or --color/--scene/--aspect/--min-width/--min-height and --entity-kind/--entity in Pro v2; --jsonl default or --markdown):
+# Search saved items (lexical + OCR/link text when indexed; in Pro add --semantic, --color/--scene/--aspect/--min-width/--min-height, or --entity-kind/--entity; --jsonl default or --markdown):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" search "shader" --reaction Love --limit 20 --markdown
 
-# Commands the Pro build adds (they are not in a build of this repository): related items, indexed OCR text, audio/video/YouTube transcripts, structured entities, archive health, digests & dry-run filing rules in Pro v2, incremental Obsidian/Markdown vault export:
+# Commands the unified official build adds when a Pro key is active (not present in a build of this repository): related items, indexed OCR text, audio/video/YouTube transcripts, structured entities, archive health, digests & dry-run filing rules, incremental Obsidian/Markdown vault export:
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" related "<item-id-or-uuid>" --limit 10
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" ocr "<item-id-or-uuid>"
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" transcript "<item-id-or-uuid>" --timestamps
@@ -173,12 +160,16 @@ like-button-host drain-media
 # Share disk blocks across content-identical copies on APFS / Btrfs / XFS (keeps separate files):
 "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" share-storage
 
-# Register the read-only local MCP server with Claude Code (free baseline; add --pack <name> or --http [--port <port>] in Pro v2):
+# Register the read-only local MCP server with Claude Code (free baseline; add --pack <name> or --http [--port <port>] in Pro):
 claude mcp add universal-like-button -- \
   "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp
 ```
 
-`serve-mcp` exposes five read-only tools (`reactions`, `sessions`, `items`, `item`, `related`), `ulb://` resources (`ulb://reactions`, `ulb://sessions/recent`, `ulb://digest/weekly`, `ulb://item/{id}`), and curated synthesis prompts (`synthesize_recent_sittings`, `compare_saved_products`, `research_brief_on_topic`) over stdio JSON-RPC 2.0 (or, in Pro v2, an opt-in `127.0.0.1` Streamable HTTP endpoint via `--http [--port <port>]` protected by `Origin`/`Host` validation and `0o600` per-client bearer tokens, and deny-by-default `--pack <name>` allowlists with best-effort secret/PII redaction and local `mcp-audit.jsonl` logging) and marks saved web content as untrusted data.
+`serve-mcp` exposes five read-only tools, four `ulb://` resources, and three curated synthesis prompts over stdio JSON-RPC 2.0 (or, with Pro, an opt-in `127.0.0.1` Streamable HTTP endpoint via `--http [--port <port>]` protected by `Origin`/`Host` validation and `0o600` per-client bearer tokens, and deny-by-default `--pack <name>` allowlists with best-effort secret/PII redaction and a local append-only audit log) and marks saved web content as untrusted data.
+
+- **Tools:** `reactions`, `sessions`, `items`, `item`, `related`.
+- **Free resources (`ulb://`):** `ulb://reactions`, `ulb://sessions/recent`, `ulb://digest/weekly`, and `ulb://item/{id}`.
+- **Free synthesis prompts:** `synthesize_recent_sittings`, `compare_saved_products`, and `research_brief_on_topic`.
 - `reactions`: lists button and external reactions with item counts plus *Given Elsewhere* groups.
 - `sessions`: summarizes contiguous 30-minute saving sittings newest-first (with time bounds, item counts, top reactions, top sites, kind counts, sample items, and optional `maxChars` response budget, excluding bulk archive imports by default).
 - `items`: searches items newest-first (or ranked by `relevance`) by `words`, `reaction` or `group`, `kind`, `site`, `application`, `since`, `until`, `limit` (default 25, max 200), `offset`, and optional `maxChars`, returning `total`, `matchedFields`, and match `snippet` (including OCR and opt-in extracted link text when Pro enrichment is active).
@@ -198,6 +189,9 @@ When a build supplies a semantic index (Pro), `items` with `sort: "relevance"` a
 | `Sources/CWindowsHost` | Windows C shim scoped strictly to `SafeFetch` and `LikeButtonHost`: per-user registry manifest keys (`advapi32`), parent browser executable lookup, and `GetAddrInfoW` DNS resolution (`ws2_32`). |
 | `Sources/LikeButtonHost` | Native Messaging v2 protocol, Safari App Group socket bridge (`SafariBridgeServer`/`SafariBridgeClient`), `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `StoreCommand` (`export`, `share-storage`, `search`), `AdditionalStoreCommand` (the public registration point through which a private build adds commands of its own), `ModelContextServer` (`serve-mcp`), and `LocalhostMCPServer` (`127.0.0.1` Streamable HTTP MCP). |
 | `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `share-storage`, `search`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
+| `Sources/BrowserHistory` | Standalone macOS library reading Chromium `History`, Firefox `places.sqlite`, and Safari `History.db` snapshots into a rebuildable cache outside the reaction store. |
+| `Sources/ArchiveQuery` | Joins imported browser visit archives with saved `ItemStore` items (`sameSubject` and `capturedFromPage`). |
+| `Sources/BrowserHistoryCommand` | Unbundled development CLI (`browser-history`) for querying local browser visits alongside saved items on macOS. |
 | `Sources/LikeButtonApplicationInterface` | `ApplicationAdditions`: what a private build adds to the macOS application (its `ProCapabilities`, its `AdditionalStoreCommand`s, and its `HistoryWindowAdditions`: commands placed in the History window, given the window as `HistoryWindowContext`, which present their own sheets), given to `runApplication(makeAdditions:)`. `MIT`, so that a private build is made against this module and never against the `GPL-3.0-only` application. |
 | `Sources/LikeButtonScriptGenerator` | Development-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` and `BrowserExtension/requestDefinition.js` from `BrowserRequest` (excluded from runtime app/host binaries). |
 | `Sources/LikeButtonScriptGeneratorCommand` | `like-button-script-generator` CLI entry point. |
@@ -219,3 +213,22 @@ Source files carry explicit `SPDX-License-Identifier` headers matching the direc
 
 **Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.
 Redistributed forks or modified builds must rename themselves and use a distinct bundle identifier and app icon.
+
+## Appendix: Unbundled `browser-history` CLI (macOS Development Tool)
+
+From a source checkout on macOS, the standalone `browser-history` command (not bundled in the desktop app, extension, or `serve-mcp`) searches imported browser visits alongside saved items. Choose a dedicated local folder outside your reaction store, and supply a standalone database copy made after the browser has closed and written pending changes to disk. The reader opens only the selected file and never reads a companion write-ahead log.
+
+```sh
+archive="$HOME/Browser History"
+store="$HOME/Universal Like Button"
+swift run browser-history import "$archive" "Chrome Personal" "/path/to/copied/History"
+swift run browser-history visits "$archive" --search "sqlite" --limit 20
+swift run browser-history activity "$archive" "$store" --subject "https://example.org/page"
+swift run browser-history activity "$archive" "$store" --all > "$HOME/activity.jsonl"
+```
+
+The reader recognizes Chromium `History`, Firefox `places.sqlite`, and Safari-family `History.db` schemas. Reuse the same label for later copies of one profile and distinct labels for different profiles. Repeated files are identified by SHA-256 and repeated visits by browser family, normalized profile label, and native ID; an inconsistent ID stops the import. Each copy is capped at 100 MiB, 250,000 accepted visits, and 32 MiB of decoded address and title text.
+
+Queries return JSON Lines, newest first (default 50 events; `--limit` for 1–1,000 or `--all` to stream every match). A visit's `sameSubject` lists saved items about that page or post; `capturedFromPage` lists other items captured there. Matching preserves the original visit addresses, and any archive change during export stops the command with an error.
+
+Keep the original numbered JSON Lines files together in the archive folder; they let the command reconstruct its SQLite index under `~/Library/Caches/UniversalLikeButton/BrowserHistory/`. Both the archive and the cache contain plaintext browsing data; delete the cache directory when the command is stopped to remove it.

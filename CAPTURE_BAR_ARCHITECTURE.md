@@ -1,6 +1,6 @@
 # Pointer Capture Bar Architecture
 
-This specification defines the unified configuration, candidate-resolution pipeline, UX anatomy, and protocol contract for Universal Like Button's left-hand browser pointer capture bar (`BrowserExtension/captureBar.js` and `BrowserExtension/captureDetectors.js`).
+This specification defines the unified configuration, candidate-resolution pipeline, UX anatomy, and protocol contract for Universal Like Button's left-hand browser pointer capture bar (`BrowserExtension/captureBar.js`, `BrowserExtension/captureDetectors.js`, and its helper modules `captureDOM.js`, `captureText.js`, `captureProduct.js`, and `captureReading.js`).
 
 ## Design Goals
 
@@ -31,7 +31,7 @@ Shared enum raw values, preset mappings, default excluded hosts, and defaults ar
 | `siteScope` | `"all-sites"` \| `"integrated-sites-only"` \| `"disabled"` | Where the pointer bar is permitted to run. `"all-sites"` dynamically registers `captureBar.js` across `http://*/*` and `https://*/*` whenever browser host permission is granted. `"integrated-sites-only"` restricts the bar to the seven statically bundled site adapters without requiring optional host permissions. |
 | `availability` | `"everywhere"` \| `"content-only"` \| `"media-and-selections"` \| `"custom"` | High-level coverage preset determining `enabledTargets`. |
 | `enabledTargets` | Subset of `["media", "selection", "posts-and-cards", "links", "blocks", "page"]` | Canonical ordered list of enabled target families. Setting a non-`"custom"` `availability` resets `enabledTargets` to that preset. Toggling individual targets recomputes `availability` to the matching preset or `"custom"`. |
-| `orientation` | `"horizontal"` \| `"vertical"` | Row or column layout of the reaction strip. Replaces legacy top-level `reactionBarOrientation`. |
+| `orientation` | `"horizontal"` \| `"vertical"` | Row or column layout of the reaction strip. |
 | `modifierBehavior` | `"suppress-with-option"` \| `"require-option"` \| `"always"` | Interaction with the Option/Alt key on right-click. Default `"suppress-with-option"` keeps normal right-clicks liberal while letting Option+Right-click bypass the bar for a single click. |
 | `hostRules` | Map of normalized lowercase hostname -> `"excluded"` \| `"included"` | Per-host overrides evaluated before built-in editor exclusions (`docs.google.com`, `figma.com`, `miro.com`, `canva.com`, `overleaf.com`, `vscode.dev`, `github.dev`, `excalidraw.com`, etc.). Bounded to 500 entries. |
 
@@ -88,13 +88,13 @@ At most four candidates are presented in the context strip.
 - **Context strip:** Compact header directly above the reaction cells displaying the active candidate chip (with discriminator) and any secondary candidate chips. Clicking a reaction immediately saves the active candidate. Clicking another chip switches the active candidate without closing the bar. Trailing actions keep the explicit `Hide on site` button (`aria-label="Hide on <host>"`, recording `hostRules[host] = "excluded"` in one click) separate from the `×` close button (`Close`), which dismisses the bar without changing site rules.
 - **Reaction strip:** Preserves 52×52px cells in horizontal row or vertical column orientation, hover/focus ring, saved confirmation highlight, and status pill. When focused, `[` / `]` (or `ArrowLeft` / `ArrowRight` on chips) cycles between capture candidates, keys `1`–`9` save directly under the corresponding reaction, and `Escape` dismisses (restoring prior focus after keyboard invocation).
 - **Spatial anchoring:** Anchors to the left of the pointer (`x - MARGIN - width`), flipping right if near the left viewport edge. When `viewportWidth - x < 260` (where Chromium flips its native OS context menu to the left of the pointer), anchors **above** the pointer (`y - MARGIN - height`, or **below** if near the top edge) so the native menu never covers the bar. Always clamps within viewport margins including 320px viewports.
-- **Keyboard capture (`open-capture-bar`):** Pressing `⌃⇧L` on macOS (`Alt+Shift+S` elsewhere) triggers `chrome.commands.onCommand` in `background.js`. If `captureBar.js` is already loaded in the active tab, it opens immediately; otherwise `background.js` injects `siteScriptCommon.js`, `captureDetectors.js`, and `captureBar.js` on demand via Chromium's temporary `activeTab` permission (working on any web page without broad host permissions, including PDF viewer tabs where Chromium's PDF plugin consumes pointer right-clicks). `resolveKeyboardCandidates` targets the active selection, focused element, or page, centers the bar on the anchor, shows a compact `[ / ] switch · 1–9 save` hint when multiple candidates exist, and focuses the first reaction so `[` / `]` and `1`–`9` complete the save hands-free.
+- **Keyboard capture (`open-capture-bar`):** Pressing `⌃⇧L` on macOS (`Alt+Shift+S` elsewhere) triggers `chrome.commands.onCommand` in `background.js`. If `captureBar.js` is already loaded in the active tab, it opens immediately; otherwise `background.js` injects `siteScriptCommon.js`, `captureDOM.js`, `captureText.js`, `captureProduct.js`, `captureReading.js`, `captureDetectors.js`, and `captureBar.js` on demand via Chromium's temporary `activeTab` permission (working on any web page without broad host permissions, including PDF viewer tabs where Chromium's PDF plugin consumes pointer right-clicks). `resolveKeyboardCandidates` targets the active selection, focused element, or page, centers the bar on the anchor, shows a compact `[ / ] switch · 1–9 save` hint when multiple candidates exist, and focuses the first reaction so `[` / `]` and `1`–`9` complete the save hands-free.
 
 ## 4. Protocol v2 Extensions
 
 ### `set-capture-bar-configuration`
 
-Replaces `set-reaction-bar-orientation`. Accepts a partial `captureBar` patch object so macOS Settings, the popup, and one-click per-host mute can update fields atomically under `HostSettingsStore`'s `FileLock`:
+Replaces legacy `set-reaction-bar-orientation`. Accepts a partial `captureBar` patch object so macOS Settings, the popup, and one-click per-host mute can update fields atomically under `HostSettingsStore`'s `FileLock`:
 
 ```json
 {
@@ -123,7 +123,18 @@ At least one patch field must be present; `hostRule.policy: null` removes an exp
 
 ### `HostState.captureBar`
 
-Replaces `HostState.reactionBarOrientation`. Every `BrowserReply.state` carries the full normalized `captureBar` configuration object.
+Every `BrowserReply.state` carries the full normalized `captureBar` configuration object.
+
+### Helper Modules
+
+| File | Responsibility |
+| --- | --- |
+| `BrowserExtension/captureDOM.js` | Shared DOM helpers, visibility/editable guards, URL normalization, and bounded element traversal. |
+| `BrowserExtension/captureText.js` | Selection, fenced Markdown code blocks, blockquotes with citations, and rendered article prose extraction (`extractLiveArticleText`). |
+| `BrowserExtension/captureProduct.js` | Zero-permission `Product` recognizer parsing Microdata, Schema.org JSON-LD `Product`/`ProductGroup`, OpenGraph product tags, and marketplace URL canonicalization. |
+| `BrowserExtension/captureReading.js` | Zero-permission reading/research recognizers (Hacker News, arXiv & Highwire Press papers, PDFs, Substack, MediaWiki + Wikimedia raster upgrades, TV Tropes, Stack Exchange, Discourse). |
+| `BrowserExtension/captureDetectors.js` | Orchestrates Tier 1A site adapters and Tier 1B helper modules into deduplicated, ranked `CaptureCandidate` lists (max 4). |
+| `BrowserExtension/captureBar.js` | Shadow DOM pointer/keyboard capture UI, candidate chip strip, focus management, and viewport-safe anchoring. |
 
 ## 5. Site Recognizer Architecture and Admission Criteria
 

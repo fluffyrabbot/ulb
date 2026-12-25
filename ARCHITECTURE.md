@@ -141,7 +141,7 @@ The application saves what a person chose to save: a click, a key, a drag, a pas
 - Site scripts act only on trusted events (`event.isTrusted`), and record a site's reaction only after its control has settled into the opposite state. The extension does not run in private windows (`"incognito": "not_allowed"`).
 - Scroll Rescue does nothing on a page (no element, no observer) unless the host lists `list-external-keys`, which only the private build offers.
 - Noting where a copy came from reads only the pasteboard's change count, on application switches and copy events, never its contents, and runs no timer (`ClipboardOriginController`).
-- The extension's worker caches the reaction menu by revision and sets no periodic alarm.
+- The extension's worker caches the reaction menu by revision and runs no periodic polling while connected; it sets alarms only to flush batched daily post counts (when enabled), retry disconnected native-host connections, resend reactions queued while the app was unreachable (once a minute until recorded, up to a week), and check unpacked `manifest.json` updates in `development` installs.
 
 ### 11. The open core is whole, and the private build enters by one door
 
@@ -188,4 +188,4 @@ The extension and the core are written in two languages and must agree. Where th
 - [SCALING_AND_EXPANSION_ARCHITECTURE.md](SCALING_AND_EXPANSION_ARCHITECTURE.md): the catalog cache, search indexing, and the Safari, iOS and media plans.
 - [RELEASE.md](RELEASE.md): signing, notarization, packaging and the Chrome Web Store.
 - [docs/business-posture.md](docs/business-posture.md): what is free, what is paid, and where each lives.
-- [docs/discord-integration.md](docs/discord-integration.md): the Discord integration and its constraints.
+- [DISCORD_ARCHITECTURE.md](DISCORD_ARCHITECTURE.md): the Discord integration and its constraints.

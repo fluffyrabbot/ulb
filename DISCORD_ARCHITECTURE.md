@@ -1,10 +1,12 @@
 # Discord Integration Architecture and Design
 
-This specification defines how Universal Like Button (`ulb`) integrates with Discord across three dependency-ordered milestones while preserving plain-folder storage, zero hosted infrastructure, explicit user gestures, and the open-core posture declared in [business-posture.md](business-posture.md).
+> **Status: Shipped.** Milestones 1–3 are implemented in the repository; this document is retained as the architecture and security-constraints reference.
+
+This specification defines how Universal Like Button (`ulb`) integrates with Discord across three dependency-ordered milestones while preserving plain-folder storage, zero hosted infrastructure, explicit user gestures, and the open-core posture declared in [docs/business-posture.md](docs/business-posture.md).
 
 ## 1. Governing Invariants and Commercial Boundary
 
-Every Discord capability in this specification obeys six non-negotiable constraints from [ARCHITECTURE.md](../ARCHITECTURE.md), [CAPTURE_BAR_ARCHITECTURE.md](../CAPTURE_BAR_ARCHITECTURE.md), [RELEASE.md](../RELEASE.md), and [business-posture.md](business-posture.md):
+Every Discord capability in this specification obeys six non-negotiable constraints from [ARCHITECTURE.md](ARCHITECTURE.md), [CAPTURE_BAR_ARCHITECTURE.md](CAPTURE_BAR_ARCHITECTURE.md), [RELEASE.md](RELEASE.md), and [docs/business-posture.md](docs/business-posture.md):
 
 1. **Plain Finder folders remain the sole canonical store:** Discord is an edge input or an explicit outbound destination, never a database, sync authority, or mirror target.
 2. **Zero backend accounts and `cost_class: zero-local`:** No hosted Discord bot, OAuth application server, or cloud relay is operated by Memory Sync Hub LLC. All network traffic goes directly from the user's machine to Discord endpoints through `SafeFetch`.
@@ -13,7 +15,7 @@ Every Discord capability in this specification obeys six non-negotiable constrai
    - Webhook URLs and tokens live exclusively in the macOS login keychain (never in `settings.json`, never inside Finder store folders, never in `.reaction.json`, never in `export` or `serve-mcp`, and never passed via subprocess `argv`).
    - Signed Discord attachment tokens (`ex`, `is`, `hm`) exist strictly in memory during an active fetch and are never persisted to Finder files, `.webloc`/`.url` targets, extended attributes, PNG `iTXt` / JPEG `COM` chunks, `PendingMediaQueue` disk JSON, JSONL `export`, or MCP output.
    - Outbound media uploads strip embedded ULB provenance chunks (`iTXt` / `COM`) before leaving the machine so private capture context (such as DM permalinks, source applications, or page titles) cannot leak inside image bytes.
-5. **Truthful privacy disclosures:** Enabling outbound Discord webhooks changes the app's network boundary; [index.html](index.html), [README.md](../README.md), [RELEASE.md](../RELEASE.md), and Chrome Web Store user-data disclosures must be updated in lockstep before release.
+5. **Truthful privacy disclosures:** Enabling outbound Discord webhooks changes the app's network boundary; [docs/index.html](docs/index.html), [README.md](README.md), [RELEASE.md](RELEASE.md), and Chrome Web Store user-data disclosures must be updated in lockstep before release.
 6. **Open-core scope:** All three milestones ship in the MIT / GPL-3.0-only open-core repository with zero `ProCapabilities` gating.
 
 ## 2. System Overview
@@ -133,7 +135,7 @@ Electron Discord supplies different pasteboard representations depending on the 
 
 ### 3.4 Offline Discord Archive Importer (`LikeButtonCore` + `LikeButtonMacOS`)
 
-Extend `ArchiveImportFormat` in [ImportTypes.swift](../Sources/LikeButtonCore/Import/ImportTypes.swift), `ArchiveImporter` in [ArchiveImporters.swift](../Sources/LikeButtonCore/Import/ArchiveImporters.swift), and [ArchiveImportCoordinator.swift](../Sources/LikeButtonCore/Import/ArchiveImportCoordinator.swift):
+Extend `ArchiveImportFormat` in [ImportTypes.swift](Sources/LikeButtonCore/Import/ImportTypes.swift), `ArchiveImporter` in [ArchiveImporters.swift](Sources/LikeButtonCore/Import/ArchiveImporters.swift), and [ArchiveImportCoordinator.swift](Sources/LikeButtonCore/Import/ArchiveImportCoordinator.swift):
 
 - **Format case:** `ArchiveImportFormat.discordArchiveJSON` (`title: "Discord Channel Export"`).
 - **Supported archive producers (labeled distinctly in UI):**
@@ -149,8 +151,8 @@ Extend `ArchiveImportFormat` in [ImportTypes.swift](../Sources/LikeButtonCore/Im
 
 Before shipping Milestone 1:
 
-1. [BrowserExtension/manifest.json](../BrowserExtension/manifest.json): add `"https://discord.com/*"`, set `"incognito": "not_allowed"`, and shorten `"description"` below 132 characters (`Scripts/package-extension.mjs`). Exercise an extension upgrade from the previous manifest version, including withheld-permission recovery.
-2. [RELEASE.md](../RELEASE.md), [README.md](../README.md), and [index.html](index.html): update site counts (6 → 7), document Discord trigger-emoji capture, DM defaults and exceptions, optional attachment downloads, and prepare the CWS Developer Dashboard user-data disclosure for locally processed website content and personal communications.
+1. [BrowserExtension/manifest.json](BrowserExtension/manifest.json): add `"https://discord.com/*"`, set `"incognito": "not_allowed"`, and shorten `"description"` below 132 characters (`Scripts/package-extension.mjs`). Exercise an extension upgrade from the previous manifest version, including withheld-permission recovery.
+2. [RELEASE.md](RELEASE.md), [README.md](README.md), and [docs/index.html](docs/index.html): update site counts (6 → 7), document Discord trigger-emoji capture, DM defaults and exceptions, optional attachment downloads, and prepare the CWS Developer Dashboard user-data disclosure for locally processed website content and personal communications.
 3. Update all hardcoded 6-site assertions and fixtures in lockstep: `BrowserExtensionTests/xMedia.test.js`, `BrowserExtensionTests/protocol.test.js`, `BrowserExtensionTests/contract.test.js`, `PageTests/release.test.js`, `Tests/LikeButtonCoreTests/ExternalReactionSiteTests.swift`, and `Sources/LikeButtonCore/Domain/ArchiveProfile.swift` (*"All 6 sites"* → *"All 7 sites"*).
 
 ---
@@ -172,7 +174,7 @@ Milestone 2 ships in two ordered sub-stages: **M2A** (Keychain custody, `SafeFet
   - Bindings saved by version 0.5 and earlier were keyed by `StoreLocation.comparablePath` plus the folder's device and inode. They are still read for the store in that folder, and are replaced by the identity key when next set or cleared.
   - Switching stores in `ApplicationParts.switchStore(to:)` or deleting/replacing a reaction in `ReactionSetChange` never transfers a webhook binding onto another store's standard reaction (`heart`, `bookmark`, etc.). A store without an identity, such as one whose `.store.json` is still in the cloud, has no bindings that apply until it has one.
 - **macOS Keychain contract (matching non-sandboxed Hardened Runtime):**
-  - Uses the standard file-based macOS login keychain (`kSecClassGenericPassword`, default keychain—*not* the data-protection keychain and *not* `kSecAttrAccessibleAfterFirstUnlock`, which requires provisioning/entitlements absent from non-sandboxed Developer ID builds in [RELEASE.md](../RELEASE.md)).
+  - Uses the standard file-based macOS login keychain (`kSecClassGenericPassword`, default keychain—*not* the data-protection keychain and *not* `kSecAttrAccessibleAfterFirstUnlock`, which requires provisioning/entitlements absent from non-sandboxed Developer ID builds in [RELEASE.md](RELEASE.md)).
   - Keychain retrieval lives strictly inside `LikeButtonMacOS` GUI send paths—never linked or invoked by `like-button-host`, CLI `export`, `serve-mcp`, or native-messaging dispatch.
   - Handles `errSecInteractionNotAllowed`, `errSecAuthFailed`, `errSecUserCanceled`, and ad-hoc contributor rebuild (`APPLE_SIGNING_IDENTITY=-`) ACL denials explicitly with a user-visible re-authorization/re-save prompt.
   - Linux and Windows preserve `discordWebhooks` and `reactionWebhookBindings` via `HostSettings`'s unknown-field round-trip and keep outbound webhook sending unavailable until native OS secret stores and in-process TLS POST transports exist.
@@ -278,8 +280,8 @@ Built directly on `SessionClustering` and History's visible section model (pure 
 ### 4.7 Privacy Disclosure Synchronization for Outbound Webhooks
 
 Before enabling Milestone 2 in any release:
-- Update [index.html](index.html) (replacing *"nothing else leaves your Mac"* with an accurate statement that items remain strictly local unless the user explicitly invokes an outbound Discord webhook send or drops onto a configured outbound reaction).
-- Update [README.md](../README.md) Privacy and Permission Model and [RELEASE.md](../RELEASE.md) to document macOS Keychain webhook storage and direct `discord.com` webhook delivery.
+- Update [docs/index.html](docs/index.html) (replacing *"nothing else leaves your Mac"* with an accurate statement that items remain strictly local unless the user explicitly invokes an outbound Discord webhook send or drops onto a configured outbound reaction).
+- Update [README.md](README.md) Privacy and Permission Model and [RELEASE.md](RELEASE.md) to document macOS Keychain webhook storage and direct `discord.com` webhook delivery.
 
 ---
 
@@ -287,7 +289,7 @@ Before enabling Milestone 2 in any release:
 
 ### 5.1 Discord Custom Emoji to `.reaction.png` Artwork (`ReactionRow` + `ReactionArtwork`)
 
-- **Correct UI & storage seam:** Accept dropped/pasted `https://cdn.discordapp.com/emojis/<snowflake>.{png,webp,gif}` URLs on the existing artwork drop target in [ReactionRow.swift](../Sources/LikeButtonMacOS/Settings/ReactionRow.swift) (and an optional URL paste field in `SymbolPicker`), feeding verified bytes through the existing `ReactionArtwork` → `ReactionCatalog.setPicture` → `ReactionRepository.setImage` coordinated write pipeline (which replaces `.reaction.png` under store lock and updates the Finder folder icon—not `ExclusiveRename` item placement).
+- **Correct UI & storage seam:** Accept dropped/pasted `https://cdn.discordapp.com/emojis/<snowflake>.{png,webp,gif}` URLs on the existing artwork drop target in [ReactionRow.swift](Sources/LikeButtonMacOS/Settings/ReactionRow.swift) (and an optional URL paste field in `SymbolPicker`), feeding verified bytes through the existing `ReactionArtwork` → `ReactionCatalog.setPicture` → `ReactionRepository.setImage` coordinated write pipeline (which replaces `.reaction.png` under store lock and updates the Finder folder icon—not `ExclusiveRename` item placement).
 - **Bounded fetch & decode:**
   - Validate strict `https://cdn.discordapp.com/emojis/<17-20_digit_snowflake>.(png|webp|gif)` host/path.
   - Append `?size=128` on fetch and enforce a dedicated **5 MiB streaming byte cap** (passing a custom byte cap into `SafeFetch`, not inheriting `MediaDownloader`'s 50 MiB image limit).
@@ -295,7 +297,7 @@ Before enabling Milestone 2 in any release:
 
 ### 5.2 Shareable `ReactionSet` Discord Formatting
 
-- **Copy for Discord on the existing share card (`ReactionPicker.swift`):** Add a **Copy for Discord** button alongside existing link copy and **Copy Picture** actions. Formats the `ReactionSet`'s registry reactions plus an explicit custom-reaction count (matching `ReactionSet`'s real data model, which intentionally omits custom names/images), neutralizes any mention-like tokens, and appends `https://memorysynchub.com/universal-like-button/#set=<code>`.
+- **Copy for Discord on the existing share card (`ReactionPicker.swift`):** Add a **Copy for Discord** button alongside existing link copy and **Copy Picture** actions. Formats the `ReactionSet`'s registry reactions plus an explicit custom-reaction count (matching `ReactionSet`'s real data model, which intentionally omits custom names/images), neutralizes any mention-like tokens, and appends the shared reaction-set fragment link on `memorysynchub.com/universal-like-button/` (`#set=<code>`).
 - **Static Open Graph metadata (`docs/index.html`):** Ensure `docs/index.html` carries accurate generic `og:title`, `og:description`, `og:image`, and `theme-color` tags (since `#set=<code>` is a URL fragment, all shared set links unfurl the same static page; users wanting a visual card of their exact set use existing **Copy Picture**). Deep links preserve the preview-before-confirm invariant.
 
 ---
@@ -321,7 +323,7 @@ Before enabling Milestone 2 in any release:
 
 - **BYO-token bot inbox puller:** Managing long-lived Discord bot tokens and channel polling belongs outside core `ulb`. Users who want cross-device mobile capture before Milestone 4's iOS Share Sheet can run an external self-hosted script writing plain files into `~/Universal Like Button/<Reaction>/` (detected automatically by `FSEventStream`).
 - **Self-bots or user-token automation:** Violates Discord's Terms of Service and puts user accounts at risk.
-- **Hosted ULB Discord bot or cloud relay:** Violates `cost_class: zero-local` and local data custody in [business-posture.md](business-posture.md).
+- **Hosted ULB Discord bot or cloud relay:** Violates `cost_class: zero-local` and local data custody in [docs/business-posture.md](docs/business-posture.md).
 - **Passive channel mirroring or background history sync:** Contradicts ULB's explicit, per-gesture curation model.
 - **Forum/media post creation (`thread_name`) via webhooks:** Out of scope for M2; users target existing channels or threads (`?thread_id=`).
 

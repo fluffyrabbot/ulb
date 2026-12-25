@@ -26,7 +26,7 @@ By submitting a contribution to these directories, you agree to license your con
 
 ## Scoped CLA for `Sources/LikeButtonMacOS/**`, `Sources/LikeButtonShare/**`, `Application/**`, and `iOS/**`
 
-`Sources/LikeButtonMacOS/`, `Sources/LikeButtonShare/`, `Application/`, and `iOS/` are licensed under `GPL-3.0-only` ([LICENSE](LICENSE)). Official Universal Like Button distributions (`LikeButtonPro` and Setapp builds) link the native app shells against proprietary licensing/recall modules and therefore require a lightweight, scoped CLA **only** when a contribution touches `Sources/LikeButtonMacOS/**`, `Sources/LikeButtonShare/**`, `Application/**`, or `iOS/**`.
+`Sources/LikeButtonMacOS/`, `Sources/LikeButtonShare/`, `Application/`, and `iOS/` are licensed under `GPL-3.0-only` ([LICENSE](LICENSE)). Official Universal Like Button distributions (official commercial builds) link the native app shells against proprietary licensing/recall modules and therefore require a lightweight, scoped CLA **only** when a contribution touches `Sources/LikeButtonMacOS/**`, `Sources/LikeButtonShare/**`, `Application/**`, or `iOS/**`.
 
 If your change can be split between `MIT` paths and `GPL-3.0-only` application paths, keeping those changes in separate commits or pull requests ensures `MIT` contributions require no CLA.
 
@@ -36,7 +36,7 @@ By submitting a contribution that modifies `Sources/LikeButtonMacOS/**`, `Source
 
 1. You retain copyright in your contribution and license it under `GPL-3.0-only`.
 2. You are legally entitled to grant this license (and, where applicable, have obtained any necessary employer or school clearance).
-3. You grant **Memory Sync Hub LLC** a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, modify, and distribute your contribution in official Universal Like Button (`LikeButtonPro` / Setapp) builds alongside `GPL-3.0-only`.
+3. You grant **Memory Sync Hub LLC** a perpetual, worldwide, non-exclusive, royalty-free, irrevocable license to use, modify, and distribute your contribution in official commercial builds of Universal Like Button alongside `GPL-3.0-only`.
 
 For pull requests touching `Sources/LikeButtonMacOS/**`, `Sources/LikeButtonShare/**`, `Application/**`, or `iOS/**`, include the line below in the pull request description:
 

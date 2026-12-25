@@ -5,7 +5,7 @@ This document covers reproducible builds, code signing, packaging, and Chrome We
 ## Open-Source & Official Builds
 
 - Everything in the core desktop application, browser extension, CLI/MCP host, and storage core builds directly from this repository (`ProCapabilities.openSource`).
-- Official signed macOS releases can optionally link an external module that gives `ApplicationAdditions` (its `ProCapabilities`, the store commands it adds, and the commands and sheets it adds to the History window, declared in the `MIT` `LikeButtonApplicationInterface`) to `runApplication(makeAdditions:)`, using `Scripts/package-macos.mjs` (`--repo-dir`, `--project-name`, `--scheme`, `--license-public-key`).
+- Official signed macOS releases link the sibling `ulb-pro` module (`ApplicationAdditions`: its `ProCapabilities`, added store commands, and History window commands/sheets declared in `MIT` `LikeButtonApplicationInterface`) into `runApplication(makeAdditions:)` using `Scripts/package-macos.mjs` (`--repo-dir`, `--project-name`, `--scheme`, `--license-public-key`). That produces one unified binary where all free features work without a key and an optional `$19` one-time offline Ed25519 key unlocks the 11 Pro tools.
 - Built directly from this repository, the app has no license UI, no background OCR/link indexing, and no external license-server dependencies.
 
 ## macOS Code Signing, Notarization, and Packaging
@@ -13,18 +13,41 @@ This document covers reproducible builds, code signing, packaging, and Chrome We
 `project.yml`, `Scripts/signing-identity.mjs`, and `Scripts/package-macos.mjs` read `APPLE_SIGNING_IDENTITY`, `APPLE_TEAM_ID`, and `APPLE_NOTARY_PROFILE` from environment variables and store no team IDs or certificates in the repository.
 
 - **Local contributor builds:** `Scripts/signing-identity.mjs` selects `APPLE_SIGNING_IDENTITY` if set, or the keychain's first `Apple Development` identity when unset. Contributors without an Apple certificate can pass `APPLE_SIGNING_IDENTITY=-` to `xcodebuild` for an ad-hoc local build (note that macOS folder permissions only persist across rebuilds when signed with a stable certificate).
-- **Hardened Runtime, Safari Sandbox, Keychain & Sparkle:** Release builds enable `ENABLE_HARDENED_RUNTIME: true` with no entitlements on the main `.app`, while the embedded `Universal Like Button Safari Extension.appex` runs inside `ENABLE_APP_SANDBOX: true` with its team-prefixed App Group entitlement (`Application/SafariExtension/SafariExtension.entitlements`) preserved during inside-out signing. Optional Discord webhook secret URLs (`com.memorysynchub.universal-like-button.discord-webhooks`) and optional Pro Account Backfill API tokens (`com.memorysynchub.universal-like-button.backlog-token`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) use the standard file-based macOS login keychain (`kSecClassGenericPassword`) strictly inside GUI/backfill paths (never linked into `like-button-host`, CLI `export`, or `serve-mcp`), delivering directly over IP-pinned TLS (`https://discord.com/api/v10/webhooks/...` with `wait=true` and zero redirects for Discord; SSRF/DNS-pinned `SafeFetch` for GitHub Stars and Bluesky Likes). Sparkle 2 updates activate only when both `SUFeedURL` and `SUPublicEDKey` are non-empty, and never activate during native-messaging or CLI invocations.
+- **Hardened Runtime, Safari Sandbox, Keychain & Sparkle:** Release builds enable `ENABLE_HARDENED_RUNTIME: true` with no entitlements on the main `.app`, while the embedded `Universal Like Button Safari Extension.appex` runs inside `ENABLE_APP_SANDBOX: true` with its team-prefixed App Group entitlement (`Application/SafariExtension/SafariExtension.entitlements`) preserved during inside-out signing. Optional Discord webhook secret URLs (`com.memorysynchub.universal-like-button.discord-webhooks`) and optional Pro Backlog Rescue API tokens (`com.memorysynchub.universal-like-button.backlog-token`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) use the standard file-based macOS login keychain (`kSecClassGenericPassword`) strictly inside GUI/backfill paths (never linked into `like-button-host`, CLI `export`, or `serve-mcp`), delivering directly over IP-pinned TLS (`https://discord.com/api/v10/webhooks/...` with `wait=true` and zero redirects for Discord; SSRF/DNS-pinned `SafeFetch` for GitHub Stars and Bluesky Likes). Sparkle 2 updates activate only when both `SUFeedURL` and `SUPublicEDKey` are non-empty, and never activate during native-messaging or CLI invocations.
 - **Automated DMG & Appcast:** `Scripts/package-macos.mjs` builds `.app`, verifies embedded `Sparkle.framework`, nested bundles, and version/build parity on `Universal Like Button Safari Extension.appex`, signs inside out (never `codesign --deep`), and builds a compressed `.dmg` via `ditto` + `hdiutil`.
-- **Full Release Flow:** Export `APPLE_SIGNING_IDENTITY` (`Developer ID Application: ...`), `APPLE_TEAM_ID`, and `APPLE_NOTARY_PROFILE`, then run:
+- **Official `ulb-pro` Release Flow:** Export `APPLE_SIGNING_IDENTITY` (`Developer ID Application: ...`), `APPLE_TEAM_ID`, and `APPLE_NOTARY_PROFILE`, then build, sign, notarize, staple, and generate the Sparkle appcast from the unified `ulb-pro` checkout:
 
 ```bash
 node Scripts/package-macos.mjs --release \
+  --repo-dir ../ulb-pro \
+  --project-name UniversalLikeButtonPro \
+  --scheme UniversalLikeButtonPro \
+  --license-public-key "<base64-ed25519-public-key>" \
   --copyright "© 2026 Memory Sync Hub LLC" \
-  --feed-url "https://<host>/appcast.xml" \
-  --download-url "https://<host>/UniversalLikeButton-1.0.0.dmg"
+  --feed-url "https://github.com/fluffyrabbot/ulb/releases/latest/download/appcast.xml" \
+  --download-url "https://github.com/fluffyrabbot/ulb/releases/download/v<version>/UniversalLikeButton-<version>.dmg"
 ```
 
 The script validates signing credentials, checks the keychain Sparkle Ed25519 key against `SPARKLE_PUBLIC_ED_KEY` in `project.yml`, signs inside out, packages and signs the `.dmg`, notarizes and staples it, signs the Sparkle appcast (`build/release/appcast.xml`), and verifies both artifacts with `spctl --assess`.
+
+For an open-source-only macOS release build, omit `--repo-dir`, `--project-name`, `--scheme`, and `--license-public-key`.
+
+### Release Publishing Choreography
+
+1. **Generate `SHA256SUMS`:** Compute SHA-256 digests for every release artifact (`UniversalLikeButton-<version>.dmg`, `appcast.xml`, and optional Linux tarball) into `SHA256SUMS`:
+   ```bash
+   shasum -a 256 UniversalLikeButton-<version>.dmg appcast.xml > SHA256SUMS
+   ```
+2. **Publish GitHub Release assets:** Upload `UniversalLikeButton-<version>.dmg`, the canonical Sparkle `appcast.xml`, and `SHA256SUMS` together to the tagged `fluffyrabbot/ulb` GitHub Release `v<version>` so `releases/latest/download/appcast.xml` always points at the latest notarized build.
+3. **Update Homebrew cask:** Update `~/apps/homebrew-tap/Casks/universal-like-button.rb` to the new `version` and `.dmg` SHA-256 so `brew install --cask fluffyrabbot/tap/universal-like-button` installs the exact GitHub Release artifact.
+4. **Update `docs/release.js` & verify site:** Set `diskImageAddress` to the published GitHub Releases DMG URL (and `checkoutAddress` / `extensionAddress` only when live), run `npm --workspace=PageTests test`, and verify the site with `Scripts/verify-site.mjs` (when present in the release checkout) or `npm --workspace=PageTests test` plus live HTTP/range checks.
+5. **Pin & deploy the canonical subsite:** From `memorysynchub-placeholder` (`memorysynchub.com`), run:
+   ```bash
+   node subsites.mjs pin /universal-like-button/
+   CLOUDFLARE_ACCOUNT_ID=edc30d8f8e11aaf6c06393f7b611a7a7 wrangler deploy
+   node check_live_site.mjs
+   ```
+   Confirm `diskImageAddress`, `appcast.xml`, and video byte-range playback signed out after deploy.
 
 If notarization rejects an artifact, inspect the log with:
 
