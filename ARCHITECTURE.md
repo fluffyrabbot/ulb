@@ -189,3 +189,4 @@ The extension and the core are written in two languages and must agree. Where th
 - [RELEASE.md](RELEASE.md): signing, notarization, packaging and the Chrome Web Store.
 - [docs/business-posture.md](docs/business-posture.md): what is free, what is paid, and where each lives.
 - [DISCORD_ARCHITECTURE.md](DISCORD_ARCHITECTURE.md): the Discord integration and its constraints.
+- [ARCHIVAL_CAMPAIGN_ARCHITECTURE.md](ARCHIVAL_CAMPAIGN_ARCHITECTURE.md): the archivalist adoption, custody transparency, folder targeting, and ecosystem interop campaign.
