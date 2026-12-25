@@ -18,9 +18,9 @@ To save from Safari, enable Universal Like Button in Safari → Settings → Ext
 
 The official download is one unified binary: all free features work without a key, and an optional **$19 one-time** offline key unlocks the 11 Pro tools (see [Privacy and Permission Model](#privacy-and-permission-model)). This repository builds the open-source edition with no license UI or proprietary modules. See [release notes and checksums](https://github.com/fluffyrabbot/ulb/releases/tag/v0.5.0) for the packaged version. The rest of this README describes the current source tree.
 
-### Mac 0.5.1 (build 6) release candidate
+### Mac 0.6.0 (build 7) release candidate
 
-The Mac, Safari, and iOS targets in this source tree are prepared at 0.5.1 (build 6), which is not yet tagged or published on GitHub Releases. The download and release-notes links above stay pinned to the published 0.5.0 release, and `docs/release.js` holds `diskImageAddress: null` until 0.5.1 is published.
+The Mac, Safari, and iOS targets in this source tree are prepared at 0.6.0 (build 7), which is not yet tagged or published on GitHub Releases. The download and release-notes links above stay pinned to the published 0.5.0 release, and `docs/release.js` holds `diskImageAddress: null` until 0.6.0 is published.
 
 For a first save, drop a file onto a reaction on the floating button. With the button hidden, copy some text and choose **Save Clipboard As** and a reaction from the menu bar. Use **Show History** to open the saved item or **Show in Finder** to browse its folder.
 

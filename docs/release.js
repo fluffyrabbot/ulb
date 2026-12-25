@@ -2,7 +2,7 @@
 // the page then shows its control as unavailable and says so, and never invents a link.
 export const release = {
   /** The application's version, as CFBundleShortVersionString in project.yml. */
-  version: "0.5.1",
+  version: "0.6.0",
   /** The earliest macOS the application runs on, as the deployment target in project.yml. */
   minimumSystemVersion: "14.0",
   /** Where the latest published notarized disk image is downloaded from. */
