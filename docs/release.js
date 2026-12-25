@@ -6,7 +6,7 @@ export const release = {
   /** The earliest macOS the application runs on, as the deployment target in project.yml. */
   minimumSystemVersion: "14.0",
   /** Where the latest published notarized disk image is downloaded from. */
-  diskImageAddress: null,
+  diskImageAddress: "https://github.com/fluffyrabbot/ulb/releases/download/v0.6.0/UniversalLikeButton-0.6.0.dmg",
   /** The extension's page in the Chrome Web Store. */
   extensionAddress: null,
   /** The public source repository. */
