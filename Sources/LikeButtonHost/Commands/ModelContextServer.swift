@@ -865,6 +865,19 @@ package struct ModelContextServer: Sendable {
         )
     }
 
+    private static func receiptHintText(
+        ocrText: String?,
+        linkText: String?,
+        transcriptText: String?
+    ) -> String? {
+        let parts = [ocrText, linkText, transcriptText].compactMap { text -> String? in
+            guard let text else { return nil }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
     private func scopedSnapshot(_ snapshot: StoreSnapshot) -> StoreSnapshot {
         guard let pack = activePack else { return snapshot }
         let allowedReactions = snapshot.reactions.filter { pack.allows(reactionID: $0.id) }
@@ -874,9 +887,17 @@ package struct ModelContextServer: Sendable {
             guard !filteredMembers.isEmpty else { return nil }
             return ReactionGroup(id: group.id, members: filteredMembers)
         }
+        let enrichmentTexts: [ItemID: EnrichmentTexts] = pack.excludeReceiptsAndOrders
+            ? capabilities.enrichment.bulkTexts(for: snapshot.items.map(\.id))
+            : [:]
         let allowedItems = snapshot.items.filter { item in
-            let extraText: String? = pack.excludeReceiptsAndOrders
-                ? capabilities.enrichment.ocrText(for: item.id) ?? capabilities.enrichment.linkText(for: item.id)
+            let texts = enrichmentTexts[item.id]
+            let extraText = pack.excludeReceiptsAndOrders
+                ? Self.receiptHintText(
+                    ocrText: texts?.ocrText,
+                    linkText: texts?.linkText,
+                    transcriptText: texts?.transcriptText
+                )
                 : nil
             return pack.allows(item, additionalText: extraText)
         }
@@ -1046,6 +1067,7 @@ package struct ModelContextServer: Sendable {
         var offset: Int
         var items: [ItemSearchHit]
         var isTruncated: Bool?
+        var coverage: SearchCoverageSummary?
     }
 
     private struct RelatedItemSummary: Encodable {
@@ -1070,17 +1092,19 @@ package struct ModelContextServer: Sendable {
     struct ItemDetail: Encodable {
         var description: ItemDescription
         var imageOmittedReason: String?
+        var coverage: EnrichmentCoverage?
 
         func encode(to encoder: Encoder) throws {
             try description.encode(to: encoder)
-            if let imageOmittedReason {
+            if imageOmittedReason != nil || coverage != nil {
                 var container = encoder.container(keyedBy: CodingKeys.self)
-                try container.encode(imageOmittedReason, forKey: .imageOmittedReason)
+                try container.encodeIfPresent(imageOmittedReason, forKey: .imageOmittedReason)
+                try container.encodeIfPresent(coverage, forKey: .coverage)
             }
         }
 
         private enum CodingKeys: String, CodingKey {
-            case imageOmittedReason
+            case imageOmittedReason, coverage
         }
     }
 
@@ -1088,7 +1112,7 @@ package struct ModelContextServer: Sendable {
     /// When an active Context Pack is configured, denies all non-allowlisted reactions and computes
     /// item counts strictly over items permitted by the pack.
     func reactions(in store: ItemStore) -> ReactionList {
-        if let pack = activePack {
+        if activePack != nil {
             let scoped = scopedSnapshot(store.snapshot())
             var countsByReaction: [ReactionID: Int] = [:]
             for item in scoped.items {
@@ -1111,7 +1135,6 @@ package struct ModelContextServer: Sendable {
                     members: group.members.map { .init($0.rawValue) }
                 )
             }
-            _ = pack
             return ReactionList(reactions: summaries, groups: groups)
         }
         let reactions = store.reactions()
@@ -1335,7 +1358,17 @@ package struct ModelContextServer: Sendable {
                 )
             }
         }
-        return ItemList(total: result.totalCount, offset: offset, items: page)
+        let coverage = SearchCoverageSummary.make(
+            snapshot: snapshot,
+            enrichment: capabilities.enrichment,
+            indexStatus: activePack == nil ? capabilities.enrichment.indexStatus : nil
+        )
+        return ItemList(
+            total: result.totalCount,
+            offset: offset,
+            items: page,
+            coverage: coverage.hasGaps ? coverage : nil
+        )
     }
 
     private func related(
@@ -1442,7 +1475,9 @@ package struct ModelContextServer: Sendable {
         let linkText = capabilities.enrichment.linkText(for: found.item.id)
         let transcriptText = capabilities.enrichment.transcriptText(for: found.item.id)
         if let pack = activePack {
-            let receiptHint = pack.excludeReceiptsAndOrders ? (ocrText ?? linkText) : nil
+            let receiptHint = pack.excludeReceiptsAndOrders
+                ? Self.receiptHintText(ocrText: ocrText, linkText: linkText, transcriptText: transcriptText)
+                : nil
             guard pack.allows(found.item, additionalText: receiptHint) else {
                 // Return the same error string as a missing item to avoid leaking denied item existence.
                 throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
@@ -1491,7 +1526,8 @@ package struct ModelContextServer: Sendable {
         )
         let detail = ItemDetail(
             description: projected,
-            imageOmittedReason: omittedReason
+            imageOmittedReason: omittedReason,
+            coverage: capabilities.enrichment.coverage(for: found.item.id)
         )
         return try OutputProjection.success(detail, image: attachedImage)
     }
@@ -1625,6 +1661,9 @@ package struct ModelContextServer: Sendable {
             storePath = store.rootDirectory.nativePath
             if isStoreMissing {
                 throw ToolFailure("The store folder \(store.rootDirectory.nativePath) is not available.")
+            }
+            if store.isBeingMoved() {
+                throw ToolFailure(ItemStore.StoreError.beingMoved.errorDescription ?? "The items are being moved.")
             }
             let scoped = scopedSnapshot(store.snapshot())
             var redactionCount = 0

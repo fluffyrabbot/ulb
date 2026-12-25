@@ -463,4 +463,180 @@ import Glibc
             in: ["like-button-host", "serve-mcp", "--pack", "eng", "--port", "48175", "--store", temporary.store.rootDirectory.path(percentEncoded: false)]
         )?.standardizedFileURL == temporary.store.rootDirectory.standardizedFileURL)
     }
+
+    @Test func receiptExclusionInspectsOCRLinkAndTranscriptTogetherWithoutMasking() throws {
+        struct StubEnrichment: EnrichmentReading {
+            let texts: [ItemID: EnrichmentTexts]
+            func ocrText(for itemID: ItemID) -> String? { texts[itemID]?.ocrText }
+            func linkText(for itemID: ItemID) -> String? { texts[itemID]?.linkText }
+            func transcriptText(for itemID: ItemID) -> String? { texts[itemID]?.transcriptText }
+            func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
+        }
+
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        let benign = try temporary.store.save(
+            Capture(content: .text("Architecture sketch"), title: "Sketch"),
+            reaction: like, method: .clipboard
+        )
+        let receiptInLink = try temporary.store.save(
+            Capture(content: .link(try #require(URL(string: "https://example.com/doc"))), title: "Doc"),
+            reaction: like, method: .clipboard
+        )
+        let receiptInTranscript = try temporary.store.save(
+            Capture(content: .text("Voice memo"), title: "Memo"),
+            reaction: like, method: .clipboard
+        )
+        let pack = MCPContextPack(
+            name: "safe",
+            title: "Safe",
+            allowedReactionIDs: [like.id],
+            excludeReceiptsAndOrders: true,
+            storeID: try #require(try temporary.store.establishIdentity())
+        )
+        let enrichment = StubEnrichment(texts: [
+            benign.id: EnrichmentTexts(ocrText: "Diagram boxes", linkText: "Design overview", transcriptText: "Notes"),
+            receiptInLink.id: EnrichmentTexts(ocrText: "Logo banner", linkText: "Order confirmation #9910 total paid $42.00"),
+            receiptInTranscript.id: EnrichmentTexts(ocrText: "Thumbnail caption", linkText: "Support page", transcriptText: "Payment receipt for invoice #8821"),
+        ])
+        let server = ModelContextServer(
+            store: temporary.store,
+            version: "0.5.1",
+            capabilities: ProCapabilities(enrichment: enrichment, contextPacks: StubContextPackProvider(packs: [pack])),
+            activePack: pack
+        )
+
+        let itemsReply = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": "items", "arguments": [:]],
+        ])
+        let itemsText = try #require(((itemsReply["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String)
+        #expect(itemsText.contains(benign.id.rawValue))
+        #expect(!itemsText.contains(receiptInLink.id.rawValue))
+        #expect(!itemsText.contains(receiptInTranscript.id.rawValue))
+
+        for maskedID in [receiptInLink.id.rawValue, receiptInTranscript.id.rawValue] {
+            let itemReply = try sendRPC(server, [
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": ["name": "item", "arguments": ["id": maskedID]],
+            ])
+            let result = try #require(itemReply["result"] as? [String: Any])
+            #expect(result["isError"] as? Bool == true)
+            let message = try #require((result["content"] as? [[String: Any]])?.first?["text"] as? String)
+            #expect(message.contains("No item has the id"))
+        }
+    }
+
+    @Test func getPromptRefusesWhileStoreIsBeingMoved() throws {
+        let temporary = try TemporaryStore()
+        _ = try temporary.store.save(
+            Capture(content: .text("Note"), title: "Note"),
+            reaction: Reaction.standard[0], method: .clipboard
+        )
+        let marker = temporary.store.rootDirectory.appending(path: ".moving")
+        try Data("moving\n".utf8).write(to: marker)
+        defer { try? FileManager.default.removeItem(at: marker) }
+
+        let server = ModelContextServer(store: temporary.store, version: "0.5.1")
+        let reply = try sendRPC(server, [
+            "jsonrpc": "2.0", "id": 1, "method": "prompts/get",
+            "params": ["name": "synthesize_recent_sittings", "arguments": [:]],
+        ])
+        let error = try #require(reply["error"] as? [String: Any])
+        let message = try #require(error["message"] as? String)
+        #expect(message.lowercased().contains("being moved"))
+    }
+
+    @Test func serveMCPItemsAndItemSurfaceHonestSearchCoverageWithoutPackLeaks() throws {
+        struct CoverageEnrichment: EnrichmentReading {
+            let coverages: [ItemID: EnrichmentCoverage]
+            let indexStatus: StoreIndexStatus?
+            func ocrText(for itemID: ItemID) -> String? { nil }
+            func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
+            func coverage(for itemID: ItemID) -> EnrichmentCoverage? { coverages[itemID] }
+        }
+
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        let love = Reaction.standard[1]
+        let reportURL = temporary.directory.appending(path: "receipt.pdf")
+        let secretURL = temporary.directory.appending(path: "secret.pdf")
+        try Data("%PDF-1.4\n".utf8).write(to: reportURL)
+        try Data("%PDF-1.4\n".utf8).write(to: secretURL)
+        let pdfItem = try temporary.store.save(
+            Capture(content: .file(reportURL), title: "Report"),
+            reaction: like, method: .clipboard
+        )
+        let outsideItem = try temporary.store.save(
+            Capture(content: .file(secretURL), title: "Secret"),
+            reaction: love, method: .clipboard
+        )
+
+        // Complete open-source response omits coverage.
+        let cleanServer = ModelContextServer(store: temporary.store, version: "0.5.1")
+        let cleanReply = try sendRPC(cleanServer, [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": "items", "arguments": [:]],
+        ])
+        let cleanStruct = try #require((cleanReply["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        #expect(cleanStruct["coverage"] == nil)
+
+        // Unscoped Pro response surfaces cloud-only, truncated PDF, unindexed count, and indexing progress.
+        let enrichment = CoverageEnrichment(
+            coverages: [
+                pdfItem.id: EnrichmentCoverage(pagesTotal: 20, pagesInspected: 8, truncatedByPageLimit: true),
+                outsideItem.id: EnrichmentCoverage(pagesTotal: 12, pagesInspected: 4, truncatedByPageLimit: true),
+            ],
+            indexStatus: StoreIndexStatus(isIndexing: true, pendingOCRCount: 3, pendingTranscriptCount: 1, truncatedPDFItemCount: 2)
+        )
+        let unscoped = ModelContextServer(
+            store: temporary.store,
+            version: "0.5.1",
+            capabilities: ProCapabilities(enrichment: enrichment)
+        )
+        let unscopedReply = try sendRPC(unscoped, [
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": ["name": "items", "arguments": [:]],
+        ])
+        let unscopedStruct = try #require((unscopedReply["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        let coverage = try #require(unscopedStruct["coverage"] as? [String: Any])
+        #expect(coverage["cloudOnlyItemCount"] as? Int == 0)
+        #expect(coverage["truncatedPDFItemCount"] as? Int == 2)
+        #expect(coverage["unindexedItemCount"] as? Int == 4)
+        #expect(coverage["isIndexingInProgress"] as? Bool == true)
+
+        let itemReply = try sendRPC(unscoped, [
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": ["name": "item", "arguments": ["id": pdfItem.id.rawValue]],
+        ])
+        let itemStruct = try #require((itemReply["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        let itemCoverage = try #require(itemStruct["coverage"] as? [String: Any])
+        #expect(itemCoverage["pagesTotal"] as? Int == 20)
+        #expect(itemCoverage["pagesInspected"] as? Int == 8)
+        #expect(itemCoverage["truncatedByPageLimit"] as? Bool == true)
+
+        // Context Pack never leaks unscoped backlog counts or outside truncated PDF counts.
+        let pack = MCPContextPack(
+            name: "scoped",
+            title: "Scoped",
+            allowedReactionIDs: [like.id],
+            excludeReceiptsAndOrders: false,
+            storeID: try #require(try temporary.store.establishIdentity())
+        )
+        let scoped = ModelContextServer(
+            store: temporary.store,
+            version: "0.5.1",
+            capabilities: ProCapabilities(enrichment: enrichment, contextPacks: StubContextPackProvider(packs: [pack])),
+            activePack: pack
+        )
+        let scopedReply = try sendRPC(scoped, [
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": ["name": "items", "arguments": [:]],
+        ])
+        let scopedStruct = try #require((scopedReply["result"] as? [String: Any])?["structuredContent"] as? [String: Any])
+        let scopedCoverage = try #require(scopedStruct["coverage"] as? [String: Any])
+        #expect(scopedCoverage["truncatedPDFItemCount"] as? Int == 1)
+        #expect(scopedCoverage["unindexedItemCount"] as? Int == 0)
+        #expect(scopedCoverage["isIndexingInProgress"] as? Bool == false)
+    }
 }

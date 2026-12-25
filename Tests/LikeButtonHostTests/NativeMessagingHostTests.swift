@@ -768,7 +768,7 @@ import Network
 
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // A later version turned off a record this one does not know.
-        try Data(#"{"version":2,"recordsExternalReactions":true,"excludedExternalReactions":["mastodon-favourite"]}"#.utf8).write(to: file)
+        try Data(#"{"version":\#(HostSettings.currentVersion),"recordsExternalReactions":true,"excludedExternalReactions":["mastodon-favourite"]}"#.utf8).write(to: file)
         #expect(store.read().recordingChoice.recorded == everyExternalReaction())
         try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
         try store.mutate { $0.recordingChoice.setIncluded(.likeOnX, false) }
@@ -786,9 +786,10 @@ import Network
         #expect((try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])?["recordsExternalReactions"] as? Bool == false)
 
         // A file from before everything was recorded unless turned off says nothing
-        // this version reads. An unreadable file disables recording and remains untouched.
+        // this version reads, and upgrading from before v5 keeps Discord off until opted in.
+        // An unreadable file disables recording and remains untouched.
         try Data(#"{"version":1,"recordedExternalReactions":[]}"#.utf8).write(to: file)
-        #expect(store.read().recordingChoice == .everything)
+        #expect(store.read().recordingChoice.recorded == everyExternalReaction(but: .saveOnDiscord))
         let corrupt = Data("not JSON".utf8)
         try corrupt.write(to: file)
         #expect(!store.read().recordingChoice.isRecording)

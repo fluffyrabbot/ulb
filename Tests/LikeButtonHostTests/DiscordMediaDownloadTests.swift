@@ -400,20 +400,22 @@ import LikeButtonCore
         #expect(copies.values.count == 1)
     }
 
-    @Test func hostSettingsV4MigrationExcludesDiscordSaveWhileFreshV5IncludesItAndNormalizesEmoji() throws {
-        let v4JSON = """
-        {
-          "version": 4,
-          "recordsExternalReactions": true,
-          "excludedExternalReactions": []
+    @Test func hostSettingsPreV5MigrationsExcludeDiscordSaveWhileFreshV5IncludesItAndNormalizesEmoji() throws {
+        for legacyVersion in [1, 2, 3, 4] {
+            let legacyJSON = """
+            {
+              "version": \(legacyVersion),
+              "recordsExternalReactions": true,
+              "excludedExternalReactions": []
+            }
+            """
+            let upgraded = try JSONDecoder().decode(HostSettings.self, from: Data(legacyJSON.utf8))
+            #expect(upgraded.version == HostSettings.currentVersion)
+            #expect(upgraded.excludedExternalReactions.contains(ExternalReaction.saveOnDiscord.rawValue))
+            #expect(!upgraded.recordingChoice.records(.saveOnDiscord))
+            #expect(upgraded.discordSaveEmoji == HostSettings.defaultDiscordSaveEmoji)
+            #expect(!upgraded.discordIncludeDirectMessages)
         }
-        """
-        let upgraded = try JSONDecoder().decode(HostSettings.self, from: Data(v4JSON.utf8))
-        #expect(upgraded.version == HostSettings.currentVersion)
-        #expect(upgraded.excludedExternalReactions.contains(ExternalReaction.saveOnDiscord.rawValue))
-        #expect(!upgraded.recordingChoice.records(.saveOnDiscord))
-        #expect(upgraded.discordSaveEmoji == HostSettings.defaultDiscordSaveEmoji)
-        #expect(!upgraded.discordIncludeDirectMessages)
 
         let freshV5JSON = """
         {

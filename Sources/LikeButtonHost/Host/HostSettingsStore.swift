@@ -105,8 +105,8 @@ package struct HostSettings: Codable, Equatable, Sendable {
             .flatMap(SymbolStyle.init(rawValue:)) ?? .emoji
         recordsExternalReactions = try container.decodeIfPresent(Bool.self, forKey: .recordsExternalReactions) ?? true
         var excluded = try container.decodeIfPresent([String].self, forKey: .excludedExternalReactions) ?? []
-        // Upgrading from v4 keeps Discord trigger-emoji watching off until the user opts in explicitly.
-        if decodedVersion == 4, recordsExternalReactions, !excluded.contains(ExternalReaction.saveOnDiscord.rawValue) {
+        // Upgrading from versions before v5 keeps Discord trigger-emoji watching off until the user opts in explicitly.
+        if decodedVersion < 5, recordsExternalReactions, !excluded.contains(ExternalReaction.saveOnDiscord.rawValue) {
             excluded.append(ExternalReaction.saveOnDiscord.rawValue)
         }
         excludedExternalReactions = excluded

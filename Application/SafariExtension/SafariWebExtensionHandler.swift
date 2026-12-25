@@ -20,7 +20,11 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             {
                 reply = await SafariBridgeClient(socketURL: socketURL).send(message: boxedMessage.value)
             } else {
-                reply = await SafariWebExtensionBridge.shared.handle(message: boxedMessage.value)
+                reply = [
+                    "ok": false,
+                    "notConnected": true,
+                    "error": "Safari extension App Group (\(SafariBridgeLocation.appGroupInfoKey)) is not configured in this build. Rebuild Universal Like Button with a signing team to connect Safari.",
+                ]
             }
             let response = NSExtensionItem()
             response.userInfo = [SFExtensionMessageKey: reply]

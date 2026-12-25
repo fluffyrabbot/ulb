@@ -41,11 +41,8 @@ case "install":
         print("Registered with \(installation.browserNames.joined(separator: ", ")):")
         for file in installation.files { print("  \(file.nativePath)") }
         for key in installation.registryKeys { print("  \(key) in the registry") }
-        if let storeIdentifier = BrowserIntegration.storeExtensionIdentifier {
-            print("To finish, add the Universal Like Button extension from the Chrome Web Store (\(storeIdentifier)).")
-        } else {
-            print("To finish, open the browser's extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
-        }
+        print("The Chrome Web Store listing is currently unavailable.")
+        print("To finish, open the browser's extensions page, turn on Developer mode, choose Load unpacked and select the BrowserExtension folder.")
         print("Run this command again if this program is moved.")
         exit(0)
     } catch {

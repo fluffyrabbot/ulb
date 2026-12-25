@@ -38,9 +38,8 @@ extension ReactionSet {
 
     // MARK: - Page addresses
 
-    /// The address of the web page that draws a set from its code, or nil while the
-    /// page is not published. Until it is, no address of a set is offered.
-    public static let publishedPageAddress: URL? = nil
+    /// The address of the published web page that draws a set from its code.
+    public static let publishedPageAddress: URL? = URL(string: "https://memorysynchub.com/universal-like-button/")!
 
     /// What comes before a set's code in the part of an address after `#`.
     static let addressFragmentPrefix = "set="

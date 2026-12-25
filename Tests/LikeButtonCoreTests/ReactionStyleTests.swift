@@ -153,11 +153,8 @@ import Testing
         }
     }
 
-    @Test func noAddressIsOfferedUntilThePageIsPublishedAndThenASecureOne() {
-        // The page is not published (`docs/release.js` names no addresses). When it
-        // is, this is where the application learns of it.
-        if let page = ReactionSet.publishedPageAddress {
-            #expect(page.scheme == "https")
-        }
+    @Test func publishedPageAddressUsesSecureCanonicalURL() {
+        #expect(ReactionSet.publishedPageAddress == URL(string: "https://memorysynchub.com/universal-like-button/"))
+        #expect(ReactionSet.publishedPageAddress?.scheme == "https")
     }
 }
