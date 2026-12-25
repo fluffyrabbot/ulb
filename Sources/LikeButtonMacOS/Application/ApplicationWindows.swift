@@ -313,7 +313,34 @@ final class ApplicationWindows {
                 profileController: profileController,
                 offeredProfile: offeredProfile,
                 showSettings: { [weak self] pane in self?.showSettings(at: pane) },
-                showHistory: { [weak self] in self?.showHistory(section: .all) }
+                showHistory: { [weak self] in self?.showHistory(section: .all) },
+                saveSampleItem: { [weak self] in
+                    guard let self else { throw CocoaError(.userCancelled) }
+                    guard let reaction = self.parts.catalog.buttonReactions.first else {
+                        throw CocoaError(.fileNoSuchFile, userInfo: [
+                            NSLocalizedDescriptionKey: "Choose a setup or add a reaction before saving a sample item."
+                        ])
+                    }
+                    let sampleText = """
+                    This is a sample item saved by Universal Like Button.
+
+                    It is an ordinary file in your archive folder — open it, move it, back it up, or drag it to the Trash whenever you like.
+                    """
+                    let item = try self.parts.store.save(
+                        Capture(content: .text(sampleText), title: "Welcome sample"),
+                        reaction: reaction,
+                        method: .drop
+                    )
+                    self.parts.captureController.itemsDidChange()
+                    self.panel?.dropView.showConfirmation(for: reaction)
+                    return SampleSaveConfirmation(
+                        reactionTitle: reaction.title,
+                        fileURL: self.parts.store.fileURL(of: item)
+                    )
+                },
+                revealFile: { [weak self] url in
+                    self?.parts.desktop.revealInFinder([url])
+                }
             )
         } else {
             gettingStartedWindow?.reopen(offering: offeredProfile)
@@ -352,7 +379,7 @@ final class ApplicationWindows {
         guard parts.features.isLicenseConfigured else {
             _ = presentLicensePrompt(.unconfigured(
                 title: "License keys are not used in this build.",
-                message: "This open-source build does not use license keys. Official .dmg releases include Pro recall."
+                message: "This open-source build does not use license keys. Download Universal Like Button from memorysynchub.com to activate Pro."
             ))
             return false
         }

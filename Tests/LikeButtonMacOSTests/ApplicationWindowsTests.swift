@@ -199,6 +199,52 @@ import LikeButtonCore
         #expect(parts.history.visibleItemIDs == [saved.id])
     }
 
+    @Test func gettingStartedSampleSaveCreatesOrdinaryFileAndRevealsItInFinder() async throws {
+        let temporary = try TemporaryStore()
+        try temporary.store.prepareReactions()
+        let (preferences, remove) = try temporaryPreferences()
+        defer { remove() }
+        var revealed: [[URL]] = []
+        let desktop = Desktop(revealInFinder: { revealed.append($0) })
+        let parts = ApplicationParts(
+            storeDirectory: temporary.store.rootDirectory,
+            settings: temporary.settings,
+            preferences: preferences,
+            desktop: desktop
+        )
+        defer { parts.stop() }
+        await parts.history.waitUntilShown()
+        let reaction = try #require(parts.catalog.buttonReactions.first)
+
+        let windows = ApplicationWindows(parts: parts)
+        windows.showGettingStarted()
+        let liveWindow = try #require(windows.gettingStartedWindow)
+        defer { liveWindow.close() }
+        liveWindow.state.page = .finish
+        #expect(liveWindow.state.saveSampleItemHandler != nil)
+        #expect(liveWindow.state.revealFileHandler != nil)
+        _ = try render(liveWindow, named: "getting-started-finish-before-sample")
+
+        let confirmation = try #require(liveWindow.state.saveSampleItem())
+        #expect(liveWindow.state.savedSample == confirmation)
+        #expect(liveWindow.state.sampleSaveError == nil)
+        #expect(confirmation.reactionTitle == reaction.title)
+        #expect(FileManager.default.fileExists(atPath: confirmation.fileURL.path))
+        #expect(confirmation.fileURL.deletingLastPathComponent().standardizedFileURL == parts.store.folder(of: reaction).standardizedFileURL)
+        await parts.history.waitUntilShown()
+        #expect(parts.history.items.count == 1)
+
+        liveWindow.state.revealSavedSample()
+        #expect(revealed.last == [confirmation.fileURL])
+        _ = try render(liveWindow, named: "getting-started-finish-after-sample")
+
+        // Verify error surfacing when saving throws.
+        let failingState = GettingStartedState()
+        failingState.saveSampleItemHandler = { throw CocoaError(.fileWriteNoPermission) }
+        #expect(failingState.saveSampleItem() == nil)
+        #expect(failingState.sampleSaveError?.contains("Couldn’t save a sample item.") == true)
+    }
+
     @Test func switchStoreRebindsPartsInProcessWithoutRelaunch() async throws {
         let first = try TemporaryStore()
         let second = try TemporaryStore()
@@ -380,7 +426,8 @@ import LikeButtonCore
         #expect(fixture.prompts[0].makeAlert().alertStyle == .informational)
         #expect(title.localizedCaseInsensitiveContains("license"))
         #expect(message.localizedCaseInsensitiveContains("open-source"))
-        #expect(message.localizedCaseInsensitiveContains(".dmg"))
+        #expect(message.localizedCaseInsensitiveContains("memorysynchub.com"))
+        #expect(message.localizedCaseInsensitiveContains("Pro"))
     }
 
     @Test func licenseDeepLinkInvalidKeyShowsWarningWithoutEchoingRawKey() throws {

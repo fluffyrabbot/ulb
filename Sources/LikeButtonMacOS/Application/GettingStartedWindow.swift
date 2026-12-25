@@ -33,11 +33,44 @@ enum GettingStartedPage: Int, CaseIterable, Identifiable, Hashable {
     }
 }
 
+struct SampleSaveConfirmation: Equatable, Sendable {
+    let reactionTitle: String
+    let fileURL: URL
+
+    var fileName: String { fileURL.lastPathComponent }
+}
+
 @MainActor
 @Observable
 final class GettingStartedState {
     var page: GettingStartedPage = .setup
     var isReturningUser = false
+    var savedSample: SampleSaveConfirmation?
+    var sampleSaveError: String?
+    @ObservationIgnored var saveSampleItemHandler: (@MainActor () throws -> SampleSaveConfirmation)?
+    @ObservationIgnored var revealFileHandler: (@MainActor (URL) -> Void)?
+
+    @discardableResult
+    func saveSampleItem() -> SampleSaveConfirmation? {
+        guard let saveSampleItemHandler else { return nil }
+        sampleSaveError = nil
+        do {
+            let confirmation = try saveSampleItemHandler()
+            savedSample = confirmation
+            return confirmation
+        } catch {
+            sampleSaveError = "Couldn’t save a sample item. \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    func revealSavedSample(fallback: () -> Void = {}) {
+        guard let fileURL = savedSample?.fileURL, let revealFileHandler else {
+            fallback()
+            return
+        }
+        revealFileHandler(fileURL)
+    }
     var offeredProfile: ArchiveProfile? {
         didSet {
             offerRevision &+= 1
@@ -98,10 +131,14 @@ final class GettingStartedWindow: NSWindow {
         offeredProfile: ArchiveProfile? = nil,
         showSettings: ((SettingsPane) -> Void)? = nil,
         showHistory: (() -> Void)? = nil,
+        saveSampleItem: (@MainActor () throws -> SampleSaveConfirmation)? = nil,
+        revealFile: (@MainActor (URL) -> Void)? = nil,
         mcpCommand: String? = nil
     ) {
         let state = GettingStartedState(offeredProfile: offeredProfile)
         state.isReturningUser = profileController?.preferences.hasShownGettingStarted == true
+        state.saveSampleItemHandler = saveSampleItem
+        state.revealFileHandler = revealFile
         self.state = state
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: GettingStartedView.width, height: 540),
@@ -123,6 +160,8 @@ final class GettingStartedWindow: NSWindow {
             state: state,
             showSettings: showSettings,
             showHistory: showHistory,
+            saveSampleItem: saveSampleItem,
+            revealFile: revealFile,
             mcpCommand: mcpCommand
         ) { [weak self] in
             self?.close()
@@ -143,6 +182,7 @@ final class GettingStartedWindow: NSWindow {
 
 struct GettingStartedView: View {
     static let width: CGFloat = 600
+    static let customReactionsFocusID = "__custom_reactions__"
 
     private enum MCPSnippetFormat: String, CaseIterable, Identifiable {
         case cli
@@ -168,6 +208,8 @@ struct GettingStartedView: View {
     @Bindable var state: GettingStartedState
     let showSettings: ((SettingsPane) -> Void)?
     let showHistory: (() -> Void)?
+    let saveSampleItem: (@MainActor () throws -> SampleSaveConfirmation)?
+    let revealFile: (@MainActor (URL) -> Void)?
     let mcpCommand: String?
     let done: () -> Void
 
@@ -335,20 +377,7 @@ struct GettingStartedView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            SetupCard(title: nil) {
-                SiteRecordingControls(recording: recording)
-                    .disabled(state.pendingProfile != nil)
-                if let showSettings {
-                    HStack {
-                        Spacer()
-                        Button("Site Recording Settings…") { showSettings(.recording) }
-                            .controlSize(.small)
-                            .disabled(state.pendingProfile != nil)
-                    }
-                }
-            }
-
-            SetupCard(title: "Browser extension (optional)") {
+            SetupCard(title: "Connect Safari (recommended)") {
                 BrowserConnectionView(connection: connection, showsAdvancedControls: false)
                 if emphasis == .shoppingWishlists {
                     Text("With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.")
@@ -359,6 +388,19 @@ struct GettingStartedView: View {
                     HStack {
                         Spacer()
                         Button("Browser Settings…") { showSettings(.browser) }
+                            .controlSize(.small)
+                            .disabled(state.pendingProfile != nil)
+                    }
+                }
+            }
+
+            SetupCard(title: nil) {
+                SiteRecordingControls(recording: recording)
+                    .disabled(state.pendingProfile != nil)
+                if let showSettings {
+                    HStack {
+                        Spacer()
+                        Button("Site Recording Settings…") { showSettings(.recording) }
                             .controlSize(.small)
                             .disabled(state.pendingProfile != nil)
                     }
@@ -394,22 +436,66 @@ struct GettingStartedView: View {
 
     private var localSaveCard: some View {
         let visible = recording.preferences.isButtonVisible
+        let hasReactions = !catalog.countsLoaded || !catalog.reactions.isEmpty
         return SetupCard(
             title: visible ? "Save a file" : "Save from the clipboard",
             systemImage: visible ? "hand.draw" : "doc.on.clipboard"
         ) {
-            Text(catalog.countsLoaded && catalog.reactions.isEmpty
+            Text(!hasReactions
                  ? "Choose a setup or edit your reactions before saving."
                  : LocalSave.instruction(buttonVisible: visible))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if let showHistory {
-                    Button(LocalSave.historyTitle, action: showHistory)
+            if let confirmation = state.savedSample {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label {
+                        Text("Saved “\(confirmation.fileName)” to \(confirmation.reactionTitle)/")
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color.green)
+                    }
+                    HStack(spacing: 8) {
+                        Button(StoreLocationController.finderTitle) {
+                            state.revealSavedSample { storeLocation.showInFinder() }
+                        }
+                        .disabled(storeLocation.isMoving)
+                        if let showHistory {
+                            Button("Open History", action: showHistory)
+                        }
+                    }
+                    .controlSize(.small)
                 }
-                Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
-                    .disabled(storeLocation.isMoving)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.green.opacity(0.25), lineWidth: 1)
+                )
+            } else {
+                HStack(spacing: 8) {
+                    if state.saveSampleItemHandler != nil || saveSampleItem != nil {
+                        Button("Save a Sample Item") {
+                            state.saveSampleItem()
+                        }
+                        .disabled(!hasReactions || state.pendingProfile != nil || storeLocation.isMoving)
+                    }
+                    if let showHistory {
+                        Button(LocalSave.historyTitle, action: showHistory)
+                    }
+                    Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
+                        .disabled(storeLocation.isMoving)
+                }
+            }
+            if let sampleError = state.sampleSaveError {
+                Label(sampleError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -481,6 +567,11 @@ struct GettingStartedView: View {
                         copiedMCPCommand = true
                     }
                     .controlSize(.small)
+                    .task(id: copiedMCPCommand) {
+                        guard copiedMCPCommand else { return }
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                        copiedMCPCommand = false
+                    }
                 }
             case .json:
                 HStack(alignment: .top, spacing: 8) {
@@ -497,6 +588,11 @@ struct GettingStartedView: View {
                         copiedMCPJSON = true
                     }
                     .controlSize(.small)
+                    .task(id: copiedMCPJSON) {
+                        guard copiedMCPJSON else { return }
+                        do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                        copiedMCPJSON = false
+                    }
                 }
             }
         }
@@ -662,6 +758,25 @@ struct GettingStartedView: View {
         }
     }
 
+    private var profileGridFocusIDs: [String] {
+        ArchiveProfile.all.map(\.id) + [Self.customReactionsFocusID]
+    }
+
+    private func handleProfileGridKey(_ press: KeyPress, at focusID: String) -> KeyPress.Result {
+        let ids = profileGridFocusIDs
+        guard let index = ids.firstIndex(of: focusID) else { return .ignored }
+        let offset = switch press.key {
+        case .leftArrow: -1
+        case .rightArrow: 1
+        case .upArrow: -2
+        default: 2
+        }
+        let next = index + offset
+        guard ids.indices.contains(next) else { return .ignored }
+        focusedProfileID = ids[next]
+        return .handled
+    }
+
     private var customReactionsCard: some View {
         let shape = RoundedRectangle(cornerRadius: 8)
         return Button {
@@ -695,6 +810,10 @@ struct GettingStartedView: View {
         }
         .buttonStyle(.plain)
         .disabled(state.pendingProfile != nil)
+        .focused($focusedProfileID, equals: Self.customReactionsFocusID)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            handleProfileGridKey(press, at: Self.customReactionsFocusID)
+        }
         .help("Change individual reactions without applying a setup.")
     }
 
@@ -745,17 +864,7 @@ struct GettingStartedView: View {
         .disabled(profileController == nil)
         .focused($focusedProfileID, equals: profile.id)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
-            guard let index = ArchiveProfile.all.firstIndex(of: profile) else { return .ignored }
-            let offset = switch press.key {
-            case .leftArrow: -1
-            case .rightArrow: 1
-            case .upArrow: -2
-            default: 2
-            }
-            let next = index + offset
-            guard ArchiveProfile.all.indices.contains(next) else { return .ignored }
-            focusedProfileID = ArchiveProfile.all[next].id
-            return .handled
+            handleProfileGridKey(press, at: profile.id)
         }
         .accessibilityLabel(profile.title)
         .accessibilityValue(isSelected ? (state.pendingProfile == nil ? "Last applied setup" : "Applying") : "")

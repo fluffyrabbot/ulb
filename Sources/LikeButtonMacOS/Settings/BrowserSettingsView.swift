@@ -227,13 +227,61 @@ struct SiteRecordingControls: View {
 struct BrowserConnectionView: View {
     let connection: BrowserConnection
     let showsAdvancedControls: Bool
+    @State private var isChromiumExpanded = false
+
+    private var collapsesChromium: Bool {
+        !showsAdvancedControls && BrowserConnection.storeListingAddress == nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text("Safari").fontWeight(.medium)
-            Text(BrowserConnection.safariInstructions).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Safari").fontWeight(.medium)
+                Spacer(minLength: 8)
+                Button("Open Safari Settings…") {
+                    connection.openSafariSettings()
+                }
+                .controlSize(.small)
+            }
+            Text(BrowserConnection.safariInstructions)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let safariError = connection.safariSettingsError {
+                Label(safariError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Label(connection.connectionMessage, systemImage: connection.isConnected ? "clock.badge.checkmark" : "clock")
+                .font(.callout)
+                .foregroundStyle(connection.isConnected ? .primary : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Divider()
-            Text("Chromium browsers").fontWeight(.medium)
+            if collapsesChromium {
+                DisclosureGroup("Other browsers (Chromium)", isExpanded: $isChromiumExpanded) {
+                    chromiumSection
+                        .padding(.top, 4)
+                }
+                .font(.callout)
+            } else {
+                Text("Chromium browsers").fontWeight(.medium)
+                chromiumSection
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .onAppear {
+            connection.inspectRegistration()
+            connection.beginObservingContacts()
+        }
+        .onDisappear { connection.endObservingContacts() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            connection.inspectRegistration()
+            connection.contactDidChangeElsewhere()
+        }
+    }
+
+    @ViewBuilder private var chromiumSection: some View {
+        VStack(alignment: .leading, spacing: 7) {
             if let status = connection.registration {
                 HStack(alignment: .firstTextBaseline) {
                     Text(status.message).frame(maxWidth: .infinity, alignment: .leading)
@@ -253,23 +301,13 @@ struct BrowserConnectionView: View {
                 }
             }
             if BrowserConnection.storeListingAddress == nil || !connection.isConnected {
-                Text(connection.installationMessage).foregroundStyle(.secondary)
+                Text(connection.installationMessage)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if BrowserConnection.storeListingAddress != nil {
                     Button("Open the Chrome Web Store") { connection.openStoreListing() }
                 }
             }
-            Divider()
-            Label(connection.connectionMessage, systemImage: connection.isConnected ? "clock.badge.checkmark" : "clock")
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .onAppear {
-            connection.inspectRegistration()
-            connection.beginObservingContacts()
-        }
-        .onDisappear { connection.endObservingContacts() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            connection.inspectRegistration()
-            connection.contactDidChangeElsewhere()
         }
     }
 }

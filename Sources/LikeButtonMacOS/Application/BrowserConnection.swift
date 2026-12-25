@@ -4,6 +4,7 @@ import AppKit
 import LikeButtonCore
 import LikeButtonHost
 import Observation
+import SafariServices
 
 /// Both windows use the full status read from the manifests. A working host
 /// registration alone says nothing about whether an extension is installed.
@@ -74,7 +75,9 @@ final class BrowserConnection {
     /// Set only after verifying a signed-out install. The host must still
     /// recognize both identifiers while the public listing is unavailable.
     static let storeListingAddress: URL? = nil
+    static let safariExtensionBundleIdentifier = "com.memorysynchub.universal-like-button.safari-extension"
     static let safariInstructions = "Keep this app open. In Safari → Settings → Extensions, enable Universal Like Button and allow the sites you choose."
+    static let safariSettingsFallbackMessage = "Couldn’t open Safari Settings automatically. Open Safari → Settings → Extensions and enable Universal Like Button."
 
     @ObservationIgnored let settings: HostSettingsStore
     @ObservationIgnored private let register: () throws -> BrowserIntegration.Installation
@@ -82,6 +85,7 @@ final class BrowserConnection {
     @ObservationIgnored private let unregister: () throws -> BrowserIntegration.Installation
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let desktop: Desktop
+    @ObservationIgnored private let openSafariPreferences: @MainActor @Sendable (String, @escaping @Sendable (Error?) -> Void) -> Void
     @ObservationIgnored private let registrationStatus: (() -> BrowserIntegration.RegistrationStatus)?
     @ObservationIgnored private var visibleObservers = 0
     @ObservationIgnored private nonisolated(unsafe) var expiryTask: Task<Void, Never>?
@@ -89,6 +93,7 @@ final class BrowserConnection {
 
     private(set) var registration: BrowserIntegration.RegistrationStatus?
     private(set) var registrationError: String?
+    private(set) var safariSettingsError: String?
     private(set) var contacts: [BrowserContact] = []
 
     var contact: BrowserContact? { contacts.first }
@@ -105,6 +110,9 @@ final class BrowserConnection {
         registrationStatus: (() -> BrowserIntegration.RegistrationStatus)? = nil,
         now: @escaping () -> Date = Date.init,
         desktop: Desktop = .live,
+        openSafariPreferences: @escaping @MainActor @Sendable (String, @escaping @Sendable (Error?) -> Void) -> Void = { identifier, completion in
+            SFSafariApplication.showPreferencesForExtension(withIdentifier: identifier, completionHandler: completion)
+        },
         repair: @escaping (Set<String>) throws -> BrowserIntegration.Installation? = { _ in nil },
         unregister: @escaping () throws -> BrowserIntegration.Installation = { try BrowserIntegration.uninstall() },
         register: @escaping () throws -> BrowserIntegration.Installation
@@ -114,6 +122,7 @@ final class BrowserConnection {
         self.registrationStatus = registrationStatus
         self.now = now
         self.desktop = desktop
+        self.openSafariPreferences = openSafariPreferences
         self.repair = repair
         self.unregister = unregister
         self.register = register
@@ -245,5 +254,15 @@ final class BrowserConnection {
     func openStoreListing() {
         guard let address = Self.storeListingAddress else { return }
         desktop.openURL(address)
+    }
+
+    func openSafariSettings() {
+        safariSettingsError = nil
+        openSafariPreferences(Self.safariExtensionBundleIdentifier) { [weak self] error in
+            guard error != nil else { return }
+            deliverToMainActor {
+                self?.safariSettingsError = Self.safariSettingsFallbackMessage
+            }
+        }
     }
 }

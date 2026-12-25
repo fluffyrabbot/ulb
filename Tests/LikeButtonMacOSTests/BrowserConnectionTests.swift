@@ -139,6 +139,40 @@ private final class Clock: @unchecked Sendable {
         #expect(connection.installationMessage.contains("Safari"))
         #expect(!connection.installationMessage.contains("Developer mode"))
         #expect(BrowserConnection.safariInstructions.contains("Safari → Settings → Extensions"))
+        #expect(BrowserConnection.safariExtensionBundleIdentifier == "com.memorysynchub.universal-like-button.safari-extension")
+    }
+
+    @Test @MainActor func openSafariSettingsUsesExtensionIdentifierAndReportsFallbackError() async throws {
+        let (settings, remove) = try temporaryHostSettings()
+        defer { remove() }
+        var requestedIdentifiers: [String] = []
+        let failing = BrowserConnection(
+            settings: settings,
+            openSafariPreferences: { identifier, completion in
+                requestedIdentifiers.append(identifier)
+                completion(CocoaError(.featureUnsupported))
+            },
+            register: { BrowserIntegration.Installation() }
+        )
+        failing.openSafariSettings()
+        #expect(requestedIdentifiers == [BrowserConnection.safariExtensionBundleIdentifier])
+        for _ in 0..<20 where failing.safariSettingsError == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(failing.safariSettingsError == BrowserConnection.safariSettingsFallbackMessage)
+        #expect(failing.safariSettingsError?.contains("Safari → Settings → Extensions") == true)
+
+        let succeeding = BrowserConnection(
+            settings: settings,
+            openSafariPreferences: { identifier, completion in
+                requestedIdentifiers.append(identifier)
+                completion(nil)
+            },
+            register: { BrowserIntegration.Installation() }
+        )
+        succeeding.openSafariSettings()
+        #expect(succeeding.safariSettingsError == nil)
+        #expect(requestedIdentifiers.count == 2)
     }
 
     @Test @MainActor func registrationDoesNotImplyContactOrExpireWhenTheContactDoes() throws {
