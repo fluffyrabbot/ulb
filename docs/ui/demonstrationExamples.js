@@ -2,11 +2,11 @@
 
 export const BROWSER_CAPTURE = {
   kind: "images",
-  title: "Sailing at noon",
-  fileName: "sailboat.svg",
-  source: "example.com",
-  address: "https://example.com/sailing",
-  picture: "samples/sailboat.svg",
+  title: "Under the Wave off Kanagawa",
+  fileName: "great-wave.jpg",
+  source: "artic.edu",
+  address: "https://www.artic.edu/artworks/24645",
+  picture: "samples/great-wave.jpg",
 };
 
 /**
@@ -17,38 +17,38 @@ export const BROWSER_SCENES = [
   {
     id: "picture",
     label: "Linked photo",
-    address: "example.com/sailing",
+    address: "artic.edu/artworks/24645",
     menuHeading: "Save image",
     candidates: [
       {
         id: "image",
         label: "Image",
-        detail: "480×320",
+        detail: "720×493",
         heading: "Save image",
         capture: BROWSER_CAPTURE,
       },
       {
         id: "link",
         label: "Link",
-        detail: "example.com",
+        detail: "artic.edu",
         heading: "Save link",
         capture: {
           kind: "links",
-          title: "Sailing log — example.com",
-          address: "https://example.com/sailing",
-          source: "example.com",
+          title: "The Great Wave — Art Institute of Chicago",
+          address: "https://www.artic.edu/artworks/24645",
+          source: "artic.edu",
         },
       },
       {
         id: "page",
         label: "Page",
-        detail: "example.com",
+        detail: "artic.edu",
         heading: "Save page",
         capture: {
           kind: "links",
-          title: "Sailing at noon",
-          address: "https://example.com/sailing",
-          source: "example.com",
+          title: "Under the Wave off Kanagawa",
+          address: "https://www.artic.edu/artworks/24645",
+          source: "artic.edu",
         },
       },
     ],
@@ -56,31 +56,31 @@ export const BROWSER_SCENES = [
   {
     id: "code",
     label: "Code block",
-    address: "docs.example.org/swift",
+    address: "developer.mozilla.org/en-US/docs/Web/CSS/text-wrap",
     menuHeading: "Save code",
     candidates: [
       {
         id: "code",
         label: "Code",
-        detail: "swift",
+        detail: "css",
         heading: "Save code",
         capture: {
           kind: "text",
-          title: "swift snippet",
-          text: "```swift\nlet folder = store.folder(for: reaction)\n```",
-          source: "docs.example.org",
+          title: "css snippet",
+          text: "```css\nh1 { text-wrap: balance; }\n```",
+          source: "developer.mozilla.org",
         },
       },
       {
         id: "page",
         label: "Page",
-        detail: "docs.example.org",
+        detail: "developer.mozilla.org",
         heading: "Save page",
         capture: {
           kind: "links",
-          title: "Store layout guide",
-          address: "https://docs.example.org/swift",
-          source: "docs.example.org",
+          title: "text-wrap — CSS | MDN",
+          address: "https://developer.mozilla.org/en-US/docs/Web/CSS/text-wrap",
+          source: "developer.mozilla.org",
         },
       },
     ],
@@ -88,30 +88,30 @@ export const BROWSER_SCENES = [
   {
     id: "paper",
     label: "arXiv paper",
-    address: "arxiv.org/abs/2401.12345",
+    address: "arxiv.org/abs/2305.07324",
     menuHeading: "Save paper",
     candidates: [
       {
         id: "paper",
         label: "Paper",
-        detail: "arXiv:2401.12345",
+        detail: "arXiv:2305.07324",
         heading: "Save paper",
         capture: {
           kind: "text",
-          title: "Local-First Archival Systems",
-          text: "Local-First Archival Systems\nAda Lovelace, Alan Kay\n\nPlain filesystem directories offer durable personal archives.",
+          title: "Penguin huddling: a continuum model",
+          text: "Penguin huddling: a continuum model\nSamuel J. Harris, N. R. McDonald\n\nIrrespective of the starting shape, penguin huddles in a cold wind evolve into an egg-like steady shape.",
           source: "arxiv.org",
         },
       },
       {
         id: "pdf",
         label: "PDF",
-        detail: "2401.12345.pdf",
+        detail: "2305.07324.pdf",
         heading: "Save PDF",
         capture: {
           kind: "links",
-          title: "Local-First Archival Systems (PDF)",
-          address: "https://arxiv.org/pdf/2401.12345.pdf",
+          title: "Penguin huddling: a continuum model (PDF)",
+          address: "https://arxiv.org/pdf/2305.07324.pdf",
           source: "arxiv.org",
         },
       },
@@ -122,8 +122,8 @@ export const BROWSER_SCENES = [
         heading: "Save page",
         capture: {
           kind: "links",
-          title: "arXiv:2401.12345",
-          address: "https://arxiv.org/abs/2401.12345",
+          title: "arXiv:2305.07324",
+          address: "https://arxiv.org/abs/2305.07324",
           source: "arxiv.org",
         },
       },
@@ -139,11 +139,31 @@ export function saveExamples(store, now = new Date()) {
   const scale = elapsedMs >= maxSpanMs ? 1 : elapsedMs / maxSpanMs;
   const minutesAgo = (minutes) =>
     new Date(now.getTime() - Math.min(elapsedMs, Math.floor(minutes * 60000 * scale)));
-  store.save("bookmark", { kind: "links", title: "Tabler Icons", address: "https://tabler.io/icons", source: "Chrome" }, minutesAgo(47));
+  store.save(
+    "bookmark",
+    {
+      kind: "links",
+      title: "List of unusual units of measurement",
+      address: "https://en.wikipedia.org/wiki/List_of_unusual_units_of_measurement",
+      source: "en.wikipedia.org",
+    },
+    minutesAgo(47),
+  );
   store.save(
     "heart",
-    { kind: "images", title: "Mountains at dawn", fileName: "mountains.svg", source: "Chrome", picture: "samples/mountains.svg" },
+    {
+      kind: "images",
+      title: "Cosmic Cliffs, Carina Nebula",
+      fileName: "cosmic-cliffs.jpg",
+      source: "science.nasa.gov",
+      address: "https://science.nasa.gov/asset/webb/cosmic-cliffs-in-the-carina-nebula/",
+      picture: "samples/cosmic-cliffs.jpg",
+    },
     minutesAgo(21),
   );
-  store.save("thumbs-up", { kind: "text", text: "Things to read on the train", source: "Notes" }, minutesAgo(6));
+  store.save(
+    "thumbs-up",
+    { kind: "text", text: "Brown the butter until it smells like toasted hazelnuts", source: "Notes" },
+    minutesAgo(6),
+  );
 }

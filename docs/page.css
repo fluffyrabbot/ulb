@@ -325,7 +325,7 @@ h1 { letter-spacing: -0.045em; text-wrap: balance; }
 .sample-kind { margin-top: auto; color: var(--text-secondary); font-size: 14px; }
 .sample-picture .sample-kind { padding: 0 8px 6px; }
 .sample-link { color: var(--accent); display: flex; gap: 8px; align-items: flex-start; font-size: 15px; overflow-wrap: anywhere; }
-.sample-quotation { font: italic 20px/1.35 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+.sample-quotation { font: italic 18px/1.38 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
 .sample-file { display: flex; gap: 8px; align-items: center; font-weight: 500; }
 .sample-file .icon { width: 28px; height: 28px; }
 

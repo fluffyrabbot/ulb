@@ -447,9 +447,9 @@ export class DemonstrationStore {
     this.buttonOrientation = "horizontal";
     this.activeProfileId = null;
     const originalFolders = new Map([
-      ["Tabler Icons", "bookmark"],
-      ["Mountains at dawn", "heart"],
-      ["Things to read on the train", "thumbs-up"],
+      ["List of unusual units of measurement", "bookmark"],
+      ["Cosmic Cliffs, Carina Nebula", "heart"],
+      ["Brown the butter until it smells like toasted hazelnuts", "thumbs-up"],
     ]);
     const fallbackId = this.reactions[0]?.id ?? null;
     for (const item of this.items) {

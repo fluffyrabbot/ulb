@@ -152,9 +152,9 @@ for (const engine of engines) {
       assert.equal(await page.locator(".reaction-cell").count(), 5);
       assert.equal(await page.locator(".reaction-cell:visible").count(), 1, "the button starts as its first reaction alone");
       assert.equal(await page.locator("#listing-count").textContent(), "3 items");
-      assert.match((await fileNames(page, "❤️ Love"))[0], savedName("Mountains at dawn.svg"));
-      assert.match((await fileNames(page, "🔖 Read Later"))[0], savedName("Tabler Icons.webloc"));
-      assert.match((await fileNames(page, "👍 Like"))[0], savedName("Things to read on the train.txt"));
+      assert.match((await fileNames(page, "❤️ Love"))[0], savedName("Cosmic Cliffs, Carina Nebula.jpg"));
+      assert.match((await fileNames(page, "🔖 Read Later"))[0], savedName("List of unusual units of measurement.webloc"));
+      assert.match((await fileNames(page, "👍 Like"))[0], savedName("Brown the butter until it smells like toasted hazelnuts.txt"));
       assert.equal(await page.locator(".history-item").count(), 3);
       // The full-resolution Mac captures load only when the visitor opens the gallery.
       await page.locator(".captures summary").click();
@@ -253,10 +253,10 @@ for (const engine of engines) {
       assert.equal(await page.locator("#notice").textContent(), "Saved under ⭐️ Favorite");
       const names = await fileNames(page, "⭐️ Favorite");
       assert.equal(names.length, 1);
-      assert.match(names[0], savedName("Lighthouse at dusk.svg"));
+      assert.match(names[0], savedName("Cat on a Cushion (Steinlen, 1909).jpg"));
       assert.equal(await page.locator("#listing-count").textContent(), "4 items");
       assert.equal(await page.locator(".history-item").count(), 4);
-      assert.equal(await page.locator(".history-item").first().locator(".history-item-title").textContent(), "Lighthouse at dusk");
+      assert.equal(await page.locator(".history-item").first().locator(".history-item-title").textContent(), "Cat on a Cushion (Steinlen, 1909)");
       assert.equal(await page.locator("#reaction-button.is-open").count(), 0, "the button closes after the drop");
       await assertFitsWidth(page, width);
       await closePage(page);
@@ -268,10 +268,10 @@ for (const engine of engines) {
       await dragOnto(page, sample(page, "A passage of text"), "Love");
       await dragOnto(page, sample(page, "A file"), "Funny");
       const later = await fileNames(page, "🔖 Read Later");
-      assert.ok(later.some((name) => savedName("Like button - Wikipedia.webloc").test(name)), later.join(", "));
+      assert.ok(later.some((name) => savedName("List of animals awarded human credentials.webloc").test(name)), later.join(", "));
       const love = await fileNames(page, "❤️ Love");
-      assert.ok(love.some((name) => savedName("Our life is frittered away by detail..txt").test(name)), love.join(", "));
-      assert.match((await fileNames(page, "😂 Funny"))[0], savedName("Packing list.pdf"));
+      assert.ok(love.some((name) => savedName("418 I’m a teapot — the resulting entity body MAY be short and stout..txt").test(name)), love.join(", "));
+      assert.match((await fileNames(page, "😂 Funny"))[0], savedName("Brown-butter-cookies.pdf"));
       await closePage(page);
     });
 
@@ -286,13 +286,13 @@ for (const engine of engines) {
       await cell(page, "Love").click();
       assert.equal(await page.locator(".sample.is-chosen").count(), 0);
       const love = await fileNames(page, "❤️ Love");
-      assert.ok(love.some((name) => savedName("Houseplant by the window.svg").test(name)), love.join(", "));
+      assert.ok(love.some((name) => savedName("Frog flipping a rabbit (Chōjū-giga).jpg").test(name)), love.join(", "));
 
       // The same picture again in the same minute takes the next free name.
       await houseplant.click();
       await cell(page, "Love").click();
       const again = await fileNames(page, "❤️ Love");
-      assert.ok(again.some((name) => savedName("Houseplant by the window 2.svg").test(name)), again.join(", "));
+      assert.ok(again.some((name) => savedName("Frog flipping a rabbit (Chōjū-giga) 2.jpg").test(name)), again.join(", "));
 
       await houseplant.click();
       await page.keyboard.press("Escape");
@@ -307,7 +307,7 @@ for (const engine of engines) {
       assert.equal(await page.evaluate(() => document.activeElement.dataset.reaction), "thumbs-up", "focus moves to the button");
       await page.keyboard.press("Enter");
       const like = await fileNames(page, "👍 Like");
-      assert.ok(like.some((name) => savedName("Our life is frittered away by detail..txt").test(name)), like.join(", "));
+      assert.ok(like.some((name) => savedName("418 I’m a teapot — the resulting entity body MAY be short and stout..txt").test(name)), like.join(", "));
       assert.ok(await page.evaluate(() => document.activeElement.classList.contains("sample")), "focus returns to the sample");
       await closePage(page);
     });
@@ -362,7 +362,7 @@ for (const engine of engines) {
       assert.equal(await pressed.locator(".history-filter-title").textContent(), "Love");
       assert.equal(await page.locator("#history-title").textContent(), "Love");
       assert.equal(await page.locator("#history-count").textContent(), "1 item");
-      assert.equal(await page.locator(".history-item-title").textContent(), "Mountains at dawn");
+      assert.equal(await page.locator(".history-item-title").textContent(), "Cosmic Cliffs, Carina Nebula");
       assert.ok(await page.locator("#history").evaluate((section) => section.getBoundingClientRect().top < innerHeight), "the history is scrolled to");
 
       // The sidebar lists the kinds there is something of, and an empty part of the
@@ -373,7 +373,7 @@ for (const engine of engines) {
       assert.match(await page.locator(".history-empty").textContent(), /^Nothing under Funny yetDrag an image, a link, a file or text onto Funny on the floating button/);
 
       await page.locator(".history-filter", { hasText: "Links" }).click();
-      assert.equal(await page.locator(".history-item-title").textContent(), "Tabler Icons");
+      assert.equal(await page.locator(".history-item-title").textContent(), "List of unusual units of measurement");
       // The kind looked at stays listed when its last item goes, and leaves once
       // another part is chosen.
       await page.locator(".history-remove").click();
@@ -383,10 +383,10 @@ for (const engine of engines) {
       await page.locator(".history-filter", { hasText: "All Items" }).click();
       assert.deepEqual((await filterTitles()).slice(-3), ["Funny", "Images", "Text"]);
 
-      await page.locator("#history-search").fill("train READ");
+      await page.locator("#history-search").fill("butter HAZELNUTS");
       assert.equal(await page.locator("#history-count").textContent(), "1 item");
       // A text's name is its first line, which its preview shows, so the cell does not say it again.
-      assert.equal(await page.locator(".history-thumbnail.is-text").textContent(), "Things to read on the train");
+      assert.equal(await page.locator(".history-thumbnail.is-text").textContent(), "Brown the butter until it smells like toasted hazelnuts");
       assert.equal(await page.locator(".history-item-title").count(), 0);
       await page.locator("#history-search").fill("zebra");
       assert.match(await page.locator(".history-empty").textContent(), /^No Results for “zebra”/);
@@ -396,7 +396,7 @@ for (const engine of engines) {
 
     test(`Move to Trash takes an item out of the history and its folder (${label})`, { skip }, async () => {
       const page = await openPage(width);
-      await page.getByRole("button", { name: "Move Mountains at dawn to the Trash" }).click();
+      await page.getByRole("button", { name: "Move Cosmic Cliffs, Carina Nebula to the Trash" }).click();
       assert.equal(await page.locator(".history-item").count(), 2);
       assert.deepEqual(await fileNames(page, "❤️ Love"), []);
       assert.equal(await page.locator("#listing-count").textContent(), "2 items");
@@ -434,7 +434,7 @@ for (const engine of engines) {
       // Saving from the native context menu saves the image.
       await menu.getByRole("menuitem", { name: "Favorite" }).click();
       assert.equal(await page.locator("#context-menu:visible").count(), 0);
-      assert.match((await fileNames(page, "⭐️ Favorite"))[0], savedName("Sailing at noon.svg"));
+      assert.match((await fileNames(page, "⭐️ Favorite"))[0], savedName("Under the Wave off Kanagawa.jpg"));
 
       // Opening from the button still gives keyboard control to the menu.
       await page.getByRole("button", { name: "Right-click target, or show menu" }).click();
@@ -449,13 +449,13 @@ for (const engine of engines) {
       await page.locator("#context-menu .capture-bar-reaction[data-bar-reaction='bookmark']").click();
       assert.equal(await page.locator("#context-menu:visible").count(), 0);
       assert.ok(
-        (await fileNames(page, "🔖 Read Later")).some((name) => savedName("Sailing log — example.com.webloc").test(name)),
+        (await fileNames(page, "🔖 Read Later")).some((name) => savedName("The Great Wave — Art Institute of Chicago.webloc").test(name)),
         "switched Link candidate saved as .webloc",
       );
 
       // Switching to the arXiv paper scene and invoking keyboard capture supports [ / ] cycling and 1-9 direct save.
       await page.getByRole("button", { name: "arXiv paper" }).click();
-      assert.equal(await page.locator("#browser-address").textContent(), "arxiv.org/abs/2401.12345");
+      assert.equal(await page.locator("#browser-address").textContent(), "arxiv.org/abs/2305.07324");
       await page.getByRole("button", { name: /Try keyboard capture/ }).click();
       await page.locator("#context-menu").getByRole("dialog", { name: "Save paper with reaction" }).waitFor();
       assert.equal(await page.locator("#context-menu .capture-kbd-hint").textContent(), "[ / ] switch · 1–9 save");
@@ -465,19 +465,19 @@ for (const engine of engines) {
       await page.keyboard.press("2");
       assert.equal(await page.locator("#context-menu:visible").count(), 0);
       assert.ok(
-        (await fileNames(page, "❤️ Love")).some((name) => savedName("Local-First Archival Systems (PDF).webloc").test(name)),
+        (await fileNames(page, "❤️ Love")).some((name) => savedName("Penguin huddling- a continuum model (PDF).webloc").test(name)),
         "keyboard-cycled PDF saved under reaction 2",
       );
 
       // Switching to the Code block scene and saving saves a fenced code snippet as .txt.
       await page.getByRole("button", { name: "Code block" }).click();
-      assert.equal(await page.locator("#browser-address").textContent(), "docs.example.org/swift");
+      assert.equal(await page.locator("#browser-address").textContent(), "developer.mozilla.org/en-US/docs/Web/CSS/text-wrap");
       await page.getByRole("button", { name: /Try keyboard capture/ }).click();
       await page.locator("#context-menu").getByRole("dialog", { name: "Save code with reaction" }).waitFor();
       await page.keyboard.press("1");
       assert.equal(await page.locator("#context-menu:visible").count(), 0);
       assert.ok(
-        (await fileNames(page, "👍 Like")).some((name) => savedName("```swift.txt").test(name)),
+        (await fileNames(page, "👍 Like")).some((name) => savedName("```css.txt").test(name)),
         "code block saved as fenced .txt under reaction 1",
       );
       await closePage(page);
