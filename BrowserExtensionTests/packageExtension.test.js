@@ -109,8 +109,12 @@ test("Safari stages the shared runtime verbatim apart from removing the developm
   for (const file of [".hidden", "private.pem", "fixture.test.js", "icons/.hidden", "icons/private.pem", "icons/fixture.test.js"]) {
     await writeFile(path.join(source, file), "excluded");
   }
-  await mkdir(outputDir, { recursive: true });
+  await mkdir(path.join(outputDir, "icons", "stale-subdir"), { recursive: true });
   await writeFile(path.join(outputDir, "bundle-resource"), "keep");
+  await writeFile(path.join(outputDir, "stale.js"), "old script");
+  await writeFile(path.join(outputDir, "stale.css"), "old style");
+  await writeFile(path.join(outputDir, "stale.html"), "<p>old</p>");
+  await writeFile(path.join(outputDir, "icons", "stale-subdir", "old-icon.png"), "old icon");
   await writeFile(path.join(outputDir, "background.js"), "previous build");
 
   const result = await stageSafariExtension({ repoDir, outputDir });
@@ -120,7 +124,9 @@ test("Safari stages the shared runtime verbatim apart from removing the developm
     .sort();
   assert.deepEqual(actualFiles, [...expectedFiles, "bundle-resource"].sort());
   assert.equal(result.fileCount, expectedFiles.length);
+  assert.equal(result.prunedCount, 4);
   assert.equal(await readFile(path.join(outputDir, "bundle-resource"), "utf8"), "keep");
+  await assert.rejects(readdir(path.join(outputDir, "icons", "stale-subdir")), { code: "ENOENT" });
   assert.ok(expectedFiles.includes("LICENSE"));
   const { key, ...manifest } = await readManifest();
   assert.ok(key);

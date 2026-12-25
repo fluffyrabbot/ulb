@@ -15,17 +15,12 @@ import {
   validateArchiveEntries,
 } from "./package-extension.mjs";
 
-const PRESERVED_RESOURCE_FILES = new Set(["PrivacyInfo.xcprivacy", "Assets.car"]);
-const PRESERVED_RESOURCE_EXTENSIONS = [".lproj", ".strings", ".xcstrings", ".storyboardc", ".nib", ".momd"];
+const EXTENSION_OWNED_EXTENSIONS = new Set([".js", ".css", ".html"]);
 
-function isPreservedXcodeResource(relativePosixPath) {
+function isExtensionOwnedAsset(relativePosixPath) {
   const segments = relativePosixPath.split("/");
-  if (segments.length === 1 && PRESERVED_RESOURCE_FILES.has(segments[0])) return true;
-  if (segments.some((segment) => segment.endsWith(".lproj") || segment.endsWith(".storyboardc") || segment.endsWith(".momd"))) {
-    return true;
-  }
-  const base = segments[segments.length - 1];
-  return PRESERVED_RESOURCE_EXTENSIONS.some((ext) => base.endsWith(ext));
+  if (segments[0] === "icons" && segments.length > 1) return true;
+  return EXTENSION_OWNED_EXTENSIONS.has(path.extname(segments[segments.length - 1]).toLowerCase());
 }
 
 async function pruneStaleFiles(rootDir, expectedFiles) {
@@ -37,22 +32,27 @@ async function pruneStaleFiles(rootDir, expectedFiles) {
     try {
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error) {
-      if (error.code === "ENOENT") return;
+      if (error.code === "ENOENT") return false;
       throw error;
     }
+    let prunedHere = false;
     for (const entry of entries) {
       const fullPath = path.join(directory, entry.name);
       const rel = path.relative(rootDir, fullPath).split(path.sep).join("/");
-      if (isPreservedXcodeResource(rel)) continue;
       if (entry.isDirectory() && !entry.isSymbolicLink()) {
-        await walk(fullPath);
-        const remaining = await readdir(fullPath);
-        if (remaining.length === 0) await rmdir(fullPath);
-      } else if (!expected.has(rel)) {
+        const prunedChild = await walk(fullPath);
+        if (prunedChild) {
+          prunedHere = true;
+          const remaining = await readdir(fullPath);
+          if (remaining.length === 0) await rmdir(fullPath);
+        }
+      } else if (isExtensionOwnedAsset(rel) && !expected.has(rel)) {
         await rm(fullPath, { force: true });
         prunedCount += 1;
+        prunedHere = true;
       }
     }
+    return prunedHere;
   }
 
   await walk(rootDir);
