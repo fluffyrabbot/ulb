@@ -31,23 +31,26 @@ struct ResolvedRelatedItem: Identifiable, Equatable, Sendable {
 
 /// Extracted Pro text and timestamped cues loaded off the main actor for the Inspector and Review views.
 struct ItemEnrichmentDetail: Equatable, Sendable {
-    static let empty = ItemEnrichmentDetail(ocrText: nil, linkText: nil, transcriptText: nil, transcriptCues: [])
+    static let empty = ItemEnrichmentDetail(ocrText: nil, linkText: nil, transcriptText: nil, transcriptCues: [], coverage: nil)
 
     let ocrText: String?
     let linkText: String?
     let transcriptText: String?
     let transcriptCues: [TranscriptCue]
+    let coverage: EnrichmentCoverage?
 
     init(
         ocrText: String?,
         linkText: String?,
         transcriptText: String? = nil,
-        transcriptCues: [TranscriptCue] = []
+        transcriptCues: [TranscriptCue] = [],
+        coverage: EnrichmentCoverage? = nil
     ) {
         self.ocrText = ocrText
         self.linkText = linkText
         self.transcriptText = transcriptText
         self.transcriptCues = transcriptCues
+        self.coverage = coverage
     }
 }
 
@@ -70,6 +73,14 @@ struct ItemInspectorView: View {
     static let width: CGFloat = 290
     static let relatedSectionID = "inspector-related-items"
     private static let previewCharacterLimit = 2_400
+
+    static func coverageNoticeText(for coverage: EnrichmentCoverage) -> String? {
+        guard coverage.isTruncated else { return nil }
+        if let inspected = coverage.pagesInspected, let total = coverage.pagesTotal, inspected < total {
+            return "Indexed first \(inspected) of \(total) pages — later pages weren’t searched."
+        }
+        return "Indexed up to the page limit — later pages weren’t searched."
+    }
 
     private func searchMatch(for item: Item) -> SearchMatchDetail? {
         if let direct = history.searchMatch(for: item.id) { return direct }
@@ -103,6 +114,16 @@ struct ItemInspectorView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             headerSection(for: item)
+                            if isCurrentItemLoaded,
+                               let coverage = enrichment.coverage,
+                               let coverageNotice = Self.coverageNoticeText(for: coverage)
+                            {
+                                Label(coverageNotice, systemImage: "doc.text.magnifyingglass")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("inspector-coverage-notice")
+                            }
                             if let match = searchMatch(for: item), match.hasPresentation {
                                 searchMatchSection(match)
                             }

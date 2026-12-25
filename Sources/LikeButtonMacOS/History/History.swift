@@ -1217,11 +1217,13 @@ final class History {
             let link = reader.linkText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let transcript = reader.transcriptText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let cues = reader.transcriptCues(for: itemID)
+            let coverage = reader.coverage(for: itemID)
             return ItemEnrichmentDetail(
                 ocrText: ocr?.isEmpty == false ? ocr : nil,
                 linkText: link?.isEmpty == false ? link : nil,
                 transcriptText: transcript?.isEmpty == false ? transcript : nil,
-                transcriptCues: cues
+                transcriptCues: cues,
+                coverage: coverage
             )
         }.value
         guard !Task.isCancelled, sessionID == targetSession else { return .empty }

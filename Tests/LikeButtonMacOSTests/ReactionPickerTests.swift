@@ -312,7 +312,7 @@ import LikeButtonCore
         #expect(picker.address == nil)
         #expect(!picker.copyAddress(to: pasteboard))
         #expect(pasteboard.string(forType: .string) == "kept")
-        // As the application is built now, none is.
+        // Matches ReactionSet.publishedPageAddress when configured.
         #expect(ReactionPicker(catalog: fixture.catalog).address == ReactionSet.publishedPageAddress.map { picker.buttonSet.address(onPageAt: $0) })
     }
 

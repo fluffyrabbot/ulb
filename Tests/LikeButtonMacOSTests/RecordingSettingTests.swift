@@ -57,12 +57,13 @@ import LikeButtonCore
     }
 
     /// What was kept while nothing was recorded until turned on is not read: that
-    /// setting said what to record, and this one what to leave out.
+    /// setting said what to record, and this one what to leave out. Upgrading from
+    /// before v5 keeps Discord saves excluded until explicitly opted in.
     @Test func theSettingFromBeforeEverythingWasRecordedIsNotRead() throws {
         let (settings, remove) = try temporaryHostSettings()
         defer { remove() }
         try Data(#"{"version":1,"recordedExternalReactions":[]}"#.utf8).write(to: settings.file)
-        #expect(settings.read().recordingChoice == .everything)
+        #expect(settings.read().recordingChoice == RecordingChoice(isRecording: true, excludedIdentifiers: ["discord-save"]))
     }
 
     @Test func theSettingsSwitchesFollowTheSettingWhoeverSetsIt() throws {

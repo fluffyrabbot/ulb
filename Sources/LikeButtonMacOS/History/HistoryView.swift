@@ -380,14 +380,22 @@ struct HistoryContent: View {
         return "Search may be incomplete — \(gaps.formatted(.list(type: .and)))."
     }
 
+    static func searchCoverageNote(for summary: SearchCoverageSummary) -> String? {
+        searchCoverageNote(
+            cloudOnlyItemCount: summary.cloudOnlyItemCount,
+            truncatedPDFItemCount: summary.truncatedPDFItemCount,
+            isIndexing: summary.isIndexingInProgress
+        )
+    }
+
     var searchCoverageNote: String? {
         guard history.hasActiveSearchWords else { return nil }
-        // Pass history.indexStatus.truncatedPDFItemCount once LikeButtonCore's #21 contract lands on main.
-        return Self.searchCoverageNote(
+        let summary = SearchCoverageSummary(
             cloudOnlyItemCount: history.contents.cloudOnlyItemCount,
-            truncatedPDFItemCount: 0,
-            isIndexing: history.indexStatus.isIndexing
+            truncatedPDFItemCount: history.indexStatus.truncatedPDFItemCount,
+            isIndexingInProgress: history.indexStatus.isIndexing
         )
+        return Self.searchCoverageNote(for: summary)
     }
 
     var showsUnlicensedSearchNote: Bool {
