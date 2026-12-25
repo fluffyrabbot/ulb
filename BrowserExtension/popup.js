@@ -115,8 +115,7 @@ let hostConnectedForCaptureBar = false;
 let currentHost = null;
 
 function renderCaptureBarControls() {
-  const effectiveScope = captureBarConfig.siteScope === "all-sites" && !hasAllSitesPermission ? "all-sites" : captureBarConfig.siteScope;
-  scopeSelect.value = effectiveScope;
+  scopeSelect.value = captureBarConfig.siteScope;
   scopeSelect.disabled = !hostConnectedForCaptureBar;
 
   const needsPermissionGrant = hostConnectedForCaptureBar && captureBarConfig.siteScope === "all-sites" && !hasAllSitesPermission;
@@ -532,7 +531,13 @@ async function start() {
     button.addEventListener("click", () => react(reaction, tab, button));
     reactionsElement.append(button);
   }
-  if (!canSave) showStatus("Only pages with an http or https address can be saved.");
+  if (!canSave) {
+    showStatus(
+      tab?.incognito
+        ? "Universal Like Button does not run in private windows."
+        : "Only pages with an http or https address can be saved.",
+    );
+  }
 }
 
 start();

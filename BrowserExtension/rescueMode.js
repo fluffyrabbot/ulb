@@ -385,7 +385,7 @@
   }
 
   async function startRescue() {
-    if (!available || disposed) return { ok: false, error: "Backlog rescue requires Pro." };
+    if (!available || disposed) return { ok: false, error: "Scroll Rescue requires Pro." };
     currentTarget = detectBacklogRescueTarget(location.href);
     if (!currentTarget) return { ok: false, error: "Open a supported Bookmarks or Saved page first." };
     if (state === "running" || state === "loading") return { ok: true };
@@ -417,7 +417,7 @@
 
     if (!reply?.ok) {
       state = "error";
-      errorMessage = reply?.error || "Backlog rescue is unavailable.";
+      errorMessage = reply?.error || "Scroll Rescue is unavailable.";
       renderHUD();
       return reply ?? { ok: false };
     }

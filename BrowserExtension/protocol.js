@@ -82,6 +82,14 @@ export const HOST_TIMEOUT_MESSAGE =
 export const NOT_CONNECTED_MESSAGE =
   "The Universal Like Button application is not connected. Open its settings and click Register in the Browser pane.";
 
+export const SAFARI_NOT_CONNECTED_MESSAGE =
+  "The Universal Like Button application is not connected. Confirm Universal Like Button is open and the Safari extension is enabled in Safari → Settings → Extensions.";
+
+export function notConnectedMessage(api = globalThis.browser ?? globalThis.chrome) {
+  const isSafari = api?.runtime?.getURL?.("/")?.startsWith("safari-web-extension:");
+  return isSafari ? SAFARI_NOT_CONNECTED_MESSAGE : NOT_CONNECTED_MESSAGE;
+}
+
 /** The identifier of a nested save menu. */
 export function parentMenuId(menuName) {
   return `${SAVE_MENU_PREFIX}:${menuName}`;
@@ -894,7 +902,7 @@ export async function sendToHost(api, request) {
     return {
       ok: false,
       notConnected: true,
-      error: NOT_CONNECTED_MESSAGE,
+      error: notConnectedMessage(api),
       ...(request.action === "count-seen"
         ? { outcomeUnknown: detail !== "Specified native messaging host not found." }
         : {}),

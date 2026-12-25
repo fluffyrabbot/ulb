@@ -35,6 +35,8 @@ import {
   HOST_NAME,
   MAXIMUM_EXTERNAL_TITLE_LENGTH,
   NOT_CONNECTED_MESSAGE,
+  SAFARI_NOT_CONNECTED_MESSAGE,
+  notConnectedMessage,
   NO_IMAGE_BEHIND_LINK_REPLY,
   RETRY_MENU_ID,
   ROOT_MENU_ID,
@@ -274,6 +276,19 @@ test("a missing application becomes a not-connected reply instead of an exceptio
   assert.equal(sanitizedReply.notConnected, true);
   assert.equal(sanitizedReply.detail.length, 200);
   assert.ok(!/[\x00-\x1f\x7f]/.test(sanitizedReply.detail));
+
+  const safariAPI = {
+    runtime: {
+      getURL: () => "safari-web-extension://example-id/",
+      sendNativeMessage: async () => { throw new Error("Unable to reach host."); },
+    },
+  };
+  assert.equal(notConnectedMessage(safariAPI), SAFARI_NOT_CONNECTED_MESSAGE);
+  assert.equal(notConnectedMessage(api), NOT_CONNECTED_MESSAGE);
+  assert.deepEqual(await sendToHost(safariAPI, listReactionsRequest()), {
+    ok: false, notConnected: true, error: SAFARI_NOT_CONNECTED_MESSAGE,
+    detail: "Unable to reach host.",
+  });
 });
 
 test("what the pointer capture bar describes becomes a typed v2 save request", () => {

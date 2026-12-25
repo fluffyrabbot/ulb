@@ -827,6 +827,17 @@ for (const width of widths) {
     }
   });
 
+  test(`a private window explains why pages cannot be saved (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, { tab: { url: "https://example.com/", incognito: true }, readsEverySite: true });
+    try {
+      await page.getByRole("status").filter({ hasText: "Universal Like Button does not run in private windows." }).waitFor();
+      assert.equal(await page.locator("#reactions button:disabled").count(), reactions.length);
+      await assertFitsWidth(page, width);
+    } finally {
+      await page.close();
+    }
+  });
+
   test(`a refused save shows the reason and lets the person try again (${width}px)`, { skip }, async () => {
     const page = await openPopup(width, {
       tab: { url: "https://example.com/" },

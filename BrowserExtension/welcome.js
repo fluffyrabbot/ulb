@@ -47,5 +47,5 @@ document.getElementById("decline").addEventListener("click", () => {
 });
 
 if (await api.permissions.contains({ origins: ALL_SITES })) {
-  statusElement.textContent = "Browser access granted. Use the button to enable the capture bar on all sites in the application.";
+  statusElement.textContent = "Browser access is already granted. Click “Show reactions on every site” to turn on the capture bar in Universal Like Button.";
 }
