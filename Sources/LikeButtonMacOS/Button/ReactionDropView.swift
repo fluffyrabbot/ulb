@@ -41,7 +41,10 @@ final class ReactionDropView: NSView {
     /// The reactions, one cell each. Changing them redraws the button; the panel changes its size.
     var reactions: [Reaction] {
         didSet {
-            if reactions != oldValue { rebuildCells() }
+            if reactions != oldValue {
+                rebuildCells()
+                postAccessibilityLayoutChanged()
+            }
             if let confirmed = confirmedIndex, confirmed >= reactions.count { confirmedIndex = nil }
             if let highlighted = highlightedIndex, highlighted >= reactions.count { highlightedIndex = nil }
         }
@@ -92,6 +95,7 @@ final class ReactionDropView: NSView {
             guard openingDirection != oldValue else { return }
             needsDisplay = true
             updateTrackingAreas()
+            postAccessibilityLayoutChanged()
         }
     }
 
@@ -259,6 +263,7 @@ final class ReactionDropView: NSView {
     private func stateDidChange(from wasExpanded: Bool) {
         guard isExpanded != wasExpanded else { return }
         updateTrackingAreas()
+        postAccessibilityLayoutChanged()
         stopExpansionAnimation()
         let target: CGFloat = isExpanded ? 1 : 0
         let isSeen = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -496,5 +501,56 @@ final class ReactionDropView: NSView {
               let index = reactionIndex(at: convert(event.locationInWindow, from: nil))
         else { return }
         clickHandler(reactions[index])
+    }
+
+    // MARK: Accessibility
+
+    private func postAccessibilityLayoutChanged() {
+        guard window != nil else { return }
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+    }
+
+    override func isAccessibilityElement() -> Bool { false }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .group }
+
+    override func accessibilityLabel() -> String? { "Universal Like Button" }
+
+    override func accessibilityChildren() -> [Any]? {
+        guard !reactions.isEmpty else { return [] }
+        let visibleIndices = isExpanded ? Array(reactions.indices) : [0]
+        return visibleIndices.map { index in
+            let reaction = reactions[index]
+            let element = ReactionCellAccessibilityElement { [weak self] in
+                self?.clickHandler(reaction)
+            }
+            element.setAccessibilityRole(.button)
+            element.setAccessibilityParent(self)
+            element.setAccessibilityTitle(reaction.title)
+            if let destinationName = outboundDestinationName(reaction) {
+                element.setAccessibilityLabel("\(reaction.title), sends to \(destinationName)")
+            } else {
+                element.setAccessibilityLabel(reaction.title)
+            }
+            element.setAccessibilityHelp("Drag content here to save under \(reaction.title), or press to activate.")
+            let rect = cellRect(at: index)
+            let screenRect = window.map { $0.convertToScreen(convert(rect, to: nil)) } ?? rect
+            element.setAccessibilityFrame(screenRect)
+            return element
+        }
+    }
+}
+
+private final class ReactionCellAccessibilityElement: NSAccessibilityElement {
+    private let pressAction: () -> Void
+
+    init(pressAction: @escaping () -> Void) {
+        self.pressAction = pressAction
+        super.init()
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        pressAction()
+        return true
     }
 }

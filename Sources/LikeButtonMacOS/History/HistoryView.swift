@@ -353,6 +353,43 @@ struct HistoryContent: View {
         return "Indexing…"
     }
 
+    static func searchCoverageNote(
+        cloudOnlyItemCount: Int,
+        truncatedPDFItemCount: Int = 0,
+        isIndexing: Bool
+    ) -> String? {
+        var gaps: [String] = []
+        if cloudOnlyItemCount > 0 {
+            gaps.append(
+                cloudOnlyItemCount == 1
+                    ? "1 cloud-only item isn’t downloaded locally"
+                    : "\(cloudOnlyItemCount) cloud-only items aren’t downloaded locally"
+            )
+        }
+        if truncatedPDFItemCount > 0 {
+            gaps.append(
+                truncatedPDFItemCount == 1
+                    ? "1 PDF was only partially indexed"
+                    : "\(truncatedPDFItemCount) PDFs were only partially indexed"
+            )
+        }
+        if isIndexing {
+            gaps.append("indexing is still in progress")
+        }
+        guard !gaps.isEmpty else { return nil }
+        return "Search may be incomplete — \(gaps.formatted(.list(type: .and)))."
+    }
+
+    var searchCoverageNote: String? {
+        guard history.hasActiveSearchWords else { return nil }
+        // Pass history.indexStatus.truncatedPDFItemCount once LikeButtonCore's #21 contract lands on main.
+        return Self.searchCoverageNote(
+            cloudOnlyItemCount: history.contents.cloudOnlyItemCount,
+            truncatedPDFItemCount: 0,
+            isIndexing: history.indexStatus.isIndexing
+        )
+    }
+
     var showsUnlicensedSearchNote: Bool {
         Self.showsUnlicensedSearchNote(
             searchText: history.searchText,
@@ -389,6 +426,10 @@ struct HistoryContent: View {
                             .allowsHitTesting(false)
                     }
                 }
+            if let coverageNote = searchCoverageNote {
+                Divider()
+                SearchCoverageNoteFooter(text: coverageNote)
+            }
             if showsUnlicensedSearchNote {
                 Divider()
                 UnlicensedSearchNoteFooter()
@@ -873,6 +914,31 @@ private struct EntityFilterActiveBar: View {
         .padding(.vertical, 5)
         .background(.bar)
         .accessibilityIdentifier("history-entity-filter-bar")
+    }
+}
+
+private struct SearchCoverageNoteFooter: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "info.circle")
+                .imageScale(.small)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
+        .accessibilityIdentifier("history-search-coverage-note")
     }
 }
 

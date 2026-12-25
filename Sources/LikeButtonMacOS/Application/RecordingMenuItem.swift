@@ -4,7 +4,7 @@ import AppKit
 
 /// The menu bar menu's switch over every record of a reaction given on a site: the
 /// way out of what is recorded unless turned off, a step from anywhere. It is the
-/// same switch as the one at the head of the Browser pane of Settings, and is called
+/// same switch as the one at the head of the Site Recording pane of Settings, and is called
 /// the same.
 @MainActor
 final class RecordingMenuItem: NSMenuItem {

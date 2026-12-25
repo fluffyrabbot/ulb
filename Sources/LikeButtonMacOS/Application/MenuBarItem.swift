@@ -110,7 +110,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         }
     }
 
-    /// Lists every named Multi-Vault workspace when Pro `v2` `.mcpContextPacks` is unlocked.
+    /// Lists every named Multi-Vault workspace when Pro `.mcpContextPacks` is unlocked.
     func fillVaultsMenu() {
         vaultsMenu.removeAllItems()
         let available = parts.features.isContextPacksAvailable

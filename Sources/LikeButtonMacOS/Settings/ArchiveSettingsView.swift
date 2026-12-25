@@ -304,7 +304,7 @@ struct ArchiveSettingsView: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("For X Bookmarks, Bluesky Saved, and Reddit Saved, open the page in Chrome or Safari and start Scroll Rescue from the toolbar popup or page HUD.")
+            Text("For X Bookmarks, Bluesky Saved, and Reddit Saved, open the page in Chrome or Safari and start Scroll Rescue from the toolbar popup or the on-page panel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

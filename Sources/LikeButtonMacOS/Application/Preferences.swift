@@ -88,7 +88,7 @@ struct Preferences: Observable {
     }
 
     /// Whether the person has answered the notice that says reactions given on sites
-    /// are recorded, or has used the switch it speaks of. Until then the Browser pane
+    /// are recorded, or has used the switch it speaks of. Until then the Site Recording pane
     /// shows the notice.
     var hasAnsweredRecordingNotice: Bool {
         get { defaults.bool(forKey: Self.hasAnsweredRecordingNoticeKey) }

@@ -71,16 +71,20 @@ struct DiscordWebhooksSheet: View {
                 HStack(spacing: 8) {
                     TextField("Name (e.g. Design Inspo)", text: $nameInput)
                         .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Destination name")
                     TextField("Channel (optional)", text: $channelLabelInput)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 150)
+                        .accessibilityLabel("Channel label (optional)")
                 }
                 HStack(spacing: 8) {
                     SecureField("https://discord.com/api/webhooks/…", text: $urlInput)
                         .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Discord webhook URL")
                     TextField("Server (optional)", text: $guildLabelInput)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 150)
+                        .accessibilityLabel("Server label (optional)")
                 }
                 HStack {
                     if let formError {
@@ -182,6 +186,7 @@ struct DiscordWebhooksSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             SecureField("https://discord.com/api/webhooks/…", text: $replacementURLInput)
                 .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("New Discord webhook URL")
             if let replacementError {
                 Label(replacementError, systemImage: "exclamationmark.triangle")
                     .font(.caption)

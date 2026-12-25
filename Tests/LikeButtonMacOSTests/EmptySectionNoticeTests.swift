@@ -147,8 +147,8 @@ import LikeButtonCore
         let liked = try #require(catalog.externalReactions.first)
         let empty = notice(of: .reaction(liked.id), in: catalog)
         #expect(empty.title == "Nothing under Liked on X yet")
-        #expect(empty.description == "Likes on X are recorded here from a browser with the extension, unless their record is turned off in the Browser pane of Settings.")
-        #expect(empty.description.contains("Browser pane of Settings"))
+        #expect(empty.description == "Likes on X are recorded here from a browser with the extension, unless their record is turned off in the Site Recording pane of Settings.")
+        #expect(empty.description.contains("Site Recording pane of Settings"))
         #expect(!empty.description.contains("Drag"))
         #expect(empty.folderReaction == nil)
     }

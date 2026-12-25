@@ -254,7 +254,7 @@ struct GeneralSettingsView: View {
                 licenseController.deactivate()
             }
         } message: {
-            Text("Pro recall features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.")
+            Text("Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.")
         }
     }
 
@@ -284,6 +284,7 @@ private struct LicenseActivationSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.caption.monospaced())
                 .lineLimit(3...5)
+                .accessibilityLabel("License key")
 
             HStack {
                 Button("Paste from Clipboard") {

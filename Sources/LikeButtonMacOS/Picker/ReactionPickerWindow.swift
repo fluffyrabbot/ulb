@@ -187,7 +187,7 @@ struct ReactionPickerView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
                 if picker.found?.isEmpty == true {
-                    Text("No reaction of the registry is called that. One of your own can be made in the settings, under Reactions.")
+                    Text("No built-in reaction matches that search. You can create a custom reaction in Settings → Reactions.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(40)

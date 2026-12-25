@@ -36,6 +36,13 @@ final class HistoryContents {
     var listedItems: [Item] { index.listedItems }
     var sites: [HistorySite] { index.sites }
 
+    /// Number of items currently stored as cloud-only placeholders (`SF_DATALESS`).
+    /// Reads `generation` so SwiftUI observes snapshot updates without per-mutation tracking.
+    var cloudOnlyItemCount: Int {
+        _ = generation
+        return datalessItems.count
+    }
+
     /// Whether the store holds any image, link, or PDF file that Pro search indexes.
     var hasEnrichableMedia: Bool {
         index.countsByKind[.images, default: 0] > 0

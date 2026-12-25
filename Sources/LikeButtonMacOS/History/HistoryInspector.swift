@@ -258,9 +258,10 @@ struct ItemInspectorView: View {
                     .accessibilityIdentifier("inspector-offline-snapshot-badge")
             }
             if history.isDataless(item) {
-                Label("Stored in cloud — not downloaded locally", systemImage: "icloud")
+                Label("Stored in cloud — not downloaded or searched locally", systemImage: "icloud")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("inspector-cloud-only-notice")
             }
             HStack(spacing: 6) {
                 Button("Open") { HistoryActions.open([item], in: history) }

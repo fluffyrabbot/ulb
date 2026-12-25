@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 import LikeButtonCore
+import LikeButtonHost
 @testable import LikeButtonMacOS
 
 @MainActor
@@ -252,5 +253,51 @@ import LikeButtonCore
         _ = view.draggingEntered(drag)
         #expect(!view.performDragOperation(drag))
         #expect(view.confirmedIndex == nil)
+    }
+
+    @Test func accessibilityExposesVisibleReactionButtonsAndActivatesThem() throws {
+        let view = ReactionDropView(reactions: reactions)
+        #expect(!view.isAccessibilityElement())
+        #expect(view.accessibilityRole() == .group)
+
+        var pressed: [Reaction] = []
+        view.clickHandler = { pressed.append($0) }
+
+        // Collapsed: only the first reaction button is exposed.
+        let collapsed = try #require(view.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(collapsed.count == 1)
+        #expect(collapsed[0].accessibilityRole() == .button)
+        #expect(collapsed[0].accessibilityTitle() == reactions[0].title)
+        #expect(collapsed[0].accessibilityLabel() == reactions[0].title)
+        #expect((collapsed[0].accessibilityParent() as AnyObject?) === view)
+        #expect(collapsed[0].accessibilityPerformPress())
+        #expect(pressed == [reactions[0]])
+
+        // Expanded: every reaction is exposed as a distinct button with screen coordinates.
+        let window = NSWindow(
+            contentRect: NSRect(x: 100, y: 200, width: view.frame.width, height: view.frame.height),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = view
+        view.expand()
+
+        let expanded = try #require(view.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(expanded.count == reactions.count)
+        for (index, element) in expanded.enumerated() {
+            #expect(element.accessibilityRole() == .button)
+            #expect(element.accessibilityTitle() == reactions[index].title)
+            let expectedScreenFrame = window.convertToScreen(view.convert(view.cellRect(at: index), to: nil))
+            #expect(element.accessibilityFrame() == expectedScreenFrame)
+        }
+        #expect(expanded[2].accessibilityPerformPress())
+        #expect(pressed == [reactions[0], reactions[2]])
+
+        // Outbound destination names are included in the accessible label.
+        let destination = DiscordWebhookDestination(name: "Design Inspo")
+        view.setAppearance(faces: [:], destinations: [reactions[1].id: destination])
+        let withDestination = try #require(view.accessibilityChildren() as? [NSAccessibilityElement])
+        #expect(withDestination[1].accessibilityLabel() == "\(reactions[1].title), sends to Design Inspo")
     }
 }

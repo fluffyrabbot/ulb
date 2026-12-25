@@ -91,11 +91,11 @@ struct DiscordSendSheet: View {
         case .items(let items):
             let sentCount = min(items.count, DiscordWebhookController.maximumBatchItems)
             if items.count > DiscordWebhookController.maximumBatchItems {
-                return "Sending the first \(sentCount) of \(items.count) selected items. ULB provenance is stripped from uploaded PNG/JPEG images."
+                return "Sending the first \(sentCount) of \(items.count) selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images."
             }
             return sentCount == 1
-                ? "1 item · ULB provenance is stripped from uploaded PNG/JPEG images."
-                : "\(sentCount) items · ULB provenance is stripped from uploaded PNG/JPEG images."
+                ? "1 item · Saved-source metadata is stripped from uploaded PNG/JPEG images."
+                : "\(sentCount) items · Saved-source metadata is stripped from uploaded PNG/JPEG images."
         case .digest(let digest, let heading):
             let partLabel = digest.parts.count == 1 ? "1 message" : "\(digest.parts.count) messages"
             let title = heading ?? "Sitting Digest"
