@@ -2,6 +2,7 @@
 
 import AppKit
 import LikeButtonCore
+import LikeButtonHost
 import Observation
 import SwiftUI
 
@@ -118,23 +119,33 @@ struct GeneralSettingsView: View {
     var features: ProFeatures
     private let app = RunningApplication()
     var showGettingStarted: (() -> Void)? = nil
+    var storeProvider: (() -> ItemStore)? = nil
+    var settings: HostSettingsStore? = nil
+    var onRebuildCatalogCache: (() -> Void)? = nil
 
     @Environment(\.desktop) private var desktop
     @State private var licenseController: LicenseController
     @State private var isConfirmingDeactivation = false
+    @State private var isShowingStorageCustody = false
 
     init(
         storeLocation: StoreLocationController,
         loginItem: LoginItemController,
         updates: UpdateController,
         features: ProFeatures,
-        showGettingStarted: (() -> Void)? = nil
+        showGettingStarted: (() -> Void)? = nil,
+        storeProvider: (() -> ItemStore)? = nil,
+        settings: HostSettingsStore? = nil,
+        onRebuildCatalogCache: (() -> Void)? = nil
     ) {
         self.storeLocation = storeLocation
         self.loginItem = loginItem
         self.updates = updates
         self.features = features
         self.showGettingStarted = showGettingStarted
+        self.storeProvider = storeProvider
+        self.settings = settings
+        self.onRebuildCatalogCache = onRebuildCatalogCache
         _licenseController = State(initialValue: LicenseController(features: features))
     }
 
@@ -172,6 +183,14 @@ struct GeneralSettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+                if storeProvider != nil, settings != nil {
+                    LabeledContent {
+                        Button("Storage & Custody…") { isShowingStorageCustody = true }
+                    } label: {
+                        Text("Where everything lives")
+                        Text("Inspect canonical folders, durable configuration, rebuildable caches, and provenance health.")
+                    }
                 }
             }
             Section("Application") {
@@ -247,6 +266,15 @@ struct GeneralSettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $licenseController.isShowingActivationSheet) {
             LicenseActivationSheet(controller: licenseController)
+        }
+        .sheet(isPresented: $isShowingStorageCustody) {
+            if let storeProvider, let settings {
+                StorageCustodyView(
+                    storeProvider: storeProvider,
+                    settings: settings,
+                    onRebuildCatalogCache: onRebuildCatalogCache
+                )
+            }
         }
         .alert("Deactivate License?", isPresented: $isConfirmingDeactivation) {
             Button("Cancel", role: .cancel) {}

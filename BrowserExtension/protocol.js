@@ -515,6 +515,39 @@ export function siteNotFoundText({ since, postsFound }, locale = undefined) {
   return `${postsFound ? "Buttons" : "Posts"} not found since ${date}. The site may have changed, so reactions given there may not be recorded.`;
 }
 
+export const PRESERVATION_TIER_LABELS = Object.freeze({
+  "local-media-and-text": "Local Media + Text",
+  "local-images-and-text": "Local Images + Text",
+  "local-image": "Local Image",
+  "link-only": "Link Only",
+});
+
+/**
+ * The per-site preservation durability tiers reported by the host, as a map from site
+ * identifier to tier raw value; null when the reply does not carry them.
+ */
+export function sitePreservationTiers(reply) {
+  const raw = reply?.state?.sitePreservationTiers;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const tiers = new Map();
+  for (const [site, tier] of Object.entries(raw)) {
+    if (
+      EXTERNAL_REACTIONS.some((each) => each.siteIdentifier === site) &&
+      typeof tier === "string" &&
+      Object.hasOwn(PRESERVATION_TIER_LABELS, tier)
+    ) {
+      tiers.set(site, tier);
+    }
+  }
+  return tiers;
+}
+
+export function preservationTierLabel(tier) {
+  return typeof tier === "string" && Object.hasOwn(PRESERVATION_TIER_LABELS, tier)
+    ? PRESERVATION_TIER_LABELS[tier]
+    : "";
+}
+
 export function setRecordedRequest(identifier, recorded) {
   return { version: PROTOCOL_VERSION, action: "set-external-reaction-recorded", externalReaction: identifier, recorded };
 }

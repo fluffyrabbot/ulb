@@ -68,6 +68,7 @@ async function openPopup(
     readsEverySite = false,
     grantsEverySite = true,
     sitesNotFound = null,
+    sitePreservationTiers = null,
   },
 ) {
   const initialCaptureBar = {
@@ -96,6 +97,7 @@ async function openPopup(
       readsEverySite,
       grantsEverySite,
       sitesNotFound,
+      sitePreservationTiers,
     }) => {
       window.sentRequests = [];
       window.readsEverySite = readsEverySite;
@@ -179,6 +181,7 @@ async function openPopup(
         const answered = withSetting(reply);
         // As the application's, only a reply with the reactions says which sites are not found.
         if (request.action === "list-reactions" && sitesNotFound) answered.state.sitesNotFound = sitesNotFound;
+        if (request.action === "list-reactions" && sitePreservationTiers) answered.state.sitePreservationTiers = sitePreservationTiers;
         return answered;
       };
       window.chrome = {
@@ -255,6 +258,7 @@ async function openPopup(
       readsEverySite,
       grantsEverySite,
       sitesNotFound,
+      sitePreservationTiers,
     },
   );
   await page.goto(`${server.origin}/popup.html`);
@@ -712,6 +716,35 @@ for (const width of widths) {
       await page.getByRole("group", { name: "On Pinterest", exact: true }).getByRole("checkbox", { name: "Saves" }).uncheck();
       await page.waitForFunction(() => window.setting.excluded.includes("pinterest-save"));
       assert.equal(await noteOf("Pinterest").isVisible(), true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`each site shows its preservation durability tier without host paths when reported (${width}px)`, { skip }, async () => {
+    const page = await openPopup(width, {
+      tab: { url: "https://example.com/" },
+      readsEverySite: true,
+      sitePreservationTiers: {
+        x: "local-media-and-text",
+        youtube: "link-only",
+        reddit: "local-images-and-text",
+        github: "link-only",
+        bluesky: "local-images-and-text",
+        pinterest: "local-image",
+        discord: "local-media-and-text",
+      },
+    });
+    const tierOf = (site) => page.getByRole("group", { name: `On ${site}`, exact: true }).locator(".site-tier");
+    try {
+      await page.getByRole("button", { name: "Funny" }).waitFor();
+      await openTab(page, "Sites");
+      await tierOf("X").waitFor();
+      assert.equal(await tierOf("X").innerText(), "Saves: Local Media + Text");
+      assert.equal(await tierOf("YouTube").innerText(), "Saves: Link Only");
+      assert.equal(await tierOf("Pinterest").innerText(), "Saves: Local Image");
+      assert.equal(await tierOf("Bluesky").innerText(), "Saves: Local Images + Text");
+      await assertFitsWidth(page, width);
     } finally {
       await page.close();
     }

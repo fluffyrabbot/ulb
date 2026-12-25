@@ -180,6 +180,12 @@ public struct Item: Identifiable, Sendable, Equatable {
     public let provenance: Provenance
     public let captureDate: Date
 
+    /// Whether this item has recorded media that could not be fetched (either explicit
+    /// URLs or a token-free omitted attachment count such as expired Discord CDN media).
+    public var hasIncompleteMedia: Bool {
+        !(provenance.mediaNotFetched ?? []).isEmpty || (provenance.mediaNotFetchedCount ?? 0) > 0
+    }
+
     public init(id: ItemID, reactionIdentifier: ReactionID, payload: Payload, provenance: Provenance, captureDate: Date) {
         self.id = id
         self.reactionIdentifier = reactionIdentifier

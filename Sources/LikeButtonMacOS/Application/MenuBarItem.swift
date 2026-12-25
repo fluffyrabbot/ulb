@@ -28,6 +28,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private let clipboardMenu = NSMenu()
     private let vaultsMenu = NSMenu()
     private var vaultsMenuItem: NSMenuItem?
+    private var captureActivityItem: NSMenuItem?
     private var buttonVisibilityItem: NSMenuItem?
     private var recordingItem: RecordingMenuItem?
     private var checkForUpdatesItem: NSMenuItem?
@@ -59,6 +60,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = NSMenu()
         menu.delegate = self
         menu.addItem(withTitle: LocalSave.historyTitle, action: #selector(showHistory), keyEquivalent: "").target = self
+
+        let activityItem = NSMenuItem(title: "Capture Activity…", action: #selector(showCaptureActivity), keyEquivalent: "")
+        activityItem.target = self
+        menu.addItem(activityItem)
+        captureActivityItem = activityItem
 
         let vaultsItem = NSMenuItem(title: "Switch Vault", action: nil, keyEquivalent: "")
         vaultsItem.submenu = vaultsMenu
@@ -151,6 +157,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// reactions given on sites are recorded now.
     func menuNeedsUpdate(_ menu: NSMenu) {
         fillVaultsMenu()
+        parts.history.reloadPendingMediaIDs()
+        let retryingCount = parts.history.pendingMediaItemIDs.count
+        captureActivityItem?.title = retryingCount > 0
+            ? "Capture Activity (\(retryingCount) retrying)…"
+            : "Capture Activity…"
         buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : LocalSave.showButtonTitle
         recordingItem?.showSetting()
         checkForUpdatesItem?.title = parts.updateController.menuItemTitle
@@ -165,6 +176,10 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     @objc private func showHistory() {
         windows?.showHistory()
+    }
+
+    @objc private func showCaptureActivity() {
+        windows?.showCaptureActivity()
     }
 
     @objc private func switchToVaultFromMenu(_ sender: NSMenuItem) {

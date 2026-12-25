@@ -100,6 +100,9 @@ final class ArchiveSettingsController {
     @ObservationIgnored private let onPauseWatcher: () -> Void
     @ObservationIgnored private let onResumeWatcher: (Bool) -> Void
     @ObservationIgnored private let onDidImport: () -> Void
+    @ObservationIgnored var receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog? = {
+        CaptureReceiptLog.defaultLog(for: $0)
+    }
 
     init(
         storeProvider: @escaping () -> ItemStore,
@@ -349,6 +352,22 @@ final class ArchiveSettingsController {
         }
         do {
             let result = try await processArchive(url, in: store, dryRun: false)
+            if let log = receiptLogProvider(store.rootDirectory) {
+                let targetReaction = selectedTargetReactionID ?? Reaction.standard.first?.id ?? ReactionID("heart")
+                log.append(
+                    CaptureReceipt(
+                        method: .archiveImport,
+                        reactionID: targetReaction,
+                        itemKind: "archive",
+                        itemCount: result.report.importedCount,
+                        outcome: .importedSummary,
+                        omittedMediaCount: result.report.failedCount,
+                        skippedCount: result.report.skippedDuplicateCount
+                    ),
+                    storeID: store.identity,
+                    sessionKey: NativeMessagingHost.storePath(of: store.rootDirectory)
+                )
+            }
             if session == nil {
                 flushChanges = false
                 onDidImport()

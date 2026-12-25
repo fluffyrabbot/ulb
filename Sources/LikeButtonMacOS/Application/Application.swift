@@ -260,6 +260,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             return
         }
         let outcome = batch.saveSynchronously(to: reaction, in: parts.store)
+        recordServiceReceipt(outcome: outcome, reaction: reaction, in: parts.store)
         if !outcome.savedItems.isEmpty {
             parts.requestStoreReload(preparing: false, confirming: reaction.id)
         }
@@ -340,6 +341,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         let totalCount = batch.payloads.count + batch.rejectedCount
         return Task { @MainActor [weak self] in
             let outcome = await batch.save(to: reaction, in: store, resolveShortlink: resolveShortlink)
+            self?.recordServiceReceipt(outcome: outcome, reaction: reaction, in: store)
             if !outcome.savedItems.isEmpty {
                 self?.parts.requestStoreReload(preparing: false, confirming: reaction.id)
             }
@@ -354,6 +356,56 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
                 NSSound.beep()
             }
             return outcome.savedItems.first
+        }
+    }
+
+    private func recordServiceReceipt(
+        outcome: ShareSaveOutcome,
+        reaction: Reaction,
+        in store: ItemStore
+    ) {
+        guard let log = CaptureReceiptLog.defaultLog(for: store.rootDirectory) else { return }
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        if let first = outcome.savedItems.first {
+            let kind: String = switch first.payload {
+            case .image: "image"
+            case .file: "file"
+            case .link: "link"
+            case .text: "text"
+            }
+            let bytes = outcome.savedItems.reduce(Int64(0)) { sum, item in
+                let size = (try? FileManager.default.attributesOfItem(
+                    atPath: store.fileURL(of: item).nativePath
+                )[.size] as? NSNumber)?.int64Value ?? 0
+                return sum + size
+            }
+            log.append(
+                CaptureReceipt(
+                    method: .shareSheet,
+                    reactionID: reaction.id,
+                    itemUUIDs: outcome.savedItems.compactMap { store.itemUUID(of: $0) },
+                    itemKind: kind,
+                    itemCount: outcome.savedItems.count,
+                    byteCount: bytes,
+                    outcome: outcome.failedCount > 0 ? .partialFailure : .saved,
+                    omittedMediaCount: outcome.failedCount
+                ),
+                storeID: store.identity,
+                sessionKey: storePath
+            )
+        } else if let error = outcome.firstError {
+            log.append(
+                CaptureReceipt(
+                    method: .shareSheet,
+                    reactionID: reaction.id,
+                    itemKind: "item",
+                    itemCount: 0,
+                    outcome: .failed,
+                    errorCode: CaptureReceipt.ErrorCategory.classify(error)
+                ),
+                storeID: store.identity,
+                sessionKey: storePath
+            )
         }
     }
 

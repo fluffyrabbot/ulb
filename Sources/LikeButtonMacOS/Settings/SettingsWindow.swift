@@ -352,7 +352,10 @@ private struct SettingsWindowView: View {
                 loginItem: loginItemController,
                 updates: updateController,
                 features: features,
-                showGettingStarted: showGettingStarted
+                showGettingStarted: showGettingStarted,
+                storeProvider: { catalog.store },
+                settings: catalog.settings,
+                onRebuildCatalogCache: { catalog.session.requestReload(preparing: false) }
             )
         case .button:
             ButtonClipboardSettingsView(
@@ -375,7 +378,7 @@ private struct SettingsWindowView: View {
                 captureBar: captureBar
             )
         case .recording:
-            SiteRecordingSettingsView(recording: recordingController)
+            SiteRecordingSettingsView(recording: recordingController, catalog: catalog)
         case .rates:
             RatesSettingsView(recording: recordingController, rates: rates)
         case .archive:

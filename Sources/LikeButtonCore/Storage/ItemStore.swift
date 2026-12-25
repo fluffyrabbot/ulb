@@ -469,6 +469,12 @@ public struct ItemStore: Sendable {
         try externalLedger.withdraw(external, from: subject)
     }
 
+    package func withdrawDetailed(
+        _ external: ExternalReaction, from subject: ExternalReaction.Subject
+    ) throws -> (removedCount: Int, removedUUIDs: [UUID]) {
+        try externalLedger.withdrawDetailed(external, from: subject)
+    }
+
     // MARK: - Relocation
 
     /// Moves the store into the empty folder `destination`, and notes that its identity is

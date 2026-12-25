@@ -73,6 +73,27 @@ public enum StoreCatalogCache: Sendable {
         )
     }
 
+    /// Deletes only the disposable catalog cache directory for `storeDirectory` (never touching archive files).
+    @discardableResult
+    public static func clearCache(
+        for storeDirectory: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        let storePath = StoreLocation.comparablePath(of: storeDirectory.resolvingSymlinksInPath())
+        let digest = storeDigest(for: storePath)
+        guard let directory = validatedDirectory(
+            defaultDirectory(environment: environment).appending(path: "\(digest).v3", directoryHint: .isDirectory),
+            outside: storeDirectory
+        ) else { return false }
+        guard FileManager.default.fileExists(atPath: directory.nativePath) else { return true }
+        do {
+            try VerifiedPath.removeTree(directory)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     static func validatedDirectory(_ directory: URL, outside store: URL) -> URL? {
         guard directory.isFileURL, store.isFileURL, (try? VerifiedPath.validate(directory)) != nil else { return nil }
         let roots = [store, store.resolvingSymlinksInPath()].map {

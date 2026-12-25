@@ -81,6 +81,12 @@ struct HistorySidebar: View {
                     .tag(HistorySection.products)
                     .contextMenu { reviewButton(of: .products) }
             }
+            if history.count(in: .incomplete) > 0 || history.section == .incomplete {
+                Label("Incomplete Saves", systemImage: "exclamationmark.triangle")
+                    .badge(history.count(in: .incomplete))
+                    .tag(HistorySection.incomplete)
+                    .contextMenu { reviewButton(of: .incomplete) }
+            }
             if history.features.isSmartSearchesAvailable {
                 Section {
                     if history.savedSmartSearches.isEmpty {

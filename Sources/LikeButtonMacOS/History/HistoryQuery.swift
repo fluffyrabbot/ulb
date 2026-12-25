@@ -14,6 +14,7 @@ struct HistoryQuery {
         let groups: [ReactionGroup]
         let savedSmartSearches: [SavedSmartSearch]
         let rediscoverItemIDs: [Item.ID]
+        let pendingMediaItemIDs: Set<Item.ID>
         let section: HistorySection
         let searchText: String
         let visualFilter: VisualFilter?
@@ -38,6 +39,7 @@ struct HistoryQuery {
             groups: [ReactionGroup],
             savedSmartSearches: [SavedSmartSearch] = [],
             rediscoverItemIDs: [Item.ID] = [],
+            pendingMediaItemIDs: Set<Item.ID> = [],
             section: HistorySection,
             searchText: String,
             visualFilter: VisualFilter? = nil,
@@ -60,6 +62,7 @@ struct HistoryQuery {
             self.groups = groups
             self.savedSmartSearches = savedSmartSearches
             self.rediscoverItemIDs = rediscoverItemIDs
+            self.pendingMediaItemIDs = pendingMediaItemIDs
             self.section = section
             self.searchText = searchText
             self.visualFilter = visualFilter?.isEmpty == false ? visualFilter : nil
@@ -121,6 +124,7 @@ struct HistoryQuery {
         let groups: [ReactionGroup]
         let savedSmartSearches: [SavedSmartSearch]
         let rediscoverItemIDs: [Item.ID]
+        let pendingMediaItemIDs: Set<Item.ID>
         let day: Date
         let calendar: Calendar
     }
@@ -156,6 +160,7 @@ struct HistoryQuery {
             reactionIDs: input.reactions.map(\.id), groups: input.groups,
             savedSmartSearches: input.savedSmartSearches,
             rediscoverItemIDs: input.rediscoverItemIDs,
+            pendingMediaItemIDs: input.pendingMediaItemIDs,
             day: calendar.startOfDay(for: now), calendar: calendar
         )
         guard self.key != key else { return output }
@@ -231,13 +236,15 @@ struct HistoryQuery {
                 hasEffectiveWords = !words.isEmpty
             }
         } else if words.isEmpty && (input.visualFilter?.isEmpty ?? true) && (input.entityFilter?.isEmpty ?? true) {
-            matching = index.items(in: input.section, groups: input.groups)
+            matching = index.items(
+                in: input.section, groups: input.groups, pendingMediaItemIDs: input.pendingMediaItemIDs
+            )
             effectiveRanking = input.searchRanking
             hasEffectiveWords = false
         } else {
             var query = ItemQuery(words: words, visualFilter: input.visualFilter, entityFilter: input.entityFilter)
             switch input.section {
-            case .all: break
+            case .all, .incomplete: break
             case .products: query.productsOnly = true
             case .reaction(let id): query.reactionIdentifier = id
             case .group(let id): query.reactionIdentifiers = Set(input.groups.first { $0.id == id }?.members ?? [])
@@ -248,10 +255,18 @@ struct HistoryQuery {
             effectiveRanking = input.searchRanking
             hasEffectiveWords = !words.isEmpty
             let queryResult = queryService.execute(query, in: resolvedSnapshot(), ranking: effectiveRanking)
-            matching = queryResult.matches.map(\.item)
+            let filteredMatches: [QueryMatch]
+            if case .incomplete = input.section {
+                filteredMatches = queryResult.matches.filter {
+                    $0.item.hasIncompleteMedia || input.pendingMediaItemIDs.contains($0.item.id)
+                }
+            } else {
+                filteredMatches = queryResult.matches
+            }
+            matching = filteredMatches.map(\.item)
             if hasEffectiveWords {
-                rawMatchesByID.reserveCapacity(queryResult.matches.count)
-                for match in queryResult.matches {
+                rawMatchesByID.reserveCapacity(filteredMatches.count)
+                for match in filteredMatches {
                     rawMatchesByID[match.item.id] = SearchMatchDetail(from: match)
                 }
             }

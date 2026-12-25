@@ -216,6 +216,7 @@ struct HistoryContent: View {
         switch history.section {
         case .all: "All Items"
         case .products: "Products"
+        case .incomplete: "Incomplete Saves"
         case .reaction(let identifier):
             history.catalog.reaction(identifier).map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
         case .group(let identifier): history.entry(ofGroup: identifier)?.title ?? "Group"

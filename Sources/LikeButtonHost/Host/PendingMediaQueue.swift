@@ -211,7 +211,17 @@ package struct PendingMediaQueue: Sendable {
         file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
     }
 
-    /// Default OS-cache location for the pending media queue, or `nil` when disabled.
+    /// Legacy OS-cache location used by pre-M0 builds, consulted on read for seamless migration.
+    package static func legacyCacheFile(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> URL {
+        StoreCatalogCache.defaultDirectory(environment: environment)
+            .deletingLastPathComponent()
+            .appending(path: "pending-media.json", directoryHint: .notDirectory)
+    }
+
+    /// Durable Application Support location for unresolved pending media jobs, or `nil` when disabled.
+    /// Kept outside OS Caches so clearing or rebuilding caches never erases unresolved downloads.
     package static func defaultFile(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL? {
@@ -219,8 +229,8 @@ package struct PendingMediaQueue: Sendable {
         if let explicit = environment[environmentKey], !explicit.isEmpty {
             return URL(fileURLWithPath: explicit, isDirectory: false)
         }
-        return StoreCatalogCache.defaultDirectory(environment: environment)
-            .deletingLastPathComponent()
+        return StoreLocation.supportDirectory(environment: environment)
+            .appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
             .appending(path: "pending-media.json", directoryHint: .notDirectory)
     }
 
@@ -446,6 +456,17 @@ package struct PendingMediaQueue: Sendable {
             guard decoded.version == Self.currentVersion else { throw QueueError.unsupportedVersion(decoded.version) }
             return Entries(jobs: decoded.jobs, givenUp: decoded.givenUp)
         } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
+            if let defaultLocation = Self.defaultFile(),
+               StoreLocation.comparablePath(of: file) == StoreLocation.comparablePath(of: defaultLocation)
+            {
+                let legacy = Self.legacyCacheFile()
+                if let legacyData = try? VerifiedPath.localData(legacy, limit: Self.maximumFileBytes),
+                   let decoded = try? JSONDecoder().decode(FileContents.self, from: legacyData),
+                   decoded.version == Self.currentVersion
+                {
+                    return Entries(jobs: decoded.jobs, givenUp: decoded.givenUp)
+                }
+            }
             return Entries(jobs: [], givenUp: [])
         }
     }

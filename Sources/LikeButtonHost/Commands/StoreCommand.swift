@@ -24,12 +24,16 @@ package enum StoreCommand {
     package static let modelContextServerName = "serve-mcp"
     package static let shareStorageName = "share-storage"
     package static let searchName = "search"
+    package static let statusName = "status"
+    package static let inspectName = "inspect"
 
     static let names = [
         exportName,
         modelContextServerName,
         shareStorageName,
         searchName,
+        statusName,
+        inspectName,
     ]
     static let storeOption = "--store"
 
@@ -79,6 +83,12 @@ package enum StoreCommand {
           \(programName) search [<query>...] [--semantic] [--reaction <id-or-title>] [--site <host>] [--kind <kind>] [--application <name>] [--since <YYYY-MM-DD|ISO8601>] [--until <YYYY-MM-DD|ISO8601>] [--products] [--max-price <amount>] [--snapshots] [--color <#RRGGBB>] [--scene <label>] [--aspect <portrait|square|landscape>] [--min-width <px>] [--min-height <px>] [--entity-kind <kind>] [--entity <value>] [--limit <N>] [--jsonl | --markdown] [--store <folder>]
             Searches saved items (including OCR and extracted link text when indexed) and
             writes matching records as JSON Lines (default) or Markdown on standard output.
+          \(programName) status [--json] [--store <folder>]
+            Reports store path, StoreID, reaction counts (explicitly flagging unreadable folders),
+            local vs. cloud-evicted counts, incomplete saves, pending media jobs, and provenance health.
+          \(programName) inspect [--json] [--store <folder>]
+            Reports full three-class storage custody (canonical folders, durable configuration,
+            rebuildable caches), per-site preservation contracts, and folder-level health.
         """
         return ([own] + additionalCommands.map { $0.usage(programName) }).joined(separator: "\n")
     }
@@ -190,6 +200,24 @@ package enum StoreCommand {
                 options: options,
                 usage: usage,
                 capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case statusName:
+            return runCustodyCommand(
+                detailed: false,
+                options: options,
+                usage: usage,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case inspectName:
+            return runCustodyCommand(
+                detailed: true,
+                options: options,
+                usage: usage,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -682,6 +710,157 @@ package enum StoreCommand {
             writeError("Search output failed: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
+    }
+
+    // MARK: - Status & Inspect Commands
+
+    private static let prettyJSONEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
+
+    private static func runCustodyCommand(
+        detailed: Bool,
+        options: [String],
+        usage: String,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var asJSON = false
+        var storeOverride: URL?
+        var index = 0
+        while index < options.count {
+            let token = options[index]
+            switch token {
+            case "--json":
+                asJSON = true
+                index += 1
+            case storeOption:
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("\(storeOption) requires a folder path.\nUsage:\n\(usage)", to: errorOutput)
+                    return 64
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            default:
+                writeError("Usage:\n\(usage)", to: errorOutput)
+                return 64
+            }
+        }
+
+        guard let itemStore = openReadyStore(
+            override: storeOverride,
+            defaultDirectory: storeDirectory,
+            errorOutput: errorOutput
+        ) else {
+            return 1
+        }
+
+        let report = StoreCustodyBuilder.build(store: itemStore, settings: .resolved())
+        do {
+            if asJSON {
+                var data = try prettyJSONEncoder.encode(report)
+                data.append(0x0A)
+                try output.write(contentsOf: data)
+            } else {
+                try writeText(renderCustodyText(report, detailed: detailed), to: output)
+            }
+            return 0
+        } catch {
+            writeError("Writing custody report failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
+    private static func renderCustodyText(_ report: StoreCustodyReport, detailed: Bool) -> String {
+        var lines: [String] = []
+        lines.append("Store: \(report.storePath)")
+        lines.append("Store ID: \(report.storeIdentity ?? "(unresolved)")")
+        lines.append(
+            "Items: \(report.totalItems) total (\(report.localItems) local, \(report.datalessItems) cloud-evicted, \(formatBytes(report.totalBytes)))"
+        )
+        lines.append(
+            "Incomplete saves: \(report.incompleteItemCount) (pending media jobs: \(report.pendingMediaJobCount), given up: \(report.givenUpMediaJobCount))"
+        )
+        lines.append(
+            "Image provenance: \(report.provenanceHealthyImages)/\(report.provenanceScannedImages) healthy (\(report.provenanceIssueCount) issues)"
+        )
+
+        lines.append("")
+        lines.append("Reactions:")
+        for reaction in report.reactions {
+            let countLabel = reaction.itemCount.map(String.init) ?? "unreadable"
+            var detail = "  - \(reaction.title) [\(reaction.id.rawValue)]: \(countLabel)"
+            if let reason = reaction.unreadableReason {
+                detail += " (unreadable: \(reason))"
+            }
+            if detailed {
+                detail += " -> \(reaction.folderPath)"
+            }
+            lines.append(detail)
+        }
+
+        if !report.unreadableFolders.isEmpty {
+            lines.append("")
+            lines.append("Unreadable folders:")
+            for folder in report.unreadableFolders.keys.sorted() {
+                lines.append("  - \(folder): \(report.unreadableFolders[folder] ?? "unreadable")")
+            }
+        }
+
+        if detailed {
+            lines.append("")
+            lines.append("Storage & Custody:")
+            for custodyClass in [
+                StorageCustodyClass.canonicalDurable,
+                .durableConfiguration,
+                .rebuildableDisposable,
+            ] {
+                let matching = report.locations.filter { $0.custodyClass == custodyClass }
+                guard !matching.isEmpty else { continue }
+                lines.append("  [\(custodyClass.title)]")
+                for location in matching {
+                    let presence = location.exists ? formatBytes(location.byteCount) : "not created yet"
+                    lines.append("    - \(location.label): \(location.path) (\(presence))")
+                    if let note = location.note {
+                        lines.append("      \(note)")
+                    }
+                }
+            }
+
+            lines.append("")
+            lines.append("Site Preservation Contracts:")
+            for contract in report.siteContracts {
+                let recorded = contract.recordedGestures.isEmpty ? "off" : contract.recordedGestures.joined(separator: ", ")
+                let health = contract.notFoundSince.map { " [button not found since \($0)]" } ?? ""
+                lines.append(
+                    "  - \(contract.name): \(contract.tier.title) (cap \(contract.maximumMediaCount), text \(contract.keepsWordsAlongsideMedia ? "kept" : "only if no media"), recording: \(recorded))\(health)"
+                )
+                lines.append("    \(contract.summary)")
+                for gesture in contract.folderPaths.keys.sorted() {
+                    if let path = contract.folderPaths[gesture] {
+                        lines.append("    \(gesture) -> \(path)")
+                    }
+                }
+            }
+        } else {
+            let warnings = report.siteContracts.filter { $0.notFoundSince != nil }
+            if !warnings.isEmpty {
+                lines.append("")
+                lines.append("Site Warnings:")
+                for warning in warnings {
+                    lines.append("  - \(warning.name): reaction button not found since \(warning.notFoundSince ?? "")")
+                }
+            }
+        }
+
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    private static func formatBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     // MARK: - Helpers

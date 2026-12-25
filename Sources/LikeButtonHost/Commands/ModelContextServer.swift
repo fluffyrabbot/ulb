@@ -988,7 +988,8 @@ package struct ModelContextServer: Sendable {
         var title: OutputProjection.ArchiveText
         var emoji: OutputProjection.ArchiveText?
         var isExternal: Bool
-        var itemCount: Int
+        var itemCount: Int?
+        var unreadableReason: String?
     }
 
     struct GroupSummary: Encodable {
@@ -1119,12 +1120,14 @@ package struct ModelContextServer: Sendable {
                 countsByReaction[item.reactionIdentifier, default: 0] += 1
             }
             let summaries = scoped.reactions.map { reaction in
-                ReactionSummary(
+                let unreadable = scoped.unreadableFolders[reaction.folderName]
+                return ReactionSummary(
                     identifier: .init(reaction.id.rawValue),
                     title: .init(reaction.title),
                     emoji: reaction.emoji.map(OutputProjection.ArchiveText.init),
                     isExternal: reaction.isExternal,
-                    itemCount: countsByReaction[reaction.id] ?? 0
+                    itemCount: unreadable == nil ? (countsByReaction[reaction.id] ?? 0) : nil,
+                    unreadableReason: unreadable
                 )
             }
             let groups = scoped.groups.map { group in
@@ -1138,13 +1141,23 @@ package struct ModelContextServer: Sendable {
             return ReactionList(reactions: summaries, groups: groups)
         }
         let reactions = store.reactions()
-        let summaries = reactions.map { reaction in
-            ReactionSummary(
+        let summaries = reactions.map { reaction -> ReactionSummary in
+            let itemCount: Int?
+            let unreadableReason: String?
+            do {
+                itemCount = try store.itemCount(of: reaction)
+                unreadableReason = nil
+            } catch {
+                itemCount = nil
+                unreadableReason = error.localizedDescription
+            }
+            return ReactionSummary(
                 identifier: .init(reaction.id.rawValue),
                 title: .init(reaction.title),
                 emoji: reaction.emoji.map(OutputProjection.ArchiveText.init),
                 isExternal: reaction.isExternal,
-                itemCount: (try? store.itemCount(of: reaction)) ?? 0
+                itemCount: itemCount,
+                unreadableReason: unreadableReason
             )
         }
         let groups = store.reactionGroups(among: reactions).map { group in

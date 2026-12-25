@@ -71,6 +71,8 @@ final class CaptureController {
     /// Where a clipboard's contents came from, where that was noted (see
     /// `ClipboardOriginController`); nothing was, until this is set.
     var clipboardOrigin: (NSPasteboard) -> ClipboardOrigin? = { _ in nil }
+    /// Privacy-safe device-local capture receipt log (disabled for temporary stores unless injected).
+    var receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog? = { CaptureReceiptLog.defaultLog(for: $0) }
 
     /// The change count each pasteboard had when it was last saved under each reaction.
     /// Kept in memory only: after a relaunch the same clipboard can be saved once more.
@@ -246,10 +248,12 @@ final class CaptureController {
             }
         }
         if !items.isEmpty {
+            recordSavedReceipt(items, reaction: reaction, method: method, in: targetStore)
             itemsDidChange()
             saveDidSucceed(reaction)
         }
         if let first = errors.first {
+            recordFailedReceipt(reaction: reaction, method: method, error: first, in: targetStore)
             saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
         }
         return items
@@ -273,12 +277,69 @@ final class CaptureController {
             }
         }
         if !items.isEmpty {
+            recordSavedReceipt(items, reaction: reaction, method: method, in: targetStore)
             itemsDidChange()
             saveDidSucceed(reaction)
         }
         if let first = errors.first {
+            recordFailedReceipt(reaction: reaction, method: method, error: first, in: targetStore)
             saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
         }
         return items
+    }
+
+    private func recordSavedReceipt(
+        _ items: [Item],
+        reaction: Reaction,
+        method: Provenance.Method,
+        in targetStore: ItemStore
+    ) {
+        guard let log = receiptLogProvider(targetStore.rootDirectory), let first = items.first else { return }
+        let kind: String = switch first.payload {
+        case .image: "image"
+        case .file: "file"
+        case .link: "link"
+        case .text: "text"
+        }
+        let bytes = items.reduce(Int64(0)) { sum, item in
+            let size = (try? FileManager.default.attributesOfItem(
+                atPath: targetStore.fileURL(of: item).nativePath
+            )[.size] as? NSNumber)?.int64Value ?? 0
+            return sum + size
+        }
+        log.append(
+            CaptureReceipt(
+                method: method,
+                reactionID: reaction.id,
+                itemUUIDs: items.compactMap { targetStore.itemUUID(of: $0) },
+                itemKind: kind,
+                itemCount: items.count,
+                byteCount: bytes,
+                outcome: .saved
+            ),
+            storeID: targetStore.identity,
+            sessionKey: NativeMessagingHost.storePath(of: targetStore.rootDirectory)
+        )
+    }
+
+    private func recordFailedReceipt(
+        reaction: Reaction,
+        method: Provenance.Method,
+        error: any Error,
+        in targetStore: ItemStore
+    ) {
+        guard let log = receiptLogProvider(targetStore.rootDirectory) else { return }
+        log.append(
+            CaptureReceipt(
+                method: method,
+                reactionID: reaction.id,
+                itemKind: "item",
+                itemCount: 0,
+                outcome: .failed,
+                errorCode: CaptureReceipt.ErrorCategory.classify(error)
+            ),
+            storeID: targetStore.identity,
+            sessionKey: NativeMessagingHost.storePath(of: targetStore.rootDirectory)
+        )
     }
 }

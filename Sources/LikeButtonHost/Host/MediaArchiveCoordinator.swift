@@ -31,16 +31,21 @@ package actor MediaArchiveCoordinator {
         }
     }
 
+    /// Minimum backoff delay before re-checking when a drain deferred due to an offline or moving store.
+    package static let unavailableStoreRetryDelay: TimeInterval = 15
+
     private let queue: PendingMediaQueue
     private let downloader: MediaDownloader
     private let allowLoopback: Bool
     private let resolveStore: @Sendable (URL) -> ItemStore
     private let onItemsDidChange: @Sendable (URL, Reaction) -> Void
+    private let receiptLog: CaptureReceiptLog?
     private let clock: @Sendable () -> Date
     private let wait: @Sendable (TimeInterval) async throws -> Void
 
     private var isDraining = false
     private var drainRequestedAgain = false
+    private var lastDrainHadUnavailableDeferral = false
     /// The drain that runs when the next retry is due, if one is waiting.
     private var wake: Task<Void, Never>?
 
@@ -54,6 +59,7 @@ package actor MediaArchiveCoordinator {
             )
         },
         onItemsDidChange: @escaping @Sendable (URL, Reaction) -> Void = { _, _ in },
+        receiptLog: CaptureReceiptLog? = nil,
         clock: @escaping @Sendable () -> Date = { Date() },
         wait: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     ) {
@@ -62,6 +68,7 @@ package actor MediaArchiveCoordinator {
         self.allowLoopback = allowLoopback
         self.resolveStore = resolveStore
         self.onItemsDidChange = onItemsDidChange
+        self.receiptLog = receiptLog
         self.clock = clock
         self.wait = wait
     }
@@ -80,7 +87,7 @@ package actor MediaArchiveCoordinator {
         }
         Task {
             _ = await self.drain(storePath: storePath, now: self.clock())
-            await self.wakeWhenDue(storePath: storePath)
+            self.wakeWhenDue(storePath: storePath)
         }
     }
 
@@ -111,7 +118,8 @@ package actor MediaArchiveCoordinator {
         wake?.cancel()
         wake = nil
         guard let due = nextRetryDate(storePath: storePath) else { return }
-        let delay = max(0, due.timeIntervalSince(clock()))
+        let rawDelay = max(0, due.timeIntervalSince(clock()))
+        let delay = lastDrainHadUnavailableDeferral ? max(Self.unavailableStoreRetryDelay, rawDelay) : rawDelay
         let wait = self.wait
         wake = Task { [weak self] in
             do { try await wait(delay) } catch { return }
@@ -127,6 +135,7 @@ package actor MediaArchiveCoordinator {
             return DrainReport(remainingCount: queue.jobs().count)
         }
         isDraining = true
+        lastDrainHadUnavailableDeferral = false
         defer { isDraining = false }
 
         var report = DrainReport()
@@ -143,6 +152,9 @@ package actor MediaArchiveCoordinator {
                     report.droppedCount += 1
                 case .deferred:
                     report.deferredCount += 1
+                case .deferredUnavailable:
+                    lastDrainHadUnavailableDeferral = true
+                    report.deferredCount += 1
                 }
             }
             for job in queue.givenUpJobs(storePath: storePath) {
@@ -158,6 +170,7 @@ package actor MediaArchiveCoordinator {
         case upgraded
         case dropped
         case deferred
+        case deferredUnavailable
     }
 
     /// The addresses (and their media kinds) of `job` that pass the checks a download is given,
@@ -228,13 +241,13 @@ package actor MediaArchiveCoordinator {
         guard FileManager.default.fileExists(atPath: storeDirectory.path(percentEncoded: false), isDirectory: &isDirectory),
               isDirectory.boolValue
         else {
-            // An unmounted external volume may return later; leave until expiration.
-            return .deferred
+            // An unmounted external volume may return later; leave until expiration with bounded backoff.
+            return .deferredUnavailable
         }
 
         let store = resolveStore(storeDirectory)
         if store.isBeingMoved() {
-            return .deferred
+            return .deferredUnavailable
         }
 
         guard let fingerprint = job.placeholderFingerprint,
@@ -398,10 +411,40 @@ package actor MediaArchiveCoordinator {
                     HostLog.error("Acknowledging background media upgrade failed: \(String(describing: error))")
                 }
             }
+            if let receiptLog {
+                let uuids = upgraded.savedItems.compactMap { store.itemUUID(of: $0) }
+                let bytes = upgraded.savedItems.reduce(Int64(0)) { sum, item in
+                    let size = (try? FileManager.default.attributesOfItem(atPath: store.fileURL(of: item).nativePath)[.size] as? NSNumber)?.int64Value ?? 0
+                    return sum + size
+                }
+                let kind: String = switch upgraded.savedItems.first?.payload {
+                case .image: "image"
+                case .file: "file"
+                case .link: "link"
+                case .text: "text"
+                case nil: "item"
+                }
+                receiptLog.append(
+                    CaptureReceipt(
+                        timestamp: now,
+                        method: job.method,
+                        externalReaction: job.externalReactionRawValue,
+                        reactionID: upgraded.reaction.id,
+                        itemUUIDs: uuids,
+                        itemKind: kind,
+                        itemCount: upgraded.savedItems.count,
+                        byteCount: bytes,
+                        outcome: (combinedMissingAddresses.isEmpty && retryablePending.isEmpty) ? .upgradedFromQueue : .partialFailure,
+                        omittedMediaCount: combinedMissingAddresses.count
+                    ),
+                    storeID: store.identity,
+                    sessionKey: NativeMessagingHost.storePath(of: storeDirectory)
+                )
+            }
             onItemsDidChange(storeDirectory, upgraded.reaction)
             return .upgraded
         } catch StoreError.beingMoved {
-            return .deferred
+            return .deferredUnavailable
         } catch {
             HostLog.error("Saving background media upgrade failed: \(String(describing: error))")
             return reschedule(job, retaining: retryable, now: now)

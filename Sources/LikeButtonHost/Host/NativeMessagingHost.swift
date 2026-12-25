@@ -126,6 +126,8 @@ package struct NativeMessagingHost: Sendable {
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture,
         pendingMediaQueue: @escaping @Sendable (URL) -> PendingMediaQueue? = { _ in nil },
         pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        receiptLog: @escaping @Sendable (URL) -> CaptureReceiptLog? = { _ in nil },
+        generationLedger: @escaping @Sendable (URL) -> ExternalReactionGenerationLedger? = { _ in nil },
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.dispatcher = BrowserRequestDispatcher(
@@ -145,6 +147,8 @@ package struct NativeMessagingHost: Sendable {
             picture: picture,
             pendingMediaQueue: pendingMediaQueue,
             pendingMediaDidChange: pendingMediaDidChange,
+            receiptLog: receiptLog,
+            generationLedger: generationLedger,
             backlogRescue: backlogRescue
         )
     }
@@ -221,6 +225,8 @@ package struct NativeMessagingHost: Sendable {
             picture: picture,
             pendingMediaQueue: { PendingMediaQueue.defaultQueue(for: $0) },
             pendingMediaDidChange: pendingMediaAnnouncement(for: settings.file),
+            receiptLog: { CaptureReceiptLog.defaultLog(for: $0) },
+            generationLedger: { ExternalReactionGenerationLedger.defaultLedger(for: $0) },
             backlogRescue: backlogRescue
         )
     }

@@ -12,6 +12,16 @@ public enum PreservationTier: String, Codable, Sendable, Equatable {
     case localImage = "local-image"
     /// Saves a link file (`.webloc` or `.url`) with title and metadata; remote video or repositories are not downloaded.
     case linkOnly = "link-only"
+
+    /// Concise human-readable badge title shared by Settings, CLI `inspect`, and activity views.
+    public var title: String {
+        switch self {
+        case .localMediaAndText: "Local Media + Text"
+        case .localImagesAndText: "Local Images + Text"
+        case .localImage: "Local Image"
+        case .linkOnly: "Link Only"
+        }
+    }
 }
 
 /// Unified, single-source preservation contract executed by the host dispatcher and surfaced in

@@ -37,6 +37,7 @@ import {
   PAGE_COPY_MESSAGE_TYPE,
   POSTS_SEEN_MESSAGE_TYPE,
   POSTS_SEEN_SETTING_KEY,
+  PRESERVATION_TIER_LABELS,
   PROTOCOL_VERSION,
   REACTION_COUNTED_MESSAGE_TYPE,
   RECORDED_CHECK_MESSAGE_TYPE,
@@ -62,8 +63,10 @@ import {
   noteCopyRequest,
   noteSiteCheckRequest,
   outcomeTitle,
+  preservationTierLabel,
   recordedSetting,
   recordingSwitches,
+  sitePreservationTiers,
   sitesNotFound,
   requestHostSettings,
   saveRequestForCandidate,
@@ -253,6 +256,15 @@ const replyFixture = {
     discordIncludeDirectMessages: false,
     actions: Object.keys(REQUEST_DEFINITION.actions),
     sitesNotFound: [],
+    sitePreservationTiers: {
+      x: "local-media-and-text",
+      youtube: "link-only",
+      reddit: "local-images-and-text",
+      github: "link-only",
+      bluesky: "local-images-and-text",
+      pinterest: "local-image",
+      discord: "local-media-and-text",
+    },
   },
 };
 
@@ -395,6 +407,7 @@ nativeHostTest("every part of the state in the host's replies is read by the ext
   assert.ok(recordedSetting(replies[0]));
   assert.ok(recordingSwitches(replies[0]));
   assert.deepEqual(sitesNotFound(replies[0]), new Map());
+  assert.ok(sitePreservationTiers(replies[0]) instanceof Map);
   assert.deepEqual(normalizeCaptureBarConfiguration(state.captureBar), state.captureBar);
 });
 
@@ -606,4 +619,25 @@ test("the application registers its host under HOST_NAME", async () => {
   // person's browsers look, so the name is read from its declaration.
   const declaration = await swiftDeclaration(["Sources", "LikeButtonHost"], /\bstatic let hostName\s*=\s*"([^"]+)"/);
   assert.equal(declaration.match[1], HOST_NAME);
+});
+
+test("PRESERVATION_TIER_LABELS matches PreservationTier raw values in LikeButtonCore", async () => {
+  const declaration = await swiftDeclaration(["Sources", "LikeButtonCore"], /\bpublic enum PreservationTier:\s*String\b/);
+  const swiftTiers = swiftRawCases(swiftDeclarationBody(declaration)).sort();
+  assert.deepEqual(Object.keys(PRESERVATION_TIER_LABELS).sort(), swiftTiers);
+});
+
+nativeHostTest("list-reactions reports per-site preservation tiers without host filesystem paths", async (askHost) => {
+  const { replies } = await askHost([listReactionsRequest()]);
+  const reply = replies[0];
+  assert.equal(reply.ok, true);
+  const tiers = sitePreservationTiers(reply);
+  assert.ok(tiers instanceof Map);
+  const expectedSites = [...new Set(EXTERNAL_REACTIONS.map((each) => each.siteIdentifier))].sort();
+  assert.deepEqual([...tiers.keys()].sort(), expectedSites);
+  assert.equal(preservationTierLabel(tiers.get("x")), "Local Media + Text");
+  assert.equal(preservationTierLabel(tiers.get("youtube")), "Link Only");
+  assert.equal(preservationTierLabel(tiers.get("pinterest")), "Local Image");
+  const serializedState = JSON.stringify(reply.state ?? {});
+  assert.ok(!serializedState.includes("/Users/") && !serializedState.includes("/var/"), "HostState must never expose host paths");
 });

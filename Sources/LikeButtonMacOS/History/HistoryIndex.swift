@@ -29,6 +29,7 @@ struct HistoryIndex: Sendable {
 
     var countsByKind: [ItemKind: Int] { subjectCounts.byKind }
     var productCount: Int { subjectCounts.products }
+    var incompleteCount: Int { subjectCounts.incomplete }
     var siteCounts: [String: Int] { subjectCounts.bySite }
 
     static let empty = HistoryIndex(items: [], externalReactionIDs: [])
@@ -37,6 +38,7 @@ struct HistoryIndex: Sendable {
     struct SubjectCounts: Sendable, Equatable {
         let listed: Int
         let products: Int
+        let incomplete: Int
         let byKind: [ItemKind: Int]
         let bySite: [String: Int]
         /// The subjects under each reaction, which a group of reactions counts once each.
@@ -51,6 +53,7 @@ struct HistoryIndex: Sendable {
             var listed: Set<SubjectKey> = []
             listed.reserveCapacity(listedItems.count)
             var products: Set<SubjectKey> = []
+            var incomplete: Set<SubjectKey> = []
             var byKind: [ItemKind: Set<SubjectKey>] = [:]
             var bySite: [String: Set<SubjectKey>] = [:]
             for item in listedItems {
@@ -58,12 +61,14 @@ struct HistoryIndex: Sendable {
                 listed.insert(subject)
                 byKind[History.kind(of: item), default: []].insert(subject)
                 if item.isProduct { products.insert(subject) }
+                if item.hasIncompleteMedia { incomplete.insert(subject) }
                 if let site = HistoryGrouping.site(of: item) {
                     bySite[site, default: []].insert(subject)
                 }
             }
             self.listed = listed.count
             self.products = products.count
+            self.incomplete = incomplete.count
             self.byKind = byKind.mapValues(\.count)
             self.bySite = bySite.mapValues(\.count)
             self.byReaction = byReaction
@@ -165,10 +170,17 @@ struct HistoryIndex: Sendable {
     }
 
     /// How many subjects a section holds: as many as it shows cells when nothing is searched for.
-    func count(in section: HistorySection, groups: [ReactionGroup]) -> Int {
+    func count(in section: HistorySection, groups: [ReactionGroup], pendingMediaItemIDs: Set<Item.ID> = []) -> Int {
         switch section {
         case .all: return subjectCounts.listed
         case .products: return subjectCounts.products
+        case .incomplete:
+            guard !pendingMediaItemIDs.isEmpty else { return subjectCounts.incomplete }
+            var subjects: Set<SubjectKey> = []
+            for item in listedItems where item.hasIncompleteMedia || pendingMediaItemIDs.contains(item.id) {
+                subjects.insert(subjectKey(of: item))
+            }
+            return subjects.count
         case .reaction(let identifier): return subjectCounts.byReaction[identifier]?.count ?? 0
         case .group(let identifier):
             let members = groups.first { $0.id == identifier }?.members ?? []
@@ -180,10 +192,12 @@ struct HistoryIndex: Sendable {
         }
     }
 
-    func items(in section: HistorySection, groups: [ReactionGroup]) -> [Item] {
+    func items(in section: HistorySection, groups: [ReactionGroup], pendingMediaItemIDs: Set<Item.ID> = []) -> [Item] {
         switch section {
         case .all: return listedItems
         case .products: return listedItems.filter(\.isProduct)
+        case .incomplete:
+            return listedItems.filter { $0.hasIncompleteMedia || pendingMediaItemIDs.contains($0.id) }
         case .reaction(let identifier): return items.filter { $0.reactionIdentifier == identifier }
         case .group(let identifier):
             let members = Set(groups.first { $0.id == identifier }?.members ?? [])

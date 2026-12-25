@@ -42,7 +42,8 @@ package struct ExternalReactionLedger: Sendable {
     private func reactionToWithdrawFrom(holding external: ExternalReaction) throws -> Reaction? {
         if let reaction = reaction(holding: external) { return reaction }
         try reactions.verifyRecordsForMutation()
-        return nil
+        // Re-check in case a cloud-evicted `.reaction.json` arrived between the first scan and verification.
+        return reaction(holding: external)
     }
 
     func makeReaction(holding external: ExternalReaction) throws -> Reaction {
@@ -50,11 +51,15 @@ package struct ExternalReactionLedger: Sendable {
         let fileManager = FileManager.default
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
-            let current = reactions.reactions()
-            if let existing = current.first(where: { $0.externalIdentifier == external.rawValue }) { return existing }
+            if let existing = reactions.reactions().first(where: { $0.externalIdentifier == external.rawValue }) {
+                return existing
+            }
             // A folder whose record is in the cloud may be this site's: making another would
             // leave the site's reactions in two folders.
             try reactions.verifyRecordsForMutation()
+            // Re-read after verification so a record that arrived mid-check is never overlooked.
+            let current = reactions.reactions()
+            if let existing = current.first(where: { $0.externalIdentifier == external.rawValue }) { return existing }
             var identifier = ReactionID(external.rawValue)
             var number = 2
             while current.contains(where: { $0.id == identifier }) {
@@ -112,7 +117,7 @@ package struct ExternalReactionLedger: Sendable {
             try lock.withLock {
                 let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
                 guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
-                return try publish(staged, in: reaction, subject: subject)
+                return try publish(staged, in: reaction, subject: subject, isOwnedRecord: method != .archiveImport)
             }
         }
     }
@@ -130,7 +135,7 @@ package struct ExternalReactionLedger: Sendable {
         return try items.withStagedCaptures(
             captures, method: .archiveImport, externalReaction: external, application: nil, date: date
         ) { staged in
-            try publish(staged, in: reaction, subject: subject)
+            try publish(staged, in: reaction, subject: subject, isOwnedRecord: false)
         }
     }
 
@@ -144,7 +149,8 @@ package struct ExternalReactionLedger: Sendable {
     }
 
     private func publish(
-        _ staged: [ItemRepository.StagedItem], in reaction: Reaction, subject: ExternalReaction.Subject
+        _ staged: [ItemRepository.StagedItem], in reaction: Reaction, subject: ExternalReaction.Subject,
+        isOwnedRecord: Bool
     ) throws -> [Item] {
         try items.publish(staged, into: reaction) { files in
             let saved = try files.map { try items.item(at: $0, reaction: reaction) }
@@ -158,7 +164,7 @@ package struct ExternalReactionLedger: Sendable {
                             fingerprint: stat.fingerprint,
                             isDataless: dataless,
                             subjectKey: subject.key,
-                            isOwnedRecord: true
+                            isOwnedRecord: isOwnedRecord
                         ),
                         fileName: file.lastPathComponent,
                         in: folderKey
@@ -198,13 +204,24 @@ package struct ExternalReactionLedger: Sendable {
 
     @discardableResult
     func withdraw(_ external: ExternalReaction, from subject: ExternalReaction.Subject) throws -> Int {
+        try withdrawDetailed(external, from: subject).removedCount
+    }
+
+    func withdrawDetailed(
+        _ external: ExternalReaction, from subject: ExternalReaction.Subject
+    ) throws -> (removedCount: Int, removedUUIDs: [UUID]) {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
-            guard let reaction = try reactionToWithdrawFrom(holding: external) else { return 0 }
+            guard let reaction = try reactionToWithdrawFrom(holding: external) else { return (0, []) }
             let matchedFiles = files(under: reaction, recording: subject, of: external, ownedOnly: true)
             var removedNames: [String] = []
+            var removedUUIDs: [UUID] = []
             removedNames.reserveCapacity(matchedFiles.count)
+            removedUUIDs.reserveCapacity(matchedFiles.count)
             for file in matchedFiles {
+                if let uuid = StoreCodec.readRecord(of: file)?.itemUUID {
+                    removedUUIDs.append(uuid)
+                }
                 _ = try moveToTrash(file)
                 removedNames.append(file.lastPathComponent)
             }
@@ -215,7 +232,7 @@ package struct ExternalReactionLedger: Sendable {
                 )
                 snapshotCache.removeExternalEntries(fileNames: removedNames, in: folderKey)
             }
-            return matchedFiles.count
+            return (matchedFiles.count, removedUUIDs)
         }
     }
 
@@ -318,12 +335,16 @@ package struct ExternalReactionLedger: Sendable {
             ? LinkFile.read(from: file)
             : nil
         let recordedExternal = record?.provenance.externalReaction ?? linkContents?.provenance?.externalReaction
-        let isOwned = recordedExternal == external.rawValue
+        let recordedMethod = record?.provenance.method ?? linkContents?.provenance?.method
+        // Imported historical records participate in deduplication (`subjectKey`) without granting
+        // live un-like withdrawal authority (`isOwnedRecord` requires live external-reaction provenance).
+        let isMatchingExternal = recordedExternal == external.rawValue
+        let isOwned = isMatchingExternal && recordedMethod != .archiveImport
 
         if let link = linkContents?.url, let found = external.subject(at: link) {
             return FileInspection(subjectKey: found.key, isOwnedRecord: isOwned)
         }
-        guard isOwned else { return FileInspection(subjectKey: nil, isOwnedRecord: false) }
+        guard isMatchingExternal else { return FileInspection(subjectKey: nil, isOwnedRecord: false) }
         let candidates: [URL] = [
             record?.linkURL,
             record?.provenance.pageURL,
@@ -333,7 +354,7 @@ package struct ExternalReactionLedger: Sendable {
         ].compactMap { $0 }
         for candidate in candidates {
             if let found = external.subject(at: candidate) {
-                return FileInspection(subjectKey: found.key, isOwnedRecord: true)
+                return FileInspection(subjectKey: found.key, isOwnedRecord: isOwned)
             }
         }
         return FileInspection(subjectKey: nil, isOwnedRecord: false)

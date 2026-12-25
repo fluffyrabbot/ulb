@@ -252,6 +252,7 @@ final class ApplicationParts {
 
     /// Triggers an asynchronous drain of any deferred browser media upgrades for the active store.
     func drainPendingMedia() {
+        history.reloadPendingMediaIDs()
         session.drainPendingMedia()
     }
 

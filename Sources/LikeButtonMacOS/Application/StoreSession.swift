@@ -71,11 +71,16 @@ final class StoreSession {
             if self.pauseCount > 0 { self.watcher?.pause() }
             if self.watcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
             if let queue = PendingMediaQueue.defaultQueue(for: store.rootDirectory) {
-                self.media = MediaArchiveCoordinator(queue: queue, downloader: .background, onItemsDidChange: { [weak self] _, reaction in
-                    Task { @MainActor [weak self] in
-                        self?.requestReload(preparing: true, confirming: reaction.id)
-                    }
-                })
+                self.media = MediaArchiveCoordinator(
+                    queue: queue,
+                    downloader: .background,
+                    onItemsDidChange: { [weak self] _, reaction in
+                        Task { @MainActor [weak self] in
+                            self?.requestReload(preparing: true, confirming: reaction.id)
+                        }
+                    },
+                    receiptLog: CaptureReceiptLog.defaultLog(for: store.rootDirectory)
+                )
                 self.drainPendingMedia()
             }
         }

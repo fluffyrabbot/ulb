@@ -22,6 +22,7 @@ import {
   listReactionsRequest,
   normalizeCaptureBarConfiguration,
   normalizeHost,
+  preservationTierLabel,
   reactionFace,
   recordingSwitches,
   requestHostSettings,
@@ -33,6 +34,7 @@ import {
   setRecordedRequest,
   setRecordingRequest,
   siteNotFoundText,
+  sitePreservationTiers,
   sitesNotFound,
 } from "./protocol.js";
 
@@ -237,6 +239,8 @@ async function makeCaptureBarControls(tabHost) {
 
 const recordingSwitch = document.getElementById("recording");
 const externalSwitches = new Map();
+/** Each site's preservation durability tier caption, shown when reported by the host. */
+const siteTierNotes = new Map();
 /** Each checked site's note, shown when its checks have not found a control the record can use. */
 const siteNotFoundNotes = new Map();
 const unavailableElement = document.getElementById("external-unavailable");
@@ -255,6 +259,18 @@ function showRecorded(reply) {
   unavailableElement.hidden = reason === null;
   unavailableElement.textContent = reason ?? "";
   return Boolean(switches);
+}
+
+/** Shows each site's preservation durability tier when reported by the host (never host paths). */
+function showSitePreservationTiers(reply) {
+  const tiers = sitePreservationTiers(reply);
+  if (!tiers) return false;
+  for (const [site, caption] of siteTierNotes) {
+    const label = preservationTierLabel(tiers.get(site));
+    caption.hidden = !label;
+    caption.textContent = label ? `Saves: ${label}` : "";
+  }
+  return true;
 }
 
 /** Shows which sites are not found, when the reply says; one that does not leaves them as they were. */
@@ -314,6 +330,7 @@ function applyHostReply(reply) {
   return {
     captureBar: showCaptureBar(reply),
     recorded: showRecorded(reply),
+    sitePreservationTiers: showSitePreservationTiers(reply),
     sitesNotFound: showSitesNotFound(reply),
     counting: showCounting(reply),
     clipboardOrigin: showClipboardOrigin(reply),
@@ -345,11 +362,15 @@ async function makeExternalSwitches() {
       legend.textContent = `On ${reaction.site}`;
       gestures = document.createElement("div");
       gestures.className = "site-gestures";
+      const tier = document.createElement("p");
+      tier.className = "site-tier";
+      tier.hidden = true;
       const note = document.createElement("p");
       note.className = "site-not-found";
       note.hidden = true;
-      group.append(legend, gestures, note);
+      group.append(legend, gestures, tier, note);
       switches.append(group);
+      siteTierNotes.set(reaction.siteIdentifier, tier);
       siteNotFoundNotes.set(reaction.siteIdentifier, note);
       sites.set(reaction.site, gestures);
     }

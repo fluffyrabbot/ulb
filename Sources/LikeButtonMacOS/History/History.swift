@@ -50,6 +50,7 @@ extension ItemKind {
 enum HistorySection: Hashable, Sendable {
     case all
     case products
+    case incomplete
     case reaction(ReactionID)
     /// The reactions of a group, by the group's identifier (see `ReactionGroup`).
     case group(ReactionGroupID)
@@ -355,6 +356,14 @@ final class History {
     /// Whether those items may stay, asked when the license changes.
     @ObservationIgnored private var isRediscoverAvailable: @MainActor @Sendable () -> Bool = { true }
     /// Where the grouping is kept; nil keeps it nowhere, as the tests have it.
+    /// Placeholder item IDs currently waiting in `PendingMediaQueue` for this store.
+    private(set) var pendingMediaItemIDs: Set<Item.ID> = []
+    @ObservationIgnored var pendingMediaQueueProvider: @Sendable (URL) -> PendingMediaQueue? = {
+        PendingMediaQueue.defaultQueue(for: $0)
+    }
+    @ObservationIgnored var receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog? = {
+        CaptureReceiptLog.defaultLog(for: $0)
+    }
     @ObservationIgnored private let preferences: Preferences?
     var isButtonVisible: Bool { preferences?.isButtonVisible ?? true }
     @ObservationIgnored private let settings: HostSettingsStore?
@@ -510,6 +519,7 @@ final class History {
     func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex, pdfItemCount: Int? = nil) {
         storeGeneration &+= 1
         contents.apply(snapshot, index: precomputedIndex, pdfItemCount: pdfItemCount)
+        reloadPendingMediaIDs(refreshingQuery: false)
         formatter.invalidateDateCache()
         let itemsByID = contents.index.itemsByID
         selectionState.retain { itemsByID[$0] != nil }
@@ -518,6 +528,22 @@ final class History {
             section = .all
         }
         refreshQuery()
+    }
+
+    /// Re-reads active `PendingMediaQueue` placeholder IDs for the active store so `Incomplete Saves`
+    /// stays accurate even while downloads retry in the background.
+    func reloadPendingMediaIDs(refreshingQuery: Bool = true) {
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let nextIDs: Set<Item.ID>
+        if let queue = pendingMediaQueueProvider(store.rootDirectory) {
+            nextIDs = Set(queue.jobs().filter { $0.storePath == storePath }.map(\.placeholderItemIdentifier))
+        } else {
+            nextIDs = []
+        }
+        if nextIDs != pendingMediaItemIDs {
+            pendingMediaItemIDs = nextIDs
+            if refreshingQuery { refreshQuery() }
+        }
     }
 
     /// Reads the store again, keeping whatever of the selection still exists.
@@ -586,7 +612,7 @@ final class History {
     // MARK: - Sections and search
 
     func items(in section: HistorySection) -> [Item] {
-        contents.index.items(in: section, groups: catalog.groups)
+        contents.index.items(in: section, groups: catalog.groups, pendingMediaItemIDs: pendingMediaItemIDs)
     }
 
     static func withoutFiledRecords(_ items: [Item], isRecord: (Item) -> Bool) -> [Item] {
@@ -600,7 +626,7 @@ final class History {
         if case .rediscover = section {
             return rediscoverEntries.count
         }
-        return contents.index.count(in: section, groups: catalog.groups)
+        return contents.index.count(in: section, groups: catalog.groups, pendingMediaItemIDs: pendingMediaItemIDs)
     }
 
     /// The items the window shows, in the order it shows them: those of the section
@@ -726,7 +752,7 @@ final class History {
             var site: String?
             var productsOnly = false
             switch section {
-            case .all, .group, .smartSearch, .rediscover: break
+            case .all, .incomplete, .group, .smartSearch, .rediscover: break
             case .products: productsOnly = true
             case .reaction(let id): reactionID = id
             case .kind(let itemKind): kind = itemKind
@@ -819,6 +845,7 @@ final class History {
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
             savedSmartSearches: features.isSmartSearchesAvailable ? savedSmartSearches : [],
             rediscoverItemIDs: rediscoverEntries.map(\.itemID),
+            pendingMediaItemIDs: pendingMediaItemIDs,
             section: section, searchText: searchText, visualFilter: hasActiveVisualFilter ? visualFilter : nil,
             entityFilter: hasActiveEntityFilter ? entityFilter : nil,
             searchRanking: searchRanking, layout: layout,
@@ -1101,6 +1128,14 @@ final class History {
 
         let result = await mutationWorker.run(operations, skippingMissing: skippingMissing)
         guard self.sessionID == sessionID else { return }
+        if !result.trashedItemUUIDs.isEmpty {
+            let activeStore = self.store
+            receiptLogProvider(activeStore.rootDirectory)?.scrub(
+                itemUUIDs: Set(result.trashedItemUUIDs),
+                storeID: activeStore.identity,
+                sessionKey: NativeMessagingHost.storePath(of: activeStore.rootDirectory)
+            )
+        }
         applyOptimisticMutation(
             removedIDs: result.removedIDs, addedItems: result.addedItems,
             addedFileSizes: result.fileSizes, addedModificationDates: result.modificationDates

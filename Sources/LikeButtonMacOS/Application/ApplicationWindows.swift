@@ -14,6 +14,7 @@ final class ApplicationWindows {
 
     private(set) var panel: ReactionPanel?
     private var historyWindow: NSWindow?
+    private var captureActivityWindow: CaptureActivityWindow?
     private(set) var settingsWindow: SettingsWindow?
     private(set) var archiveSettingsController: ArchiveSettingsController?
     private(set) var gettingStartedWindow: GettingStartedWindow?
@@ -236,6 +237,24 @@ final class ApplicationWindows {
             }
         }
         historyWindow?.bringToFront()
+    }
+
+    /// Opens the Capture Activity window showing active pending media retries and recent capture receipts.
+    func showCaptureActivity() {
+        parts.history.reloadPendingMediaIDs()
+        if captureActivityWindow == nil {
+            captureActivityWindow = CaptureActivityWindow(
+                history: parts.history,
+                desktop: parts.desktop,
+                onRetryNow: { [weak self] in self?.parts.drainPendingMedia() },
+                onOpenIncompleteSaves: { [weak self] in self?.showHistory(section: .incomplete) },
+                onRevealInHistory: { [weak self] itemID in
+                    self?.showHistory()
+                    self?.parts.history.revealItem(itemID)
+                }
+            )
+        }
+        captureActivityWindow?.bringToFront()
     }
 
     /// Opens the settings at a pane, or as they were left.

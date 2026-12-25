@@ -36,6 +36,9 @@ package struct HostState: Codable, Sendable, Equatable {
     /// control the record can use (see `SiteCheckRecord`). Present on replies to
     /// `list-reactions` and `note-site-check`, and omitted on others.
     package var sitesNotFound: [SiteNotFound]?
+    /// Per-site preservation durability tier raw values (derived from `SitePreservationPolicy`,
+    /// never containing host filesystem paths). Present on `list-reactions` replies.
+    package var sitePreservationTiers: [String: String]?
 
     /// A site whose checks have not found a control the record can use.
     package struct SiteNotFound: Codable, Sendable, Equatable {
@@ -64,7 +67,8 @@ package struct HostState: Codable, Sendable, Equatable {
         discordSaveEmoji: String = HostSettings.defaultDiscordSaveEmoji,
         discordIncludeDirectMessages: Bool = false,
         actions: [String] = BrowserRequest.Action.allCases.map(\.rawValue),
-        sitesNotFound: [SiteNotFound]? = nil
+        sitesNotFound: [SiteNotFound]? = nil,
+        sitePreservationTiers: [String: String]? = nil
     ) {
         self.revision = revision
         self.recordedExternalReactions = recordedExternalReactions
@@ -77,6 +81,7 @@ package struct HostState: Codable, Sendable, Equatable {
         self.discordIncludeDirectMessages = discordIncludeDirectMessages
         self.actions = actions
         self.sitesNotFound = sitesNotFound
+        self.sitePreservationTiers = sitePreservationTiers
     }
 }
 

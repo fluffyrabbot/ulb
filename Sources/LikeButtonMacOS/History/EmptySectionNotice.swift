@@ -80,6 +80,13 @@ struct EmptySectionNotice: Equatable {
                 description: "Products saved from web stores are listed here, under any reaction.",
                 folderReaction: nil
             )
+        case .incomplete:
+            self.init(
+                title: "No incomplete saves",
+                symbolName: "checkmark.circle",
+                description: "Captures with missing, expired, or retrying media appear here so nothing fails silently.",
+                folderReaction: nil
+            )
         case .reaction(let identifier):
             guard let reaction = reaction(identifier) else {
                 self = buttonVisible ? .ofEverything : .withButtonHidden

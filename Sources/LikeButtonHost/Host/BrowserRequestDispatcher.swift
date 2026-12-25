@@ -46,6 +46,8 @@ package struct BrowserRequestDispatcher: Sendable {
     let picture: @Sendable (URL) -> Data?
     let pendingMediaQueue: @Sendable (URL) -> PendingMediaQueue?
     let pendingMediaDidChange: @Sendable () -> Void
+    let receiptLog: @Sendable (URL) -> CaptureReceiptLog?
+    let generationLedger: @Sendable (URL) -> ExternalReactionGenerationLedger?
     let backlogRescue: any BacklogRescuing
     private let subjectGate = ExternalReactionSubjectGate()
 
@@ -66,6 +68,8 @@ package struct BrowserRequestDispatcher: Sendable {
         picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
         pendingMediaQueue: @escaping @Sendable (URL) -> PendingMediaQueue? = { _ in nil },
         pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        receiptLog: @escaping @Sendable (URL) -> CaptureReceiptLog? = { _ in nil },
+        generationLedger: @escaping @Sendable (URL) -> ExternalReactionGenerationLedger? = { _ in nil },
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.resolveStore = resolveStore
@@ -84,6 +88,8 @@ package struct BrowserRequestDispatcher: Sendable {
         self.picture = picture
         self.pendingMediaQueue = pendingMediaQueue
         self.pendingMediaDidChange = pendingMediaDidChange
+        self.receiptLog = receiptLog
+        self.generationLedger = generationLedger
         self.backlogRescue = backlogRescue
     }
 
@@ -105,6 +111,8 @@ package struct BrowserRequestDispatcher: Sendable {
         picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
         pendingMediaQueue: PendingMediaQueue? = nil,
         pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        receiptLog: CaptureReceiptLog? = nil,
+        generationLedger: ExternalReactionGenerationLedger? = nil,
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) {
         self.init(
@@ -124,6 +132,8 @@ package struct BrowserRequestDispatcher: Sendable {
             picture: picture,
             pendingMediaQueue: { _ in pendingMediaQueue },
             pendingMediaDidChange: pendingMediaDidChange,
+            receiptLog: { _ in receiptLog },
+            generationLedger: { _ in generationLedger },
             backlogRescue: backlogRescue
         )
     }
@@ -145,6 +155,8 @@ package struct BrowserRequestDispatcher: Sendable {
         picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
         pendingMediaQueue: (@Sendable (URL) -> PendingMediaQueue?)? = nil,
         pendingMediaDidChange: @escaping @Sendable () -> Void = {},
+        receiptLog: (@Sendable (URL) -> CaptureReceiptLog?)? = nil,
+        generationLedger: (@Sendable (URL) -> ExternalReactionGenerationLedger?)? = nil,
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) -> BrowserRequestDispatcher {
         let storeResolver = Self.storeResolver(
@@ -165,6 +177,8 @@ package struct BrowserRequestDispatcher: Sendable {
             picture: picture,
             pendingMediaQueue: pendingMediaQueue ?? { PendingMediaQueue.defaultQueue(for: $0) },
             pendingMediaDidChange: pendingMediaDidChange,
+            receiptLog: receiptLog ?? { CaptureReceiptLog.defaultLog(for: $0) },
+            generationLedger: generationLedger ?? { ExternalReactionGenerationLedger.defaultLedger(for: $0) },
             backlogRescue: backlogRescue
         )
     }
@@ -413,7 +427,10 @@ package struct BrowserRequestDispatcher: Sendable {
             discordSaveEmoji: HostSettings.normalizedDiscordSaveEmoji(currentSettings.discordSaveEmoji),
             discordIncludeDirectMessages: currentSettings.discordIncludeDirectMessages,
             actions: performedActions.map(\.rawValue),
-            sitesNotFound: sitesNotFound?.map(HostState.SiteNotFound.init)
+            sitesNotFound: sitesNotFound?.map(HostState.SiteNotFound.init),
+            sitePreservationTiers: sitesNotFound == nil ? nil : Dictionary(
+                uniqueKeysWithValues: SitePreservationPolicy.all.map { ($0.site.rawValue, $0.tier.rawValue) }
+            )
         )
         return result
     }
@@ -512,6 +529,17 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (try await save(plan: plan, reaction: reaction, in: store), currentSettings)
             } catch {
                 HostLog.error("Storing a browser capture failed: \(String(describing: error))")
+                recordReceipt(
+                    CaptureReceipt(
+                        method: .browserExtension,
+                        reactionID: reaction.id,
+                        itemKind: "item",
+                        itemCount: 0,
+                        outcome: .failed,
+                        errorCode: CaptureReceipt.ErrorCategory.classify(error)
+                    ),
+                    in: store
+                )
                 return (.failure(.storing(error)), currentSettings)
             }
 
@@ -529,6 +557,20 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (try await record(event, in: store), currentSettings)
             } catch {
                 HostLog.error("Recording an external reaction failed: \(String(describing: error))")
+                let reactionID = store.reaction(holding: event.externalReaction)?.id
+                    ?? ReactionID(event.externalReaction.title)
+                recordReceipt(
+                    CaptureReceipt(
+                        method: .externalReaction,
+                        externalReaction: event.externalReaction.rawValue,
+                        reactionID: reactionID,
+                        itemKind: "item",
+                        itemCount: 0,
+                        outcome: .failed,
+                        errorCode: CaptureReceipt.ErrorCategory.classify(error)
+                    ),
+                    in: store
+                )
                 return (.failure(.storing(error)), currentSettings)
             }
 
@@ -614,7 +656,12 @@ package struct BrowserRequestDispatcher: Sendable {
     /// rejected media on the saved anchor item so partial loss is never silent.
     private func record(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
         let policy = SitePreservationPolicy.policy(for: event.externalReaction)
+        let storeKey = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let ledger = generationLedger(store.rootDirectory)
         let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
+        let crossGeneration = ledger?.stamp(
+            storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+        )
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
         let alreadyOnRecord = store.isOnRecord(event.subject, of: event.externalReaction)
@@ -674,9 +721,23 @@ package struct BrowserRequestDispatcher: Sendable {
         let items: [Item]
         let anchorItem: Item?
         let anchorFingerprint: ItemStore.PlaceholderFingerprint?
+        let wasSuperseded: Bool
         do {
             guard latestGeneration == myGeneration else {
                 await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+                let reactionID = store.reaction(holding: event.externalReaction)?.id
+                    ?? ReactionID(event.externalReaction.title)
+                recordReceipt(
+                    CaptureReceipt(
+                        method: .externalReaction,
+                        externalReaction: event.externalReaction.rawValue,
+                        reactionID: reactionID,
+                        itemKind: "item",
+                        itemCount: 0,
+                        outcome: .superseded
+                    ),
+                    in: store
+                )
                 return BrowserReply(ok: true)
             }
             func record() throws -> [Item] {
@@ -686,18 +747,28 @@ package struct BrowserRequestDispatcher: Sendable {
                     date: event.postedAt ?? Date()
                 )
             }
-            (items, anchorItem, anchorFingerprint) = try await Self.waitingForDownloads {
-                () throws -> ([Item], Item?, ItemStore.PlaceholderFingerprint?) in
-                if needsAnchorFingerprint {
+            (items, anchorItem, anchorFingerprint, wasSuperseded) = try await Self.waitingForDownloads {
+                () throws -> ([Item], Item?, ItemStore.PlaceholderFingerprint?, Bool) in
+                if needsAnchorFingerprint || ledger != nil {
+                    try VerifiedPath.ensureDirectory(store.rootDirectory, create: true)
                     return try store.withStoreLock {
+                        if let ledger, let crossGeneration, crossGeneration != 0,
+                           ledger.currentGeneration(
+                               storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+                           ) != crossGeneration
+                        {
+                            return ([], nil, nil, true)
+                        }
                         let items = try record()
                         let anchor = Self.preferredAnchor(among: items)
-                        let fingerprint = anchor.flatMap { try? store.placeholderFingerprint(of: $0) }
-                        return (items, anchor, fingerprint)
+                        let fingerprint = (needsAnchorFingerprint ? anchor : nil).flatMap {
+                            try? store.placeholderFingerprint(of: $0)
+                        }
+                        return (items, anchor, fingerprint, false)
                     }
                 }
                 let items = try record()
-                return (items, Self.preferredAnchor(among: items), nil)
+                return (items, Self.preferredAnchor(among: items), nil, false)
             }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
@@ -705,7 +776,40 @@ package struct BrowserRequestDispatcher: Sendable {
             throw error
         }
 
-        guard let first = items.first else { return BrowserReply(ok: true) }
+        if wasSuperseded {
+            let reactionID = store.reaction(holding: event.externalReaction)?.id
+                ?? ReactionID(event.externalReaction.title)
+            recordReceipt(
+                CaptureReceipt(
+                    method: .externalReaction,
+                    externalReaction: event.externalReaction.rawValue,
+                    reactionID: reactionID,
+                    itemKind: "item",
+                    itemCount: 0,
+                    outcome: .superseded
+                ),
+                in: store
+            )
+            return BrowserReply(ok: true)
+        }
+
+        guard let first = items.first else {
+            if let reaction = store.reaction(holding: event.externalReaction) {
+                recordReceipt(
+                    CaptureReceipt(
+                        method: .externalReaction,
+                        externalReaction: event.externalReaction.rawValue,
+                        reactionID: reaction.id,
+                        itemKind: "item",
+                        itemCount: 0,
+                        outcome: .duplicateSkipped,
+                        skippedCount: 1
+                    ),
+                    in: store
+                )
+            }
+            return BrowserReply(ok: true)
+        }
         if let reaction = store.reaction(holding: event.externalReaction) {
             if let anchorItem, let anchorFingerprint {
                 if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
@@ -743,6 +847,31 @@ package struct BrowserRequestDispatcher: Sendable {
                     )
                 }
             }
+            let omittedCount = permanentFailures.count + discordFailedAttachmentCount + retryableDownloads.count
+            let receiptOutcome: CaptureReceipt.Outcome
+            if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
+                receiptOutcome = .partialFailure
+            } else if !retryableDownloads.isEmpty {
+                receiptOutcome = succeededMediaCount > 0 ? .partialFailure : .queuedMedia
+            } else if !downloads.isEmpty && succeededMediaCount == 0 {
+                receiptOutcome = .linkFallback
+            } else {
+                receiptOutcome = .saved
+            }
+            recordReceipt(
+                CaptureReceipt(
+                    method: .externalReaction,
+                    externalReaction: event.externalReaction.rawValue,
+                    reactionID: reaction.id,
+                    itemUUIDs: items.compactMap { store.itemUUID(of: $0) },
+                    itemKind: Self.stored(first.payload),
+                    itemCount: items.count,
+                    byteCount: Self.totalBytes(of: items, in: store),
+                    outcome: receiptOutcome,
+                    omittedMediaCount: omittedCount
+                ),
+                in: store
+            )
             itemsDidChange(store.rootDirectory, reaction)
         }
         return BrowserReply(ok: true, saved: Self.stored(first.payload))
@@ -789,18 +918,33 @@ package struct BrowserRequestDispatcher: Sendable {
 
     /// Withdraws the record of an external reaction that was taken back.
     private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
+        let storeKey = NativeMessagingHost.storePath(of: store.rootDirectory)
         _ = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
+        _ = generationLedger(store.rootDirectory)?.stamp(
+            storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+        )
         _ = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
-        let removed: Int
+        let withdrawn: (removedCount: Int, removedUUIDs: [UUID])
         do {
-            removed = try await Self.waitingForDownloads { try store.withdraw(event.externalReaction, from: event.subject) }
+            withdrawn = try await Self.waitingForDownloads {
+                try store.withdrawDetailed(event.externalReaction, from: event.subject)
+            }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
             throw error
         }
-        if removed > 0, let reaction = store.reaction(holding: event.externalReaction) { itemsDidChange(store.rootDirectory, reaction) }
-        return BrowserReply(ok: true, removed: removed)
+        if !withdrawn.removedUUIDs.isEmpty {
+            receiptLog(store.rootDirectory)?.scrub(
+                itemUUIDs: Set(withdrawn.removedUUIDs),
+                storeID: store.identity,
+                sessionKey: storeKey
+            )
+        }
+        if withdrawn.removedCount > 0, let reaction = store.reaction(holding: event.externalReaction) {
+            itemsDidChange(store.rootDirectory, reaction)
+        }
+        return BrowserReply(ok: true, removed: withdrawn.removedCount)
     }
 
     private func save(plan: BrowserCapturePlan, reaction: Reaction, in store: ItemStore) async throws -> BrowserReply {
@@ -834,6 +978,17 @@ package struct BrowserRequestDispatcher: Sendable {
                 captures = [download.capture(file: file)]
             case .retryableFailure, .permanentRejection, .cancelled:
                 guard let fallback = download.fallback else {
+                    recordReceipt(
+                        CaptureReceipt(
+                            method: .browserExtension,
+                            reactionID: reaction.id,
+                            itemKind: download.media.rawValue,
+                            itemCount: 0,
+                            outcome: .failed,
+                            errorCode: .mediaUnavailable
+                        ),
+                        in: store
+                    )
                     return .failure(.mediaUnavailable)
                 }
                 if outcome.shouldRetry && !DiscordAddress.containsSignedAttachmentToken(download.url) {
@@ -949,6 +1104,17 @@ package struct BrowserRequestDispatcher: Sendable {
                         product: post.product
                     ))
                 } else {
+                    recordReceipt(
+                        CaptureReceipt(
+                            method: .browserExtension,
+                            reactionID: reaction.id,
+                            itemKind: "post",
+                            itemCount: 0,
+                            outcome: .failed,
+                            errorCode: .mediaUnavailable
+                        ),
+                        in: store
+                    )
                     return .failure(.mediaUnavailable)
                 }
             } else {
@@ -1013,8 +1179,58 @@ package struct BrowserRequestDispatcher: Sendable {
                 )
             }
         }
+        let omittedCount = permanentPostFailures.count + discordFailedPostAttachments + failedDownloads.count
+        let usedDownloadFallback: Bool = {
+            if case .download = plan, let outcome = batch.outcomes.first {
+                if case .succeeded = outcome { return false }
+                return true
+            }
+            return false
+        }()
+        let receiptOutcome: CaptureReceipt.Outcome
+        if !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0 {
+            receiptOutcome = .partialFailure
+        } else if !failedDownloads.isEmpty {
+            receiptOutcome = .queuedMedia
+        } else if usedDownloadFallback {
+            receiptOutcome = .linkFallback
+        } else {
+            receiptOutcome = .saved
+        }
+        if let first = savedItems.first {
+            recordReceipt(
+                CaptureReceipt(
+                    method: .browserExtension,
+                    reactionID: reaction.id,
+                    itemUUIDs: savedItems.compactMap { store.itemUUID(of: $0) },
+                    itemKind: Self.stored(first.payload),
+                    itemCount: savedItems.count,
+                    byteCount: Self.totalBytes(of: savedItems, in: store),
+                    outcome: receiptOutcome,
+                    omittedMediaCount: omittedCount
+                ),
+                in: store
+            )
+        }
         itemsDidChange(store.rootDirectory, reaction)
         return BrowserReply(ok: true, saved: savedItems.first.map { Self.stored($0.payload) })
+    }
+
+    private func recordReceipt(_ receipt: CaptureReceipt, in store: ItemStore) {
+        receiptLog(store.rootDirectory)?.append(
+            receipt,
+            storeID: store.identity,
+            sessionKey: NativeMessagingHost.storePath(of: store.rootDirectory)
+        )
+    }
+
+    private static func totalBytes(of items: [Item], in store: ItemStore) -> Int64 {
+        items.reduce(Int64(0)) { sum, item in
+            let size = (try? FileManager.default.attributesOfItem(
+                atPath: store.fileURL(of: item).nativePath
+            )[.size] as? NSNumber)?.int64Value ?? 0
+            return sum + size
+        }
     }
 
     private func enqueuePendingMedia(

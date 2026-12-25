@@ -24,6 +24,7 @@ actor HistoryMutationWorker {
         var fileSizes: [Item.ID: Int] = [:]
         var modificationDates: [Item.ID: Date] = [:]
         var copiedIDs: [Item.ID] = []
+        var trashedItemUUIDs: [UUID] = []
         var inverses: [HistoryUndoStack.Change] = []
         var completedCount = 0
         var hasIrreversibleRemoval = false
@@ -63,8 +64,10 @@ actor HistoryMutationWorker {
                     result.inverses.append(.copies([copy]))
                     added = copy
                 case .trash(let item):
+                    let itemUUID = store.itemUUID(of: item)
                     let trashed = try store.remove(item)
                     result.removedIDs.insert(item.id)
+                    if let itemUUID { result.trashedItemUUIDs.append(itemUUID) }
                     if let trashed {
                         result.inverses.append(.removals([.init(item: item, trashed: trashed)]))
                     } else {

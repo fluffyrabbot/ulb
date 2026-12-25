@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+import LikeButtonCore
+
+/// Builds a three-class `StoreCustodyReport` combining canonical archive folders, durable local
+/// configuration/operational queues, and rebuildable OS caches, plus per-site `SitePreservationPolicy`
+/// contracts and read-only provenance health counts.
+package enum StoreCustodyBuilder {
+    package static func build(
+        store: ItemStore,
+        settings: HostSettingsStore = .resolved(),
+        queue: PendingMediaQueue? = nil,
+        receiptLog: CaptureReceiptLog? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> StoreCustodyReport {
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let snapshot = store.snapshot(preparing: false, digestingContent: false)
+        let hygiene = store.storageHygieneReport(snapshot: snapshot)
+        let provenanceAudit = store.auditImageProvenance(snapshot: snapshot)
+        let loadedSettings = settings.read()
+        let recording = loadedSettings.recordingChoice
+        let siteChecks = settings.siteChecksFile.sitesNotFound(among: recording.recordedSites)
+        let notFoundBySite = Dictionary(uniqueKeysWithValues: siteChecks.map { ($0.site, $0.evidence.since.description) })
+
+        let resolvedQueue = queue ?? PendingMediaQueue.defaultQueue(for: store.rootDirectory, environment: environment)
+        let activeJobs = resolvedQueue?.jobs().filter { $0.storePath == storePath } ?? []
+        let givenUpJobs = resolvedQueue?.givenUpJobs(storePath: storePath) ?? []
+        let queuedItemIDs = Set(activeJobs.map(\.placeholderItemIdentifier))
+        let incompleteItemCount = snapshot.items.count { item in
+            item.hasIncompleteMedia || queuedItemIDs.contains(item.id)
+        }
+
+        let reactionSummaries = snapshot.reactions.map { reaction -> ReactionStatusSummary in
+            let folder = store.folder(of: reaction)
+            let count: Int?
+            let reason: String?
+            do {
+                count = try store.itemCount(of: reaction)
+                reason = nil
+            } catch {
+                count = nil
+                reason = error.localizedDescription
+            }
+            return ReactionStatusSummary(
+                id: reaction.id,
+                title: reaction.title,
+                folderName: reaction.folderName,
+                folderPath: folder.nativePath,
+                isExternal: reaction.isExternal,
+                isDetachOnly: reaction.isDetachOnly,
+                itemCount: count,
+                unreadableReason: reason ?? snapshot.unreadableFolders[reaction.folderName]
+            )
+        }
+
+        let siteContracts = ExternalReaction.Site.allCases.map { site -> SiteContractReport in
+            let policy = SitePreservationPolicy.policy(for: site)
+            let externals = ExternalReaction.reactions(on: site)
+            var folderPaths: [String: String] = [:]
+            for external in externals {
+                if let reaction = snapshot.reactions.first(where: { $0.externalIdentifier == external.rawValue }) {
+                    folderPaths[external.rawValue] = store.folder(of: reaction).nativePath
+                } else {
+                    let defaultFolder = store.rootDirectory.appending(
+                        path: Reaction.folderName(emoji: external.emoji, title: external.title),
+                        directoryHint: .isDirectory
+                    )
+                    folderPaths[external.rawValue] = defaultFolder.nativePath
+                }
+            }
+            return SiteContractReport(
+                site: site.rawValue,
+                name: site.name,
+                tier: policy.tier,
+                maximumMediaCount: policy.maximumMediaCount,
+                keepsWordsAlongsideMedia: policy.keepsWordsAlongsideMedia,
+                summary: policy.summary,
+                availableGestures: externals.map(\.rawValue),
+                recordedGestures: externals.filter { recording.records($0) }.map(\.rawValue),
+                folderPaths: folderPaths,
+                notFoundSince: notFoundBySite[site]
+            )
+        }
+
+        var locations: [CustodyLocation] = []
+        // 1. Canonical & Durable
+        locations.append(CustodyLocation(
+            id: "canonical-store",
+            label: "Archive folder",
+            path: store.rootDirectory.nativePath,
+            custodyClass: .canonicalDurable,
+            exists: FileManager.default.fileExists(atPath: store.rootDirectory.nativePath),
+            byteCount: hygiene.totalBytes,
+            itemCount: hygiene.totalItems,
+            datalessCount: hygiene.datalessItemCount,
+            note: "Plain user-owned folders and files. Sole canonical source of truth."
+        ))
+        if let queueFile = resolvedQueue?.file ?? PendingMediaQueue.defaultFile(environment: environment) {
+            locations.append(CustodyLocation(
+                id: "durable-pending-queue",
+                label: "Pending media queue",
+                path: queueFile.nativePath,
+                custodyClass: .canonicalDurable,
+                exists: FileManager.default.fileExists(atPath: queueFile.nativePath),
+                byteCount: fileSize(of: queueFile),
+                itemCount: activeJobs.count,
+                note: "Unresolved media retries kept outside OS Caches so cache rebuilds never drop pending downloads."
+            ))
+        }
+
+        // 2. Durable Local Configuration
+        let configItems: [(String, String, URL, String)] = [
+            ("config-settings", "Host settings", settings.file, "Shared app and browser settings."),
+            ("config-known-stores", "Known store identities", KnownStores.defaultFile(environment: environment), "Tracks StoreID paths so copied stores never inherit bindings."),
+            ("config-site-checks", "Site button checks", settings.siteChecksFile.url, "Calendar days only; never stores page addresses."),
+            ("config-reaction-rates", "Daily reaction rates", ReactionRateFile.located(in: settings.file.deletingLastPathComponent()).url, "Optional aggregate daily tallies when post counting is enabled."),
+            ("config-generations", "Reaction generation ledger", ExternalReactionGenerationLedger.defaultFile(environment: environment), "Serializes cross-process record and withdrawal ordering."),
+        ]
+        for (id, label, url, note) in configItems {
+            locations.append(CustodyLocation(
+                id: id,
+                label: label,
+                path: url.nativePath,
+                custodyClass: .durableConfiguration,
+                exists: FileManager.default.fileExists(atPath: url.nativePath),
+                byteCount: fileSize(of: url),
+                note: note
+            ))
+        }
+        #if canImport(Darwin)
+        locations.append(CustodyLocation(
+            id: "config-keychain",
+            label: "macOS Login Keychain",
+            path: "com.memorysynchub.universal-like-button.{discord-webhooks,backlog-token}",
+            custodyClass: .durableConfiguration,
+            exists: true,
+            byteCount: 0,
+            note: "Optional Discord webhook URLs and Pro backfill tokens (labels only; never stored in archive folders)."
+        ))
+        #endif
+
+        // 3. Rebuildable & Disposable
+        let catalogDir = StoreCatalogCache.defaultDirectory(environment: environment)
+        locations.append(CustodyLocation(
+            id: "cache-catalog",
+            label: "Store catalog cache",
+            path: catalogDir.nativePath,
+            custodyClass: .rebuildableDisposable,
+            exists: FileManager.default.fileExists(atPath: catalogDir.nativePath),
+            byteCount: directorySize(of: catalogDir),
+            note: "Safe to delete and rebuild; zero saved items are lost."
+        ))
+        let receiptFile = receiptLog?.file ?? CaptureReceiptLog.defaultFile(environment: environment)
+        locations.append(CustodyLocation(
+            id: "cache-receipts",
+            label: "Capture activity log",
+            path: receiptFile.nativePath,
+            custodyClass: .rebuildableDisposable,
+            exists: FileManager.default.fileExists(atPath: receiptFile.nativePath),
+            byteCount: fileSize(of: receiptFile),
+            note: "Device-local historical activity ring buffer (cannot be reconstructed from archive files)."
+        ))
+        let proIndexFile = catalogDir.deletingLastPathComponent().appending(path: "enrichment.sqlite")
+        if FileManager.default.fileExists(atPath: proIndexFile.nativePath) {
+            locations.append(CustodyLocation(
+                id: "cache-pro-enrichment",
+                label: "Pro search & OCR index",
+                path: proIndexFile.nativePath,
+                custodyClass: .rebuildableDisposable,
+                exists: true,
+                byteCount: fileSize(of: proIndexFile),
+                note: "Rebuildable derived OCR, semantic, and perceptual index (persists on disk even when Pro is inactive)."
+            ))
+        }
+
+        return StoreCustodyReport(
+            storePath: store.rootDirectory.nativePath,
+            storeIdentity: store.identity?.description,
+            totalItems: hygiene.totalItems,
+            localItems: hygiene.localItemCount,
+            datalessItems: hygiene.datalessItemCount,
+            totalBytes: hygiene.totalBytes,
+            incompleteItemCount: incompleteItemCount,
+            pendingMediaJobCount: activeJobs.count,
+            givenUpMediaJobCount: givenUpJobs.count,
+            reactions: reactionSummaries,
+            unreadableFolders: snapshot.unreadableFolders,
+            provenanceScannedImages: provenanceAudit.scannedImageCount,
+            provenanceHealthyImages: provenanceAudit.healthyImageCount,
+            provenanceIssueCount: provenanceAudit.issues.count,
+            locations: locations,
+            siteContracts: siteContracts
+        )
+    }
+
+    private static func fileSize(of url: URL) -> Int64 {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.nativePath),
+              let size = attrs[.size] as? NSNumber
+        else { return 0 }
+        return size.int64Value
+    }
+
+    private static func directorySize(of url: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: url, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey], options: [.skipsPackageDescendants]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for case let entry as URL in enumerator {
+            guard let values = try? entry.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true, let size = values.fileSize
+            else { continue }
+            total += Int64(size)
+        }
+        return total
+    }
+}
