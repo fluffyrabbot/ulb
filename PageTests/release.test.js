@@ -92,7 +92,7 @@ test("renderRelease handles checkoutAddress when null and when published over ht
   assert.equal(unpublished.checkoutLink.getAttribute("aria-disabled"), "true");
   assert.equal(unpublished.checkoutLink.getAttribute("role"), "link");
   assert.equal(unpublished.checkoutLink.hidden, false);
-  assert.match(unpublished.checkoutNote.textContent, /\$19.*v1\.x.*macOS 14.*not open yet/i);
+  assert.match(unpublished.checkoutNote.textContent, /opening soon.*\$19.*macOS 14/i);
 
   const published = makeDoc();
   renderRelease(published.doc, {
@@ -107,8 +107,8 @@ test("renderRelease handles checkoutAddress when null and when published over ht
   assert.equal(published.checkoutLink.getAttribute("aria-disabled"), null);
   assert.equal(published.checkoutLink.getAttribute("role"), null);
   assert.equal(published.checkoutLink.hidden, false);
-  assert.match(published.checkoutNote.textContent, /\$19.*v1\.x.*macOS 14/i);
-  assert.doesNotMatch(published.checkoutNote.textContent, /not open yet/i);
+  assert.match(published.checkoutNote.textContent, /\$19.*macOS 14/i);
+  assert.doesNotMatch(published.checkoutNote.textContent, /opening soon/i);
   assert.equal(published.versionText.textContent, "1.0.0");
 });
 
@@ -141,10 +141,17 @@ test("the page source loads only local assets and declares its production addres
   const markup = await readFile(path.join(pageDirectory, "index.html"), "utf8");
   const styles = await readFile(path.join(pageDirectory, "page.css"), "utf8");
   assert.match(markup, /<link rel="canonical" href="https:\/\/memorysynchub\.com\/universal-like-button\/">/);
+  assert.match(markup, /<meta property="og:site_name" content="Universal Like Button">/);
+  assert.match(markup, /<meta property="og:image:width" content="1280">/);
+  assert.match(markup, /<meta property="og:image:height" content="720">/);
+  assert.match(markup, /<meta property="og:image:alt" content="[^"]+">/);
+  assert.match(markup, /<meta name="twitter:card" content="summary_large_image">/);
+  assert.match(markup, /<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon\.png">/);
   const resources = markup.replace(/<link rel="canonical"[^>]+>/g, "");
   const loaded = [...resources.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
-  assert.ok(loaded.length >= 7);
+  assert.ok(loaded.length >= 8);
   assert.ok(loaded.includes("demo.mp4"), "expected self-hosted demo.mp4 in page markup");
+  assert.ok(loaded.includes("apple-touch-icon.png"), "expected local apple-touch-icon.png in page markup");
   for (const address of loaded) assert.ok(!/^(?:[a-z]+:)?\/\//i.test(address), `${address} is loaded from another site`);
   assert.ok(!/url\(|@import/.test(styles), "the styles load a file");
 });
@@ -156,6 +163,7 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
   const proSection = /<section\b[^>]*id="pro"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
   const privacySection = /<section\b[^>]*id="privacy"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
   const demoSection = /<section\b[^>]*id="demo"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
+  const installSection = /<section\b[^>]*id="install"[^>]*>[\s\S]*?<\/section>/.exec(markup)?.[0] ?? "";
 
   assert.match(sitesSection, /Upvotes and saves\./);
   assert.doesNotMatch(sitesSection, /saves on <code>old\.reddit\.com<\/code>/);
@@ -164,35 +172,50 @@ test("the page documents Pro licensing, privacy boundaries, Reddit saves, and mo
 
   assert.ok(proSection, "missing #pro section in docs/index.html");
   assert.match(proSection, /\$19/);
-  assert.match(proSection, /v1\.x/);
+  assert.match(proSection, /all 11 Pro tools/i);
   assert.match(proSection, /macOS 14\+/);
-  assert.match(proSection, /One personal key unlocks every Mac you use/);
+  assert.match(proSection, /every Mac you use/i);
   assert.match(proSection, /like-button-host/);
   assert.match(proSection, /free forever/i);
   assert.match(proSection, /Vision OCR/);
-  assert.match(proSection, /Markdown &amp; Obsidian export/);
+  assert.match(proSection, /transcription/i);
+  assert.match(proSection, /Obsidian &amp; Markdown vault bridge/);
   assert.match(proSection, /export-markdown/);
+  assert.match(proSection, /Backlog Rescue/);
   assert.match(proSection, /Scroll Rescue/);
-  assert.match(proSection, /Account Backfill/);
-  assert.match(proSection, /Off by default/i);
+  assert.match(proSection, /Product Comparison/i);
+  assert.match(proSection, /Auto-Filing Rules/i);
+  assert.match(proSection, /Scoped MCP Context Packs/i);
+  assert.match(proSection, /Ask Your Archive/i);
+  assert.match(proSection, /off by default/i);
   assert.match(proSection, /data-release-link="checkoutAddress"/);
   assert.match(proSection, /data-release-note="checkoutAddress"/);
+  assert.doesNotMatch(proSection, /Pro v2/i);
 
-  assert.match(privacySection, /link_markdown/);
-  assert.match(privacySection, /strictly off by default/i);
-  assert.match(privacySection, /enrichment\.sqlite/);
-  assert.match(privacySection, /outside your store folder/i);
+  assert.match(privacySection, /alarms/);
+  assert.match(privacySection, /storage/);
+  assert.match(privacySection, /nativeMessaging/);
+  assert.match(privacySection, /site-checks\.json/);
+  assert.match(privacySection, /link and GitHub README indexing/i);
+  assert.match(privacySection, /off by default/i);
+  assert.match(privacySection, /Speech Recognition/i);
+  assert.match(privacySection, /Wayback Machine/i);
+  assert.match(privacySection, /licenses@memorysynchub\.com/);
+  assert.match(privacySection, /macOS Caches/i);
   assert.match(privacySection, /100% offline/i);
   assert.match(privacySection, /Control-Shift-L/);
-  assert.match(privacySection, /Keep the Mac app open when saving with the included Safari extension/);
-  assert.match(privacySection, /If browser extension 0\.1\.132 cannot reach the app, [^.]+up to a week/);
+  assert.match(privacySection, /Keep the Mac app open when saving with the bundled Safari extension/);
+  assert.match(privacySection, /Browser extension 0\.1\.132 or later can queue a reaction in your browser[^.]+up to a week/);
   assert.match(privacySection, /revokes that host permission/i);
-  assert.match(privacySection, /Discord channel or thread webhook/i);
-  assert.match(privacySection, /Account Backfill API tokens/i);
+  assert.match(privacySection, /Discord channel\/thread webhook/i);
+  assert.match(privacySection, /Backlog Rescue API tokens/i);
   assert.match(privacySection, /Scroll Rescue/);
   assert.match(privacySection, /macOS login keychain/i);
+  assert.doesNotMatch(privacySection, /mcp-audit\.jsonl/);
+  assert.doesNotMatch(privacySection, /Pro v2/i);
   assert.doesNotMatch(privacySection, /nothing else leaves your Mac/i);
 
+  assert.match(installSection, /brew install --cask fluffyrabbot\/tap\/universal-like-button/);
   assert.match(markup, /On iPhone\? Send this link to your Mac/);
   assert.ok(demoSection, "missing #demo section in docs/index.html");
   assert.match(demoSection, /<source\s+src="demo\.mp4"\s+type="video\/mp4">/);
@@ -240,9 +263,11 @@ test("the page documents every site in the extension manifest", async () => {
   assert.doesNotMatch(privacySection, /no script in any page/i);
 });
 
-test("self-hosted demo.mp4 exists and is non-empty", async () => {
+test("self-hosted demo.mp4 and apple-touch-icon.png exist and are valid sizes", async () => {
   const details = await stat(path.join(pageDirectory, "demo.mp4"));
   assert.ok(details.isFile() && details.size > 10_000);
+  const touchIcon = await stat(path.join(pageDirectory, "apple-touch-icon.png"));
+  assert.ok(touchIcon.isFile() && touchIcon.size > 2_000);
 });
 
 const RELEASE_CONTENT_TYPES = {
@@ -414,11 +439,12 @@ for (const engine of engines) {
       if (release.checkoutAddress) {
         assert.equal(await checkoutLink.getAttribute("href"), release.checkoutAddress);
         assert.equal(await checkoutLink.getAttribute("aria-disabled"), null);
-        assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+        assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /opening soon/i);
       } else {
         assert.equal(await checkoutLink.getAttribute("href"), null);
         assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
-        assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+        assert.equal(await checkoutLink.isVisible(), false);
+        assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /opening soon/i);
       }
 
       const mobileBanner = page.locator("#mobile-handoff");
@@ -434,12 +460,12 @@ for (const engine of engines) {
       await navigate(page, unpublishedReleaseServer.origin);
       assert.equal(await checkoutLink.getAttribute("href"), null);
       assert.equal(await checkoutLink.getAttribute("aria-disabled"), "true");
-      assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+      assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /opening soon/i);
 
       await navigate(page, publishedReleaseServer.origin);
       assert.equal(await checkoutLink.getAttribute("href"), "https://example.com/pro-checkout");
       assert.equal(await checkoutLink.getAttribute("aria-disabled"), null);
-      assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /not open yet/i);
+      assert.doesNotMatch(await page.locator('[data-release-note="checkoutAddress"]').textContent(), /opening soon/i);
 
       // Verify client-side-only #license= activation banner renders cleanly at 320px and 1280px and rejects invalid fragments.
       const sampleLicenseKey = "ULB1.eyJrZXlJZCI6ImsxIiwiZWRpdGlvbiI6InYxIn0.AAAAAAAAAAAAAAAA";

@@ -221,6 +221,20 @@ for (const engine of engines) {
       await page.waitForFunction(() => document.getElementById("shared-set-heading").textContent === "The Original");
       assert.equal(await shared.locator("#shared-set-application").isHidden(), true);
       assert.equal(await shared.locator("#shared-set-application").getAttribute("href"), null);
+
+      // Switching from #set= to #profile= or #license= hides the shared-set banner.
+      await page.evaluate(() => {
+        location.hash = "#profile=research-queue";
+      });
+      await shared.waitFor({ state: "hidden" });
+      await page.evaluate(() => {
+        location.hash = "#set=1.2.11.1.24";
+      });
+      await shared.waitFor({ state: "visible" });
+      await page.evaluate(() => {
+        location.hash = "#license=ULB1.eyJrZXlJZCI6ImsxIiwiZWRpdGlvbiI6InYxIn0.AAAAAAAAAAAAAAAA";
+      });
+      await shared.waitFor({ state: "hidden" });
       await closePage(page);
     });
 
@@ -547,7 +561,7 @@ for (const engine of engines) {
         await unpublished.locator('.hero [data-release-note="diskImageAddress"]').textContent(),
         `Version ${release.version} needs macOS 14 or later. The signed build is not published yet.`,
       );
-      assert.equal(await unpublished.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
+      assert.equal(await unpublished.locator('[data-release-note="extensionAddress"]').textContent(), "Chrome Web Store listing coming soon.");
       await closePage(unpublished);
 
       const page = await openPage(width);
@@ -576,7 +590,7 @@ for (const engine of engines) {
       if (release.extensionAddress) {
         assert.equal(await page.getByRole("link", { name: "Add to Chrome" }).getAttribute("href"), release.extensionAddress);
       } else {
-        assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Not in the Chrome Web Store yet.");
+        assert.equal(await page.locator('[data-release-note="extensionAddress"]').textContent(), "Chrome Web Store listing coming soon.");
       }
       assert.equal(await page.locator('[data-release-link="sourceAddress"]').isVisible(), true);
       assert.equal(await page.locator('[data-release-link="sourceAddress"]').getAttribute("href"), release.sourceAddress);

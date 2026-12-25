@@ -6,7 +6,12 @@ import { element } from "./elements.js";
 
 export function mountSharedSet({ doc, win }) {
   function render() {
-    const set = reactionSetOfFragment(win.location.hash);
+    const hash = win.location.hash;
+    if (typeof hash === "string" && (hash.startsWith("#profile=") || hash.startsWith("#license=") || hash.includes("&license="))) {
+      doc.getElementById("shared-set").hidden = true;
+      return;
+    }
+    const set = reactionSetOfFragment(hash);
     if (!set) return;
     const style = reactionStyle(set);
     doc.getElementById("shared-set-heading").textContent = style.title;
