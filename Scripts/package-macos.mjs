@@ -16,12 +16,12 @@
 //     [--derived-data <path>] [--app <app-path>] [--copyright "..."] \
 //     [--license-public-key <base64>] [--feed-url <https-url>] [--download-url <https-url>] \
 //     [--sign-update <path>] [--ed-key-file <path>] [--account <name>] \
-//     [--appcast-output <path>] [--output <dmg-path>]
+//     [--appcast-output <path>] [--homebrew-cask <path>] [--output <dmg-path>]
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, mkdtemp, mkdir, link, lstat, realpath, readlink, open, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
+import { access, mkdtemp, mkdir, link, lstat, realpath, readlink, open, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -484,6 +484,62 @@ async function notarize(dmgPath, notaryProfile) {
 }
 
 /**
+ * Renders a Homebrew Cask definition for Universal Like Button matching `fluffyrabbot/homebrew-tap`
+ * conventions while strictly keeping `~/Universal Like Button` out of `zap trash`.
+ */
+export function renderHomebrewCask({
+  version,
+  sha256,
+  downloadUrl,
+  appName = "Universal Like Button.app",
+  bundleIdentifier = "com.memorysynchub.universal-like-button",
+  homepage = "https://memorysynchub.com/universal-like-button/",
+} = {}) {
+  assert.ok(typeof version === "string" && /^[0-9A-Za-z._-]+$/.test(version), `Invalid cask version: ${version}`);
+  assert.ok(typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256), `Invalid cask sha256: ${sha256}`);
+  assert.ok(typeof downloadUrl === "string" && downloadUrl.startsWith("https://"), `Invalid cask downloadUrl: ${downloadUrl}`);
+  assert.ok(!/["\\\n\r]/.test(appName), "Invalid appName");
+  assert.ok(!/["\\\n\r]/.test(bundleIdentifier), "Invalid bundleIdentifier");
+  assert.ok(!/["\\\n\r]/.test(homepage), "Invalid homepage");
+  const expectedGithubUrl = `https://github.com/fluffyrabbot/ulb/releases/download/v${version}/UniversalLikeButton-${version}.dmg`;
+  const urlLine =
+    downloadUrl === expectedGithubUrl
+      ? '  url "https://github.com/fluffyrabbot/ulb/releases/download/v#{version}/UniversalLikeButton-#{version}.dmg"'
+      : `  url "${downloadUrl.replaceAll('"', '\\"')}"`;
+  return `cask "universal-like-button" do
+  version "${version}"
+  sha256 "${sha256}"
+
+${urlLine}
+  name "Universal Like Button"
+  desc "Drag photos, links, files, and text into reaction folders in Finder"
+  homepage "${homepage}"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  auto_updates true
+  depends_on macos: :sonoma
+  depends_on arch: :arm64
+
+  app "${appName}"
+
+  uninstall quit: "${bundleIdentifier}"
+
+  zap trash: [
+    "~/Library/Application Support/${bundleIdentifier}",
+    "~/Library/Caches/${bundleIdentifier}",
+    "~/Library/HTTPStorages/${bundleIdentifier}",
+    "~/Library/Preferences/${bundleIdentifier}.plist",
+    "~/Library/Saved Application State/${bundleIdentifier}.savedState",
+  ]
+end
+`;
+}
+
+/**
  * Generates the Xcode project, builds `Universal Like Button.app`, signs it inside out
  * with the Hardened Runtime, and creates a compressed `.dmg`. A release also signs,
  * notarizes and staples the disk image, signs it for Sparkle and writes the appcast, and
@@ -561,14 +617,23 @@ export async function packageMacOS(options = {}) {
     options.appPath ?? path.join(derivedDataPath, "Build", "Products", configuration, `${metadata.productName}.app`),
   );
   const dmgBaseName = metadata.productName.replace(/\s+/g, "") || projectName;
+  const defaultOutputDir = release
+    ? path.join(repoDir, "build", "release")
+    : path.join(repoDir, "build", "debug");
   const outputDmg = await packagePath(
-    options.output ?? path.join(repoDir, "build", "release", `${dmgBaseName}-${metadata.version}.dmg`),
+    options.output ?? path.join(defaultOutputDir, `${dmgBaseName}-${metadata.version}.dmg`),
   );
   const outputAppcast = release || options.downloadUrl ? await packagePath(
-    options.appcastOutput ?? path.join(repoDir, "build", "release", "appcast.xml"),
+    options.appcastOutput ?? path.join(defaultOutputDir, "appcast.xml"),
   ) : null;
+  const outputChecksums = release
+    ? await packagePath(path.join(path.dirname(outputDmg), "SHA256SUMS"))
+    : null;
+  const outputHomebrewCask = release || options.homebrewCaskOutput
+    ? await packagePath(options.homebrewCaskOutput ?? path.join(path.dirname(outputDmg), "universal-like-button.rb"))
+    : null;
   assert.notEqual(outputDmg, outputAppcast, "appcast would overwrite its archive");
-  for (const output of [outputDmg, outputAppcast].filter(Boolean)) {
+  for (const output of [outputDmg, outputAppcast, outputChecksums, outputHomebrewCask].filter(Boolean)) {
     const relative = path.relative(appPath, output);
     assert.ok(relative.startsWith(".." + path.sep) || path.isAbsolute(relative), "release output must be outside the app bundle");
     await assertReleaseOutput(output);
@@ -689,6 +754,28 @@ export async function packageMacOS(options = {}) {
     const sha256 = createHash("sha256").update(dmgBytes).digest("hex");
     await promoteRelease(stagedDmg, outputDmg, appcast?.outputPath, outputAppcast);
     if (appcast) appcast.outputPath = outputAppcast;
+    if (outputChecksums) {
+      const stagedChecksums = path.join(stagingDirectory, "SHA256SUMS");
+      await writeFile(stagedChecksums, `${sha256}  ${path.basename(outputDmg)}\n`, "utf8");
+      await rename(stagedChecksums, outputChecksums);
+    }
+    if (outputHomebrewCask && options.downloadUrl) {
+      await mkdir(path.dirname(outputHomebrewCask), { recursive: true });
+      const caskStagingDir = await mkdtemp(path.join(path.dirname(outputHomebrewCask), ".ulb-cask-"));
+      try {
+        const stagedCask = path.join(caskStagingDir, "universal-like-button.rb");
+        const caskText = renderHomebrewCask({
+          version: built.version,
+          sha256,
+          downloadUrl: options.downloadUrl,
+          appName: `${metadata.productName}.app`,
+        });
+        await writeFile(stagedCask, caskText, "utf8");
+        await rename(stagedCask, outputHomebrewCask);
+      } finally {
+        await rm(caskStagingDir, { recursive: true, force: true });
+      }
+    }
     return {
       outputDmg,
       appPath,
@@ -700,6 +787,8 @@ export async function packageMacOS(options = {}) {
       byteLength: dmgBytes.length,
       sha256,
       appcast,
+      checksumsPath: outputChecksums,
+      homebrewCaskPath: outputHomebrewCask && options.downloadUrl ? outputHomebrewCask : null,
     };
   } finally {
     if (appcastDirectory) await rm(appcastDirectory, { recursive: true, force: true });
@@ -755,6 +844,7 @@ export const COMMAND_LINE_OPTIONS = {
   "ed-key-file": { type: "string" },
   account: { type: "string" },
   "appcast-output": { type: "string" },
+  "homebrew-cask": { type: "string", key: "homebrewCaskOutput" },
   output: { type: "string" },
 };
 
@@ -764,7 +854,7 @@ export const USAGE =
   "[--derived-data <path>] [--app <app-path>] [--copyright <text>] [--license-public-key <base64>] " +
   "[--feed-url <https-url>] [--download-url <https-url>] " +
   "[--sign-update <path>] [--ed-key-file <path>] [--account <name>] " +
-  "[--appcast-output <path>] [--output <dmg-path>]\n" +
+  "[--appcast-output <path>] [--homebrew-cask <path>] [--output <dmg-path>]\n" +
   "Signs with APPLE_SIGNING_IDENTITY (or the keychain's first Apple Development identity); " +
   "--release needs a Developer ID Application identity, APPLE_TEAM_ID and APPLE_NOTARY_PROFILE, " +
   "and --feed-url and --download-url.";
@@ -785,4 +875,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   );
   if (result.notarySubmission) console.log(`  notarized: submission ${result.notarySubmission}, stapled`);
   if (result.appcast) console.log(`  appcast: ${result.appcast.outputPath}`);
+  if (result.checksumsPath) console.log(`  checksums: ${result.checksumsPath}`);
+  if (result.homebrewCaskPath) console.log(`  homebrew-cask: ${result.homebrewCaskPath}`);
 }

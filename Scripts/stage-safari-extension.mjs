@@ -2,7 +2,7 @@
 // Stages the shared Web Extension runtime in an Xcode extension's Resources directory.
 
 import assert from "node:assert/strict";
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -14,6 +14,50 @@ import {
   stripKeyForStore,
   validateArchiveEntries,
 } from "./package-extension.mjs";
+
+const PRESERVED_RESOURCE_FILES = new Set(["PrivacyInfo.xcprivacy", "Assets.car"]);
+const PRESERVED_RESOURCE_EXTENSIONS = [".lproj", ".strings", ".xcstrings", ".storyboardc", ".nib", ".momd"];
+
+function isPreservedXcodeResource(relativePosixPath) {
+  const segments = relativePosixPath.split("/");
+  if (segments.length === 1 && PRESERVED_RESOURCE_FILES.has(segments[0])) return true;
+  if (segments.some((segment) => segment.endsWith(".lproj") || segment.endsWith(".storyboardc") || segment.endsWith(".momd"))) {
+    return true;
+  }
+  const base = segments[segments.length - 1];
+  return PRESERVED_RESOURCE_EXTENSIONS.some((ext) => base.endsWith(ext));
+}
+
+async function pruneStaleFiles(rootDir, expectedFiles) {
+  const expected = new Set(expectedFiles.map((file) => file.split(path.sep).join("/")));
+  let prunedCount = 0;
+
+  async function walk(directory) {
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      const fullPath = path.join(directory, entry.name);
+      const rel = path.relative(rootDir, fullPath).split(path.sep).join("/");
+      if (isPreservedXcodeResource(rel)) continue;
+      if (entry.isDirectory() && !entry.isSymbolicLink()) {
+        await walk(fullPath);
+        const remaining = await readdir(fullPath);
+        if (remaining.length === 0) await rmdir(fullPath);
+      } else if (!expected.has(rel)) {
+        await rm(fullPath, { force: true });
+        prunedCount += 1;
+      }
+    }
+  }
+
+  await walk(rootDir);
+  return prunedCount;
+}
 
 export async function stageSafariExtension({ repoDir = REPOSITORY_DIRECTORY, outputDir } = {}) {
   const source = await packagePath(path.join(repoDir, "BrowserExtension"));
@@ -41,7 +85,8 @@ export async function stageSafariExtension({ repoDir = REPOSITORY_DIRECTORY, out
       await mkdir(path.dirname(destination), { recursive: true });
       await rename(path.join(staging, file), destination);
     }
-    return { outputDir: output, fileCount: inventory.length };
+    const prunedCount = await pruneStaleFiles(output, inventory);
+    return { outputDir: output, fileCount: inventory.length, prunedCount };
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

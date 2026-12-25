@@ -2,7 +2,7 @@
 // file server, the store on disk and the browser to drive.
 
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { execFile, spawn } from "node:child_process";
 import os from "node:os";
@@ -27,14 +27,23 @@ export const extensionDirectory = path.join(repositoryDirectory, "BrowserExtensi
  * The native messaging host: on a Mac the application's own executable, elsewhere the
  * `like-button-host` program. `LIKE_BUTTON_HOST_EXECUTABLE` names another build.
  */
+function defaultMacHostExecutable() {
+  const candidates = [
+    path.join(repositoryDirectory, ".build/xcode/Build/Products/Debug/Universal Like Button.app/Contents/MacOS/Universal Like Button"),
+    path.join(repositoryDirectory, "build/Build/Products/Debug/Universal Like Button.app/Contents/MacOS/Universal Like Button"),
+  ];
+  const existing = candidates.filter((candidate) => existsSync(candidate));
+  if (existing.length === 0) return candidates[0];
+  if (existing.length === 1) return existing[0];
+  // Pick the newest built binary so local runs do not silently test a stale build.
+  return existing.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+}
+
 export const hostExecutable =
   process.env.LIKE_BUTTON_HOST_EXECUTABLE ??
-  path.join(
-    repositoryDirectory,
-    process.platform === "darwin"
-      ? "build/Build/Products/Debug/Universal Like Button.app/Contents/MacOS/Universal Like Button"
-      : `.build/debug/like-button-host${process.platform === "win32" ? ".exe" : ""}`,
-  );
+  (process.platform === "darwin"
+    ? defaultMacHostExecutable()
+    : path.join(repositoryDirectory, `.build/debug/like-button-host${process.platform === "win32" ? ".exe" : ""}`));
 
 export const hostIsBuilt = existsSync(hostExecutable);
 export const notBuiltReason =
