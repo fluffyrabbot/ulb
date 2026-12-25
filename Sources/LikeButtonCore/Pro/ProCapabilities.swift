@@ -37,6 +37,87 @@ public enum IndexedTextStage: String, Codable, Sendable, Hashable, CaseIterable 
     case transcript
 }
 
+/// Honest per-item extraction coverage metadata (for example, how many pages of a PDF
+/// were examined when a page limit applies).
+public struct EnrichmentCoverage: Codable, Sendable, Equatable, Hashable {
+    public var pagesTotal: Int?
+    public var pagesInspected: Int?
+    public var truncatedByPageLimit: Bool
+
+    public init(
+        pagesTotal: Int? = nil,
+        pagesInspected: Int? = nil,
+        truncatedByPageLimit: Bool = false
+    ) {
+        self.pagesTotal = pagesTotal.map { max(0, $0) }
+        self.pagesInspected = pagesInspected.map { max(0, $0) }
+        self.truncatedByPageLimit = truncatedByPageLimit
+    }
+
+    public var isTruncated: Bool {
+        if truncatedByPageLimit { return true }
+        if let pagesTotal, let pagesInspected {
+            return pagesInspected < pagesTotal
+        }
+        return false
+    }
+}
+
+/// Summary of coverage gaps that could prevent a search from inspecting every byte of every item.
+public struct SearchCoverageSummary: Codable, Sendable, Equatable {
+    public var cloudOnlyItemCount: Int
+    public var truncatedPDFItemCount: Int
+    public var unindexedItemCount: Int
+    public var isIndexingInProgress: Bool
+
+    public static let complete = SearchCoverageSummary()
+
+    public init(
+        cloudOnlyItemCount: Int = 0,
+        truncatedPDFItemCount: Int = 0,
+        unindexedItemCount: Int = 0,
+        isIndexingInProgress: Bool = false
+    ) {
+        self.cloudOnlyItemCount = max(0, cloudOnlyItemCount)
+        self.truncatedPDFItemCount = max(0, truncatedPDFItemCount)
+        self.unindexedItemCount = max(0, unindexedItemCount)
+        self.isIndexingInProgress = isIndexingInProgress
+    }
+
+    public var hasGaps: Bool {
+        cloudOnlyItemCount > 0
+            || truncatedPDFItemCount > 0
+            || unindexedItemCount > 0
+            || isIndexingInProgress
+    }
+
+    /// Computes coverage gaps for `snapshot`. Pass `indexStatus: nil` when `snapshot` is scoped
+    /// to a Context Pack so unscoped backlog counts are never exposed.
+    public static func make(
+        snapshot: StoreSnapshot,
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        indexStatus: StoreIndexStatus? = nil
+    ) -> SearchCoverageSummary {
+        let itemIDs = snapshot.items.map(\.id)
+        let coverageByID = enrichment.coverageByItemID(for: itemIDs)
+        let perItemTruncated = coverageByID.values.reduce(into: 0) { count, coverage in
+            if coverage.isTruncated { count += 1 }
+        }
+        let cloudOnlyItemCount = snapshot.items.reduce(into: 0) { count, item in
+            if snapshot.datalessItems.contains(item.id) { count += 1 }
+        }
+        let unindexedItemCount = indexStatus.map {
+            max(0, $0.pendingOCRCount + $0.pendingLinkCount + $0.pendingTranscriptCount)
+        } ?? 0
+        return SearchCoverageSummary(
+            cloudOnlyItemCount: cloudOnlyItemCount,
+            truncatedPDFItemCount: max(perItemTruncated, indexStatus?.truncatedPDFItemCount ?? 0),
+            unindexedItemCount: unindexedItemCount,
+            isIndexingInProgress: indexStatus?.isIndexing ?? false
+        )
+    }
+}
+
 /// Live progress and backlog summary reported by a `StoreIndexing` implementation.
 public struct StoreIndexStatus: Sendable, Equatable {
     public var isIndexing: Bool
@@ -49,6 +130,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
     public var pendingTranscriptCount: Int
     /// Monotonic counter incremented when semantic embeddings or perceptual hashes update.
     public var semanticRevision: Int
+    /// Count of indexed PDF items whose extraction stopped before reading every page.
+    public var truncatedPDFItemCount: Int
 
     public static let idle = StoreIndexStatus()
 
@@ -61,7 +144,8 @@ public struct StoreIndexStatus: Sendable, Equatable {
         pendingLinkCount: Int = 0,
         transcriptIndexedCount: Int = 0,
         pendingTranscriptCount: Int = 0,
-        semanticRevision: Int = 0
+        semanticRevision: Int = 0,
+        truncatedPDFItemCount: Int = 0
     ) {
         self.isIndexing = isIndexing
         self.catalogItemCount = catalogItemCount
@@ -72,6 +156,7 @@ public struct StoreIndexStatus: Sendable, Equatable {
         self.transcriptIndexedCount = transcriptIndexedCount
         self.pendingTranscriptCount = pendingTranscriptCount
         self.semanticRevision = semanticRevision
+        self.truncatedPDFItemCount = max(0, truncatedPDFItemCount)
     }
 }
 
@@ -187,6 +272,12 @@ public protocol EnrichmentReading: Sendable {
     func matchingItemIDs(forWords words: [String], stage: IndexedTextStage) -> Set<ItemID>
     func indexedItemIDs(for stage: IndexedTextStage) -> Set<ItemID>
     func bulkTexts(for itemIDs: [ItemID]) -> [ItemID: EnrichmentTexts]
+    /// Optional per-item extraction coverage metadata (e.g., PDF pages inspected vs total).
+    func coverage(for itemID: ItemID) -> EnrichmentCoverage?
+    /// Batched per-item extraction coverage metadata loaded without N+1 queries.
+    func coverageByItemID(for itemIDs: [ItemID]) -> [ItemID: EnrichmentCoverage]
+    /// Optional snapshot of indexing progress/backlog for synchronous callers.
+    var indexStatus: StoreIndexStatus? { get }
 }
 
 extension EnrichmentReading {
@@ -216,6 +307,20 @@ extension EnrichmentReading {
         }
         return result
     }
+
+    public func coverage(for itemID: ItemID) -> EnrichmentCoverage? { nil }
+
+    public func coverageByItemID(for itemIDs: [ItemID]) -> [ItemID: EnrichmentCoverage] {
+        var result: [ItemID: EnrichmentCoverage] = [:]
+        for itemID in itemIDs {
+            if let entry = coverage(for: itemID) {
+                result[itemID] = entry
+            }
+        }
+        return result
+    }
+
+    public var indexStatus: StoreIndexStatus? { nil }
 }
 
 public struct NoOpEnrichmentReader: EnrichmentReading {

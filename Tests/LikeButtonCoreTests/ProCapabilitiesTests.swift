@@ -129,4 +129,69 @@ import LikeButtonCore
         #expect(report.writtenCount == 3)
         #expect(report.mediaCopiedCount == 1)
     }
+
+    @Test func searchCoverageContractDefaultsAndAggregation() {
+        struct StubEnrichment: EnrichmentReading {
+            let coverages: [ItemID: EnrichmentCoverage]
+            let indexStatus: StoreIndexStatus?
+            func ocrText(for itemID: ItemID) -> String? { nil }
+            func matchingItemIDs(forWords words: [String]) -> Set<ItemID> { [] }
+            func coverage(for itemID: ItemID) -> EnrichmentCoverage? { coverages[itemID] }
+        }
+
+        let id1 = ItemID("like/a.pdf")
+        let id2 = ItemID("like/b.pdf")
+        let id3 = ItemID("like/outside.pdf")
+        let item1 = Item(
+            id: id1,
+            reactionIdentifier: Reaction.standard[0].id,
+            payload: .file(fileName: "a.pdf"),
+            provenance: Provenance(method: nil),
+            captureDate: Date()
+        )
+        let item2 = Item(
+            id: id2,
+            reactionIdentifier: Reaction.standard[0].id,
+            payload: .file(fileName: "b.pdf"),
+            provenance: Provenance(method: nil),
+            captureDate: Date()
+        )
+        let snapshot = StoreSnapshot(
+            reactions: [Reaction.standard[0]],
+            groups: [],
+            items: [item1, item2],
+            datalessItems: [id1, id3]
+        )
+
+        #expect(!SearchCoverageSummary.complete.hasGaps)
+        #expect(NoOpEnrichmentReader().coverage(for: id1) == nil)
+        #expect(NoOpEnrichmentReader().coverageByItemID(for: [id1]).isEmpty)
+        #expect(NoOpEnrichmentReader().indexStatus == nil)
+        #expect(StoreIndexStatus.idle.truncatedPDFItemCount == 0)
+
+        let completeCoverage = EnrichmentCoverage(pagesTotal: 4, pagesInspected: 4)
+        let partialCoverage = EnrichmentCoverage(pagesTotal: 10, pagesInspected: 5)
+        let cappedCoverage = EnrichmentCoverage(pagesTotal: nil, pagesInspected: 20, truncatedByPageLimit: true)
+        #expect(!completeCoverage.isTruncated)
+        #expect(partialCoverage.isTruncated)
+        #expect(cappedCoverage.isTruncated)
+
+        let enrichment = StubEnrichment(
+            coverages: [id1: completeCoverage, id2: partialCoverage, id3: cappedCoverage],
+            indexStatus: StoreIndexStatus(isIndexing: true, pendingOCRCount: 2, pendingLinkCount: 1, truncatedPDFItemCount: 3)
+        )
+        let scoped = SearchCoverageSummary.make(snapshot: snapshot, enrichment: enrichment, indexStatus: nil)
+        #expect(scoped.cloudOnlyItemCount == 1)
+        #expect(scoped.truncatedPDFItemCount == 1)
+        #expect(scoped.unindexedItemCount == 0)
+        #expect(!scoped.isIndexingInProgress)
+        #expect(scoped.hasGaps)
+
+        let unscoped = SearchCoverageSummary.make(snapshot: snapshot, enrichment: enrichment, indexStatus: enrichment.indexStatus)
+        #expect(unscoped.cloudOnlyItemCount == 1)
+        #expect(unscoped.truncatedPDFItemCount == 3)
+        #expect(unscoped.unindexedItemCount == 3)
+        #expect(unscoped.isIndexingInProgress)
+        #expect(unscoped.hasGaps)
+    }
 }
