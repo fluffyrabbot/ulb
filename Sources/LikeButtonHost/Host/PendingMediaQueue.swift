@@ -104,9 +104,20 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
     package let application: SourceApplication?
     package let product: ProductSnapshot?
     package fileprivate(set) var downloads: [Download]
+    /// When `true` (default), successful background downloads replace and trash the placeholder
+    /// item; when `false`, downloads are saved alongside the anchor item (e.g. partial failures
+    /// or `keepsWords` posts whose `.txt` transcript is intentionally retained).
+    package let replacesPlaceholder: Bool
     package let enqueuedAtMilliseconds: Int64
     package var attempts: Int
     package var nextAttemptMilliseconds: Int64
+
+    private enum CodingKeys: String, CodingKey {
+        case id, storePath, reactionIdentifier, placeholderItemIdentifier, placeholderFingerprint
+        case captureDateMilliseconds, method, externalReactionRawValue, subjectURL, title
+        case pageURL, pageTitle, application, product, downloads, replacesPlaceholder
+        case enqueuedAtMilliseconds, attempts, nextAttemptMilliseconds
+    }
 
     package init(
         id: String = UUID().uuidString,
@@ -124,6 +135,7 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         application: SourceApplication? = nil,
         product: ProductSnapshot? = nil,
         downloads: [Download],
+        replacesPlaceholder: Bool = true,
         enqueuedAtMilliseconds: Int64,
         attempts: Int = 0,
         nextAttemptMilliseconds: Int64? = nil
@@ -143,9 +155,33 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         self.application = application
         self.product = product
         self.downloads = downloads
+        self.replacesPlaceholder = replacesPlaceholder
         self.enqueuedAtMilliseconds = enqueuedAtMilliseconds
         self.attempts = attempts
         self.nextAttemptMilliseconds = nextAttemptMilliseconds ?? enqueuedAtMilliseconds
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        storePath = try container.decode(String.self, forKey: .storePath)
+        reactionIdentifier = try container.decode(ReactionID.self, forKey: .reactionIdentifier)
+        placeholderItemIdentifier = try container.decode(ItemID.self, forKey: .placeholderItemIdentifier)
+        placeholderFingerprint = try container.decodeIfPresent(ItemStore.PlaceholderFingerprint.self, forKey: .placeholderFingerprint)
+        captureDateMilliseconds = try container.decode(Int64.self, forKey: .captureDateMilliseconds)
+        method = try container.decode(Provenance.Method.self, forKey: .method)
+        externalReactionRawValue = try container.decodeIfPresent(String.self, forKey: .externalReactionRawValue)
+        subjectURL = try container.decodeIfPresent(URL.self, forKey: .subjectURL)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        pageURL = (try container.decodeIfPresent(URL.self, forKey: .pageURL)).map(DiscordAddress.sanitizingProvenanceURL)
+        pageTitle = try container.decodeIfPresent(String.self, forKey: .pageTitle)
+        application = try container.decodeIfPresent(SourceApplication.self, forKey: .application)
+        product = try container.decodeIfPresent(ProductSnapshot.self, forKey: .product)
+        downloads = try container.decode([Download].self, forKey: .downloads)
+        replacesPlaceholder = try container.decodeIfPresent(Bool.self, forKey: .replacesPlaceholder) ?? true
+        enqueuedAtMilliseconds = try container.decode(Int64.self, forKey: .enqueuedAtMilliseconds)
+        attempts = try container.decode(Int.self, forKey: .attempts)
+        nextAttemptMilliseconds = try container.decode(Int64.self, forKey: .nextAttemptMilliseconds)
     }
 }
 
@@ -320,8 +356,8 @@ package struct PendingMediaQueue: Sendable {
             } else {
                 entries.jobs.append(job)
             }
-            if entries.jobs.count > Self.maximumJobCount {
-                entries.jobs.removeFirst(entries.jobs.count - Self.maximumJobCount)
+            while entries.jobs.count > Self.maximumJobCount {
+                entries.giveUp(at: 0)
             }
         }
     }

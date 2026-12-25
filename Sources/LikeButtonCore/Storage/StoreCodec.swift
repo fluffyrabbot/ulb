@@ -28,6 +28,88 @@ package enum StoreCodec {
         var external: String?
     }
 
+    /// `.reaction-display.json`: supplementary display and custody metadata stored beside
+    /// `.reaction.json` so older builds rewriting `.reaction.json` never drop these fields.
+    /// Preserves unknown future keys on round-trip updates.
+    struct ReactionDisplayRecord: Codable, Equatable {
+        enum RawJSONValue: Codable, Equatable {
+            case null
+            case bool(Bool)
+            case number(Double)
+            case string(String)
+            case array([RawJSONValue])
+            case object([String: RawJSONValue])
+
+            init(from decoder: Decoder) throws {
+                let single = try decoder.singleValueContainer()
+                if single.decodeNil() { self = .null }
+                else if let value = try? single.decode(Bool.self) { self = .bool(value) }
+                else if let value = try? single.decode(Double.self) { self = .number(value) }
+                else if let value = try? single.decode(String.self) { self = .string(value) }
+                else if let value = try? single.decode([RawJSONValue].self) { self = .array(value) }
+                else if let value = try? single.decode([String: RawJSONValue].self) { self = .object(value) }
+                else { throw DecodingError.dataCorruptedError(in: single, debugDescription: "Unsupported JSON value") }
+            }
+
+            func encode(to encoder: Encoder) throws {
+                var single = encoder.singleValueContainer()
+                switch self {
+                case .null: try single.encodeNil()
+                case .bool(let value): try single.encode(value)
+                case .number(let value): try single.encode(value)
+                case .string(let value): try single.encode(value)
+                case .array(let value): try single.encode(value)
+                case .object(let value): try single.encode(value)
+                }
+            }
+        }
+
+        private struct DynamicKey: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+
+        var version: Int
+        var detachOnly: Bool?
+        var detached: Bool?
+        var unknownFields: [String: RawJSONValue] = [:]
+
+        private enum CodingKeys: String, CodingKey {
+            case version, detachOnly, detached
+        }
+
+        init(version: Int, detachOnly: Bool? = nil, detached: Bool? = nil, unknownFields: [String: RawJSONValue] = [:]) {
+            self.version = version
+            self.detachOnly = detachOnly
+            self.detached = detached
+            self.unknownFields = unknownFields
+        }
+
+        init(from decoder: Decoder) throws {
+            let raw = try [String: RawJSONValue](from: decoder)
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decode(Int.self, forKey: .version)
+            detachOnly = try container.decodeIfPresent(Bool.self, forKey: .detachOnly)
+            detached = try container.decodeIfPresent(Bool.self, forKey: .detached)
+            unknownFields = raw.filter { CodingKeys(rawValue: $0.key) == nil }
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var dynamic = encoder.container(keyedBy: DynamicKey.self)
+            for (key, value) in unknownFields {
+                if let codingKey = DynamicKey(stringValue: key) {
+                    try dynamic.encode(value, forKey: codingKey)
+                }
+            }
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(version, forKey: .version)
+            try container.encodeIfPresent(detachOnly, forKey: .detachOnly)
+            try container.encodeIfPresent(detached, forKey: .detached)
+        }
+    }
+
     /// `.store.json`: what the store is, apart from its folder (`StoreID`).
     struct StoreRecord: Codable, Equatable {
         var version: Int
@@ -60,19 +142,8 @@ package enum StoreCodec {
     static let decoder = JSONDecoder()
 
     static func fileFingerprint(at file: URL) throws -> SnapshotEntryCache.FileFingerprint {
-        #if os(Windows)
-        let attributes = try FileManager.default.attributesOfItem(atPath: file.nativePath)
-        guard let size = attributes[.size] as? NSNumber, let modified = attributes[.modificationDate] as? Date else {
-            throw CocoaError(.fileReadUnknown)
-        }
-        return SnapshotEntryCache.FileFingerprint(
-            deviceID: 0, inode: 0, fileSize: size.int64Value,
-            mtimeNs: Int64(modified.timeIntervalSince1970 * 1_000_000_000), ctimeNs: 0
-        )
-        #else
         guard let fingerprint = SnapshotEntryCache.FileFingerprint.of(file) else { throw CocoaError(.fileReadUnknown) }
         return fingerprint
-        #endif
     }
 
     static func readRecord(of file: URL) -> Record? {

@@ -26,9 +26,10 @@ public struct ReactionSetChange: Equatable, Sendable {
     public let isEmpty: Bool
 
     /// The change that gives the store with these reactions the set. `itemCount` says
-    /// how many items a reaction's folder holds. A set with no entry changes nothing,
+    /// how many items a reaction's folder holds (or `nil` when unreadable, in which case
+    /// the reaction is never removed). A set with no entry changes nothing,
     /// and neither does one that would leave the button without a reaction.
-    public init(applying set: ReactionSet, to reactions: [Reaction], itemCount: (Reaction) -> Int) {
+    public init(applying set: ReactionSet, to reactions: [Reaction], itemCount: (Reaction) -> Int?) {
         let own = reactions.filter { !$0.isExternal }
         let externals = reactions.filter(\.isExternal)
         guard !set.entries.isEmpty else {
@@ -52,7 +53,10 @@ public struct ReactionSetChange: Equatable, Sendable {
         }
 
         let removed = own.filter { reaction in
-            !holding.contains(reaction.id) && ReactionRegistry.entry(of: reaction) != nil && itemCount(reaction) == 0
+            !holding.contains(reaction.id)
+                && !reaction.isDetachOnly
+                && ReactionRegistry.entry(of: reaction) != nil
+                && itemCount(reaction) == 0
         }
         let removedIdentifiers = Set(removed.map(\.id))
         let remaining = own.filter { !removedIdentifiers.contains($0.id) }

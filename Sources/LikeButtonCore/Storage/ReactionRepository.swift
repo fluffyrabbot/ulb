@@ -5,12 +5,21 @@ import Foundation
 /// Manages reaction folders, `.reaction.json` records, `.reaction-order`, and `.reaction.png` artwork.
 package struct ReactionRepository: Sendable {
     static let reactionRecordFileName = ".reaction.json"
+    static let reactionDisplayFileName = ".reaction-display.json"
     static let reactionOrderFileName = ".reaction-order"
     static let reactionImageFileName = ".reaction.png"
     static let reactionRecordVersion = 1
+    static let reactionDisplayRecordVersion = 1
 
     enum ReactionRecordStatus {
         case loaded(StoreCodec.ReactionRecord)
+        case missing
+        case unavailable
+        case damaged
+    }
+
+    enum ReactionDisplayStatus {
+        case loaded(StoreCodec.ReactionDisplayRecord)
         case missing
         case unavailable
         case damaged
@@ -73,6 +82,43 @@ package struct ReactionRepository: Sendable {
         folder.appending(path: Self.reactionRecordFileName)
     }
 
+    func reactionDisplayFile(in folder: URL) -> URL {
+        folder.appending(path: Self.reactionDisplayFileName)
+    }
+
+    func loadDisplayRecord(of folder: URL) -> ReactionDisplayStatus {
+        let file = reactionDisplayFile(in: folder)
+        switch StoreMetadataRead<StoreCodec.ReactionDisplayRecord>.read(file, isDataless: isFileDataless, decode: { data in
+            guard let record = try? StoreCodec.decoder.decode(StoreCodec.ReactionDisplayRecord.self, from: data) else {
+                return .damaged
+            }
+            return .loaded(record)
+        }) {
+        case .loaded(let record): return .loaded(record)
+        case .confirmedAbsent: return .missing
+        case .unavailable, .unsupported: return .unavailable
+        case .damaged: return .damaged
+        }
+    }
+
+    /// Fails closed whenever a folder's `.reaction-display.json` protection state cannot be read:
+    /// cloud-evicted display records trigger download and throw `StoreError.notDownloaded`, and
+    /// damaged display records refuse destructive mutations rather than defaulting unprotected.
+    func verifyDisplayRecordForMutation(of folder: URL) throws -> StoreCodec.ReactionDisplayRecord? {
+        switch loadDisplayRecord(of: folder) {
+        case .loaded(let record):
+            return record
+        case .missing:
+            return nil
+        case .unavailable:
+            let file = reactionDisplayFile(in: folder)
+            FileAvailability.requestDownloadIfUbiquitous(file)
+            throw StoreError.notDownloaded(file)
+        case .damaged:
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: reactionDisplayFile(in: folder)])
+        }
+    }
+
     func loadReactionRecord(of folder: URL) -> ReactionRecordStatus {
         let file = reactionRecordFile(in: folder)
         switch StoreMetadataRead<StoreCodec.ReactionRecord>.read(file, isDataless: isFileDataless, decode: { data in
@@ -96,6 +142,12 @@ package struct ReactionRepository: Sendable {
         FileManager.default.visibleDirectoryEntries(of: rootDirectory)
             .filter { !$0.url.lastPathComponent.hasPrefix(".") && $0.isDirectory && !$0.isPackage }
             .map(\.url)
+            .filter { folder in
+                if case .loaded(let display) = loadDisplayRecord(of: folder), display.detached == true {
+                    return false
+                }
+                return true
+            }
             .sorted { Self.isOrderedBefore($0.lastPathComponent, $1.lastPathComponent) }
     }
 
@@ -138,6 +190,16 @@ package struct ReactionRepository: Sendable {
             let name = folder.lastPathComponent
             let (emoji, title) = Reaction.parse(folderName: name)
             let identifier = record?.id ?? UniqueNameAllocator.reactionIdentifier(title: title, used: &used)
+            let isDetachOnly: Bool
+            switch loadDisplayRecord(of: folder) {
+            case .loaded(let display):
+                isDetachOnly = display.detachOnly == true
+            case .missing:
+                isDetachOnly = false
+            case .unavailable, .damaged:
+                // Fail closed: an unreadable or cloud-evicted display record never drops protection.
+                isDetachOnly = true
+            }
             reactions.append(Reaction(
                 id: identifier,
                 emoji: emoji,
@@ -145,7 +207,8 @@ package struct ReactionRepository: Sendable {
                 icon: record?.icon ?? ReactionIcon.suggestion(emoji: emoji, title: title),
                 hasImage: (try? FileManager.default.attributesOfItem(atPath: folder.appending(path: Self.reactionImageFileName).nativePath)[.type] as? FileAttributeType) == .typeRegular,
                 folderName: name,
-                externalIdentifier: record?.external
+                externalIdentifier: record?.external,
+                isDetachOnly: isDetachOnly
             ))
         }
         return (Self.ordered(reactions, by: reactionOrder()), needsRecordWrite)
@@ -355,7 +418,8 @@ package struct ReactionRepository: Sendable {
             let title = edited.title.trimmingCharacters(in: .whitespaces)
             var updated = Reaction(
                 id: existing.id, emoji: edited.emoji, title: title, icon: edited.icon,
-                hasImage: existing.hasImage, folderName: existing.folderName, externalIdentifier: existing.externalIdentifier
+                hasImage: existing.hasImage, folderName: existing.folderName, externalIdentifier: existing.externalIdentifier,
+                isDetachOnly: existing.isDetachOnly
             )
             let name = Reaction.folderName(emoji: edited.emoji, title: title)
             if name != existing.folderName {
@@ -390,6 +454,30 @@ package struct ReactionRepository: Sendable {
         }
     }
 
+    func setDetachOnly(_ detachOnly: Bool, of identifier: ReactionID) throws {
+        try lock.ensureNotBeingMoved()
+        try lock.withLock {
+            let reaction = try currentReaction(identifier, among: reactions())
+            let folder = folder(of: reaction)
+            try verifyRecordForMutation(of: folder)
+            var record = try verifyDisplayRecordForMutation(of: folder)
+                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+            record.detachOnly = detachOnly ? true : nil
+            let file = reactionDisplayFile(in: folder)
+            if record.detachOnly == nil && record.detached == nil && record.unknownFields.isEmpty {
+                if FileManager.default.fileExists(atPath: file.nativePath) {
+                    try FileManager.default.removeItem(at: file)
+                }
+            } else {
+                try FileCoordination.write(
+                    try StoreCodec.encoder.encode(record),
+                    to: file,
+                    coordinate: FileAvailability.isUbiquitous(rootDirectory)
+                )
+            }
+        }
+    }
+
     func removeReaction(
         _ identifier: ReactionID,
         movingItemsTo destination: ReactionID? = nil,
@@ -401,23 +489,57 @@ package struct ReactionRepository: Sendable {
             let current = reactions()
             let reaction = try currentReaction(identifier, among: current)
             guard reaction.isExternal || current.filter({ !$0.isExternal }).count > 1 else { throw StoreError.lastReaction }
-            if let destination {
-                guard destination != identifier else { throw StoreError.unknownReaction(destination) }
-                let target = try currentReaction(destination, among: current)
-                try relocateItems(reaction, target)
+            let targetFolder = folder(of: reaction)
+            let existingDisplay = try verifyDisplayRecordForMutation(of: targetFolder)
+            let isDetachOnly = reaction.isDetachOnly || existingDisplay?.detachOnly == true
+            if isDetachOnly {
+                guard destination == nil else {
+                    throw CocoaError(.fileWriteNoPermission, userInfo: [NSURLErrorKey: targetFolder])
+                }
+                for file in [reactionRecordFile(in: targetFolder), imageFile(of: reaction)] {
+                    if FileManager.default.fileExists(atPath: file.nativePath) {
+                        try FileManager.default.removeItem(at: file)
+                    }
+                }
+                var detachedRecord = existingDisplay
+                    ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+                detachedRecord.detachOnly = true
+                detachedRecord.detached = true
+                try FileCoordination.write(
+                    try StoreCodec.encoder.encode(detachedRecord),
+                    to: reactionDisplayFile(in: targetFolder),
+                    coordinate: FileAvailability.isUbiquitous(rootDirectory)
+                )
+            } else {
+                if let destination {
+                    guard destination != identifier else { throw StoreError.unknownReaction(destination) }
+                    let target = try currentReaction(destination, among: current)
+                    try relocateItems(reaction, target)
+                }
+                _ = try moveToTrash(targetFolder)
             }
-            _ = try moveToTrash(folder(of: reaction))
             try writeReactionOrder(current.map(\.id).filter { $0 != identifier })
         }
     }
 
-    func apply(_ set: ReactionSet, itemCount: (Reaction) -> Int) throws -> ReactionSetChange {
+    func apply(
+        _ set: ReactionSet,
+        itemCount: (Reaction) throws -> Int,
+        isPhysicallyEmpty: (Reaction) throws -> Bool = { _ in true }
+    ) throws -> ReactionSetChange {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         return try lock.withLock {
             try verifyReactionSetForMutation()
             let current = try prepareReactions()
-            let change = ReactionSetChange(applying: set, to: current, itemCount: itemCount)
+            let change = ReactionSetChange(applying: set, to: current, itemCount: { reaction in
+                guard let count = try? itemCount(reaction) else { return nil }
+                if count == 0 {
+                    // Visible count of 0 does not prove physical emptiness (e.g. hidden dotfiles).
+                    guard (try? isPhysicallyEmpty(reaction)) == true else { return nil }
+                }
+                return count
+            })
             guard !change.isEmpty else { return change }
             for entry in change.added {
                 do {
@@ -428,7 +550,10 @@ package struct ReactionRepository: Sendable {
                 try writeRecord(of: entry.reaction)
             }
             for reaction in change.removed {
-                _ = try moveToTrash(folder(of: reaction))
+                let targetFolder = folder(of: reaction)
+                let display = try verifyDisplayRecordForMutation(of: targetFolder)
+                guard display?.detachOnly != true, (try? isPhysicallyEmpty(reaction)) == true else { continue }
+                _ = try moveToTrash(targetFolder)
             }
             try reorderReactions(change.order)
             return change

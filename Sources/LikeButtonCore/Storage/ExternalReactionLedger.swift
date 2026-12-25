@@ -157,7 +157,8 @@ package struct ExternalReactionLedger: Sendable {
                         SnapshotEntryCache.ExternalFileEntry(
                             fingerprint: stat.fingerprint,
                             isDataless: dataless,
-                            subjectKey: subject.key
+                            subjectKey: subject.key,
+                            isOwnedRecord: true
                         ),
                         fileName: file.lastPathComponent,
                         in: folderKey
@@ -187,8 +188,10 @@ package struct ExternalReactionLedger: Sendable {
                 keys.insert(key)
             }
         }
-        for key in uncached.values where !key.isEmpty {
-            keys.insert(key)
+        for inspection in uncached.values {
+            if let key = inspection.subjectKey, !key.isEmpty {
+                keys.insert(key)
+            }
         }
         return keys.sorted()
     }
@@ -198,7 +201,7 @@ package struct ExternalReactionLedger: Sendable {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
             guard let reaction = try reactionToWithdrawFrom(holding: external) else { return 0 }
-            let matchedFiles = files(under: reaction, recording: subject, of: external)
+            let matchedFiles = files(under: reaction, recording: subject, of: external, ownedOnly: true)
             var removedNames: [String] = []
             removedNames.reserveCapacity(matchedFiles.count)
             for file in matchedFiles {
@@ -216,26 +219,38 @@ package struct ExternalReactionLedger: Sendable {
         }
     }
 
-    func files(under reaction: Reaction, recording subject: ExternalReaction.Subject, of external: ExternalReaction) -> [URL] {
+    func files(
+        under reaction: Reaction,
+        recording subject: ExternalReaction.Subject,
+        of external: ExternalReaction,
+        ownedOnly: Bool = false
+    ) -> [URL] {
         let folder = reactions.folder(of: reaction)
         let uncached = reconcile(under: reaction, of: external)
-        let cachedNames = matchingFileNames(in: reaction, subject: subject, external: external)
-        return (cachedNames + uncached.compactMap { name, key in
-            external.matchesSubjectKey(key, subject.key) ? name : nil
+        let cachedNames = matchingFileNames(in: reaction, subject: subject, external: external, ownedOnly: ownedOnly)
+        return (cachedNames + uncached.compactMap { name, entry in
+            guard let key = entry.subjectKey, external.matchesSubjectKey(key, subject.key) else { return nil }
+            guard !ownedOnly || entry.isOwnedRecord else { return nil }
+            return name
         }).map { folder.appending(path: $0) }
     }
 
     func matchingFileNames(
-        in reaction: Reaction, subject: ExternalReaction.Subject, external: ExternalReaction
+        in reaction: Reaction, subject: ExternalReaction.Subject, external: ExternalReaction, ownedOnly: Bool = false
     ) -> [String] {
         snapshotCache.matchingExternalFileNames(
             in: .init(reactionID: reaction.id, folderName: reaction.folderName),
-            subjectKey: subject.key, external: external
+            subjectKey: subject.key, external: external, ownedOnly: ownedOnly
         )
     }
 
+    struct FileInspection: Equatable {
+        let subjectKey: String?
+        let isOwnedRecord: Bool
+    }
+
     /// Returns matching information for files that could not be fingerprinted and cannot be cached.
-    func reconcile(under reaction: Reaction, of external: ExternalReaction) -> [String: String] {
+    func reconcile(under reaction: Reaction, of external: ExternalReaction) -> [String: FileInspection] {
         let folder = reactions.folder(of: reaction)
         let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
         while true {
@@ -252,11 +267,11 @@ package struct ExternalReactionLedger: Sendable {
     private func scan(
         folder: URL, reaction: Reaction, external: ExternalReaction,
         cached: [String: SnapshotEntryCache.ExternalFileEntry]
-    ) -> (updates: [String: SnapshotEntryCache.ExternalFileEntry], removals: [String], uncached: [String: String]) {
+    ) -> (updates: [String: SnapshotEntryCache.ExternalFileEntry], removals: [String], uncached: [String: FileInspection]) {
         var seen: Set<String> = []
         seen.reserveCapacity(cached.count)
         var updates: [String: SnapshotEntryCache.ExternalFileEntry] = [:]
-        var uncached: [String: String] = [:]
+        var uncached: [String: FileInspection] = [:]
 
         func inspect(
             _ name: String, stat: SnapshotEntryCache.FileStat?, file: @autoclosure () -> URL,
@@ -267,13 +282,14 @@ package struct ExternalReactionLedger: Sendable {
                 seen.insert(name)
                 if let existing = cached[name], existing.fingerprint == stat.fingerprint,
                    existing.isDataless == dataless { return }
+                let found = inspectFile(file(), isDataless: dataless, for: external)
                 updates[name] = .init(
                     fingerprint: stat.fingerprint, isDataless: dataless,
-                    subjectKey: subjectKey(of: file(), isDataless: dataless, for: external)
+                    subjectKey: found.subjectKey, isOwnedRecord: found.isOwnedRecord
                 )
             } else {
                 let url = file()
-                uncached[name] = subjectKey(of: url, isDataless: isFileDataless(url), for: external)
+                uncached[name] = inspectFile(url, isDataless: isFileDataless(url), for: external)
             }
         }
 
@@ -296,19 +312,30 @@ package struct ExternalReactionLedger: Sendable {
         return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
     }
 
-    private func subjectKey(of file: URL, isDataless: Bool, for external: ExternalReaction) -> String? {
-        if !isDataless, let link = LinkFile.url(in: file), let found = external.subject(at: link) {
-            return found.key
-        }
+    private func inspectFile(_ file: URL, isDataless: Bool, for external: ExternalReaction) -> FileInspection {
         let record = StoreCodec.readRecord(of: file) ?? (isDataless ? nil : ImageMetadata.readRecord(of: file))
-        guard let record,
-              record.provenance.externalReaction == external.rawValue
-        else { return nil }
-        for candidate in [record.linkURL, record.provenance.pageURL, record.provenance.sourceURL].compactMap({ $0 }) {
+        let linkContents = (!isDataless && LinkFile.isLink(filenameExtension: file.pathExtension))
+            ? LinkFile.read(from: file)
+            : nil
+        let recordedExternal = record?.provenance.externalReaction ?? linkContents?.provenance?.externalReaction
+        let isOwned = recordedExternal == external.rawValue
+
+        if let link = linkContents?.url, let found = external.subject(at: link) {
+            return FileInspection(subjectKey: found.key, isOwnedRecord: isOwned)
+        }
+        guard isOwned else { return FileInspection(subjectKey: nil, isOwnedRecord: false) }
+        let candidates: [URL] = [
+            record?.linkURL,
+            record?.provenance.pageURL,
+            record?.provenance.sourceURL,
+            linkContents?.provenance?.pageURL,
+            linkContents?.provenance?.sourceURL,
+        ].compactMap { $0 }
+        for candidate in candidates {
             if let found = external.subject(at: candidate) {
-                return found.key
+                return FileInspection(subjectKey: found.key, isOwnedRecord: true)
             }
         }
-        return nil
+        return FileInspection(subjectKey: nil, isOwnedRecord: false)
     }
 }

@@ -63,8 +63,14 @@ public struct Provenance: Codable, Sendable, Equatable {
     public var product: ProductSnapshot?
     /// The web addresses of the images or videos the item was saved to keep, which could
     /// not be fetched however often they were tried, so the item is their link or text in
-    /// their place; nil when nothing was given up.
+    /// their place (or holds the sibling attachments that succeeded); nil when nothing was given up.
     public var mediaNotFetched: [URL]?
+    /// Optional media kind (`"image"` or `"video"`) keyed by address string for entries in
+    /// `mediaNotFetched`, enabling explicit retries without guessing the attachment kind.
+    public var mediaNotFetchedKinds: [String: String]?
+    /// Token-free count of attachments that could not be fetched when source URLs must not
+    /// be persisted (for example, expiring signed Discord CDN attachments); nil when zero.
+    public var mediaNotFetchedCount: Int?
 
     /// The most addresses kept in `mediaNotFetched`.
     public static let maximumMediaNotFetchedCount = 16
@@ -78,7 +84,9 @@ public struct Provenance: Codable, Sendable, Equatable {
         pageURL: URL? = nil,
         pageTitle: String? = nil,
         product: ProductSnapshot? = nil,
-        mediaNotFetched: [URL]? = nil
+        mediaNotFetched: [URL]? = nil,
+        mediaNotFetchedKinds: [String: String]? = nil,
+        mediaNotFetchedCount: Int? = nil
     ) {
         self.method = method
         self.externalReaction = externalReaction
@@ -88,7 +96,15 @@ public struct Provenance: Codable, Sendable, Equatable {
         self.pageURL = pageURL
         self.pageTitle = pageTitle
         self.product = product
-        self.mediaNotFetched = Self.webAddresses(mediaNotFetched)
+        let keptAddresses = Self.webAddresses(mediaNotFetched)
+        self.mediaNotFetched = keptAddresses
+        self.mediaNotFetchedKinds = Self.sanitizedMediaKinds(mediaNotFetchedKinds, for: keptAddresses)
+        self.mediaNotFetchedCount = Self.sanitizedMediaNotFetchedCount(mediaNotFetchedCount)
+    }
+
+    static func sanitizedMediaNotFetchedCount(_ count: Int?) -> Int? {
+        guard let count, count > 0 else { return nil }
+        return min(count, maximumMediaNotFetchedCount)
     }
 
     /// The web addresses of `addresses`, each once, as many as are kept; nil when none is.
@@ -102,8 +118,22 @@ public struct Provenance: Codable, Sendable, Equatable {
         return kept.isEmpty ? nil : kept
     }
 
+    static func sanitizedMediaKinds(_ kinds: [String: String]?, for addresses: [URL]?) -> [String: String]? {
+        guard let kinds, let addresses, !addresses.isEmpty else { return nil }
+        let allowedAddresses = Set(addresses.map(\.absoluteString))
+        var kept: [String: String] = [:]
+        for (address, rawKind) in kinds where allowedAddresses.contains(address) {
+            let normalized = rawKind.lowercased()
+            if normalized == BrowserMedia.image.rawValue || normalized == BrowserMedia.video.rawValue {
+                kept[address] = normalized
+            }
+        }
+        return kept.isEmpty ? nil : kept
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case method, externalReaction, application, sourceURL, title, pageURL, pageTitle, product, mediaNotFetched
+        case method, externalReaction, application, sourceURL, title, pageURL, pageTitle, product
+        case mediaNotFetched, mediaNotFetchedKinds, mediaNotFetchedCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -120,7 +150,12 @@ public struct Provenance: Codable, Sendable, Equatable {
         self.product = (decodedProduct?.isEmpty == false) ? decodedProduct : nil
         // Read leniently: a damaged list costs only itself, never the rest of the record.
         let addresses = (try? container.decodeIfPresent([String].self, forKey: .mediaNotFetched)) ?? nil
-        self.mediaNotFetched = Self.webAddresses(addresses?.compactMap { URL(string: $0) })
+        let keptAddresses = Self.webAddresses(addresses?.compactMap { URL(string: $0) })
+        self.mediaNotFetched = keptAddresses
+        let rawKinds = (try? container.decodeIfPresent([String: String].self, forKey: .mediaNotFetchedKinds)) ?? nil
+        self.mediaNotFetchedKinds = Self.sanitizedMediaKinds(rawKinds, for: keptAddresses)
+        let rawCount = (try? container.decodeIfPresent(Int.self, forKey: .mediaNotFetchedCount)) ?? nil
+        self.mediaNotFetchedCount = Self.sanitizedMediaNotFetchedCount(rawCount)
     }
 }
 

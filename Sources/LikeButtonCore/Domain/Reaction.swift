@@ -132,6 +132,9 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
     /// `ExternalReaction`), or nil for a reaction of the button. It is kept as it was
     /// read, so one a later version records is not taken for a reaction of the button.
     public var externalIdentifier: String?
+    /// Whether removing this reaction must only detach ULB metadata files and never move
+    /// the reaction's directory to the Trash (used for adopted or user-owned folders).
+    public var isDetachOnly: Bool
 
     /// Whether the reaction holds the record of an external reaction. Such a reaction
     /// is not on the button, in a menu or in the browser, and nothing is moved into it.
@@ -139,7 +142,7 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
 
     public init(
         id: ReactionID, emoji: String?, title: String, icon: ReactionIcon, hasImage: Bool = false, folderName: String? = nil,
-        externalIdentifier: String? = nil
+        externalIdentifier: String? = nil, isDetachOnly: Bool = false
     ) {
         self.id = id
         self.emoji = emoji
@@ -148,6 +151,7 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
         self.hasImage = hasImage
         self.folderName = folderName ?? Self.folderName(emoji: emoji, title: title)
         self.externalIdentifier = externalIdentifier
+        self.isDetachOnly = isDetachOnly
     }
 
     /// The folder name a reaction with this emoji and title is given, in the Unicode

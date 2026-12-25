@@ -483,9 +483,10 @@ import Network
         #expect(Set(fetched.values.map(\.url.lastPathComponent)) == ["a", "a.mp4", "b", "c"])
         #expect(fetched.values.allSatisfy { $0.pageURL?.absoluteString == post && $0.referrer == "https://x.com/" })
         let items = try temporary.store.items()
-        #expect(items.count == 4)
+        #expect(items.count == 5)
         #expect(items.allSatisfy { $0.reactionIdentifier == "x-like" && $0.provenance.pageURL?.absoluteString == post })
         #expect(items.filter { if case .file = $0.payload { true } else { false } }.count == 1)
+        #expect(items.filter { $0.payload == .text("Liftoff") }.count == 1)
         // The downloaded video was copied into the store, and its directory is gone.
         #expect(!FileManager.default.fileExists(atPath: movie.deletingLastPathComponent().path(percentEncoded: false)))
 
@@ -493,7 +494,7 @@ import Network
         #expect(again.outcome == BrowserReply(ok: true))
         #expect(fetched.values.count == 4)
         let withdrawn = await host.reply(to: message(report.replacingOccurrences(of: "record-external-reaction", with: "withdraw-external-reaction")))
-        #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 4))
+        #expect(withdrawn.outcome == BrowserReply(ok: true, removed: 5))
     }
 
     /// Where no picture or video can be had, a post is kept as its words; a reaction to

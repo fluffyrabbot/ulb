@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT
 
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 
 /// Reads and writes stored items inside reaction folders, using a per-store stat-validated
 /// in-memory entry cache to avoid re-reading unchanged files across snapshots.
@@ -173,9 +180,12 @@ package struct ItemRepository: Sendable {
         let file = try validatedFileURL(of: item)
         guard !isFileDataless(file) else { throw LocalFileReadError.datalessCloudFile }
         let before = try StoreCodec.fileFingerprint(at: file)
-        let bytes = try VerifiedPath.localData(file, limit: StoreCodec.maximumTextSize)
-        guard try StoreCodec.fileFingerprint(at: file) == before else { throw CocoaError(.fileReadUnknown) }
-        // The stat identity catches replacements and metadata edits. The stable digest catches content edits.
+        let bytes = try VerifiedPath.localPrefix(file, count: StoreCodec.maximumTextSize)
+        guard try StoreCodec.fileFingerprint(at: file).matchesContentIdentity(of: before) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        // Content identity (device, inode, size, mtime) plus bounded content digest catches
+        // replacements and content edits while tolerating metadata/Finder-tag writes that bump ctime.
         let digest = bytes.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x0000_0100_0000_01b3 }
         return ItemStore.PlaceholderFingerprint(file: before, contentDigest: digest)
     }
@@ -223,11 +233,32 @@ package struct ItemRepository: Sendable {
         }
     }
 
+    struct PlaceholderUpgradeResult: Sendable {
+        let reaction: Reaction
+        let savedItems: [Item]
+        let anchorItem: Item?
+        let anchorFingerprint: ItemStore.PlaceholderFingerprint?
+        let carriedMediaNotFetched: [URL]?
+        let carriedMediaNotFetchedKinds: [String: String]?
+    }
+
     func upgradePlaceholder(
         _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
         with captures: [Capture], method: Provenance.Method, externalReaction: ExternalReaction?,
-        application: SourceApplication?, date: Date
+        application: SourceApplication?, date: Date, replacesPlaceholder: Bool = true
     ) throws -> Reaction? {
+        try upgradePlaceholderDetailed(
+            identifier, reaction: reactionIdentifier, fingerprint: fingerprint, with: captures,
+            method: method, externalReaction: externalReaction, application: application,
+            date: date, replacesPlaceholder: replacesPlaceholder
+        )?.reaction
+    }
+
+    func upgradePlaceholderDetailed(
+        _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
+        with captures: [Capture], method: Provenance.Method, externalReaction: ExternalReaction?,
+        application: SourceApplication?, date: Date, replacesPlaceholder: Bool = true
+    ) throws -> PlaceholderUpgradeResult? {
         guard !captures.isEmpty else { return nil }
         try lock.ensureNotBeingMoved()
         return try withStagedCaptures(captures, method: method, externalReaction: externalReaction,
@@ -235,21 +266,37 @@ package struct ItemRepository: Sendable {
             try lock.withLock {
                 guard let found = item(id: identifier), found.reaction.id == reactionIdentifier,
                       (try? placeholderFingerprint(of: found.item)) == fingerprint else { return nil }
-                switch found.item.payload {
-                case .link, .text: break
-                case .file, .image: return nil
+                if replacesPlaceholder {
+                    switch found.item.payload {
+                    case .link, .text: break
+                    case .file, .image: return nil
+                    }
                 }
                 let placeholder = try validatedFileURL(of: found.item)
-                return try publish(staged, into: found.reaction) { _ in
+                let carriedMissing = found.item.provenance.mediaNotFetched
+                let carriedKinds = found.item.provenance.mediaNotFetchedKinds
+                return try publish(staged, into: found.reaction) { placedFiles in
                     guard (try? placeholderFingerprint(of: found.item)) == fingerprint else {
                         throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: placeholder])
                     }
-                    _ = try moveToTrash(placeholder)
-                    do {
-                        _ = try FileManager.default.attributesOfItem(atPath: placeholder.nativePath)
-                        throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: placeholder])
-                    } catch where VerifiedPath.isMissingFileError(error) { }
-                    return found.reaction
+                    let savedItems = try placedFiles.map { try self.item(at: $0, reaction: found.reaction) }
+                    if replacesPlaceholder {
+                        _ = try moveToTrash(placeholder)
+                        do {
+                            _ = try FileManager.default.attributesOfItem(atPath: placeholder.nativePath)
+                            throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: placeholder])
+                        } catch where VerifiedPath.isMissingFileError(error) { }
+                    }
+                    let anchorItem = replacesPlaceholder ? savedItems.first : found.item
+                    let anchorFingerprint = anchorItem.flatMap { try? self.placeholderFingerprint(of: $0) }
+                    return PlaceholderUpgradeResult(
+                        reaction: found.reaction,
+                        savedItems: savedItems,
+                        anchorItem: anchorItem,
+                        anchorFingerprint: anchorFingerprint,
+                        carriedMediaNotFetched: replacesPlaceholder ? carriedMissing : nil,
+                        carriedMediaNotFetchedKinds: replacesPlaceholder ? carriedKinds : nil
+                    )
                 }
             }
         }
@@ -257,17 +304,15 @@ package struct ItemRepository: Sendable {
 
     func markMediaNotFetched(
         _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
-        addresses: [URL]
+        addresses: [URL], kinds: [String: String]? = nil, omittedCount: Int? = nil
     ) throws -> Reaction? {
-        guard let addresses = Provenance.webAddresses(addresses) else { return nil }
+        let validAddresses = Provenance.webAddresses(addresses)
+        let validOmittedCount = Provenance.sanitizedMediaNotFetchedCount(omittedCount)
+        guard validAddresses != nil || validOmittedCount != nil else { return nil }
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
             guard let found = item(id: identifier), found.reaction.id == reactionIdentifier,
                   (try? placeholderFingerprint(of: found.item)) == fingerprint else { return nil }
-            switch found.item.payload {
-            case .link, .text: break
-            case .file, .image: return nil
-            }
             let file = try validatedFileURL(of: found.item)
             // Written beside the file, as its identifier is: its bytes stay as they were saved.
             var record = StoreCodec.readRecord(of: file) ?? StoreCodec.Record(
@@ -279,7 +324,19 @@ package struct ItemRepository: Sendable {
                     return nil
                 }()
             )
-            record.provenance.mediaNotFetched = addresses
+            if let validAddresses {
+                let mergedAddresses = Provenance.webAddresses((record.provenance.mediaNotFetched ?? []) + validAddresses)
+                record.provenance.mediaNotFetched = mergedAddresses
+                var mergedKinds = record.provenance.mediaNotFetchedKinds ?? [:]
+                for (address, kind) in kinds ?? [:] { mergedKinds[address] = kind }
+                record.provenance.mediaNotFetchedKinds = Provenance.sanitizedMediaKinds(mergedKinds, for: mergedAddresses)
+            }
+            if let validOmittedCount {
+                let currentCount = record.provenance.mediaNotFetchedCount ?? 0
+                record.provenance.mediaNotFetchedCount = Provenance.sanitizedMediaNotFetchedCount(
+                    max(currentCount, validOmittedCount)
+                )
+            }
             try ExtendedAttribute.set(StoreCodec.recordAttributeName, to: StoreCodec.encoder.encode(record), on: file)
             return found.reaction
         }
@@ -488,14 +545,71 @@ package struct ItemRepository: Sendable {
             .filter { !Self.isHiddenItem($0) }
     }
 
-    func itemCount(of reaction: Reaction) -> Int {
-        #if canImport(Darwin)
-        var count = 0
-        try? FileManager.default.forEachVisibleEntry(in: reactions.folder(of: reaction)) { _, _ in count += 1 }
-        return count
+    /// Known ULB/OS metadata filenames permitted inside an otherwise empty reaction folder.
+    private static let permittedEmptyFolderMetadataNames: Set<String> = [
+        ".", "..",
+        ReactionRepository.reactionRecordFileName,
+        ReactionRepository.reactionImageFileName,
+        ReactionRepository.reactionDisplayFileName,
+        ".DS_Store",
+    ]
+
+    /// Returns `true` strictly when every physical directory entry (including hidden dotfiles,
+    /// `UF_HIDDEN`, symlinks, and non-component names) is absent or a recognized ULB metadata file.
+    /// Throws on unreadable directories so unreadability is never mistaken for emptiness.
+    func isPhysicallyEmpty(of reaction: Reaction) throws -> Bool {
+        let folder = try reactions.checkedFolder(of: reaction)
+        #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
+        let descriptor: Int32
+        do {
+            descriptor = try VerifiedPath.directory(folder, readable: true)
+        } catch let error as POSIXError where error.code == .ENOENT {
+            return true
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return true
+        }
+        guard let stream = fdopendir(descriptor) else {
+            let code = errno
+            close(descriptor)
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        defer { closedir(stream) }
+        while let entry = readdir(stream) {
+            guard let name = withUnsafeBytes(of: &entry.pointee.d_name, {
+                String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }) else {
+                return false
+            }
+            if !Self.permittedEmptyFolderMetadataNames.contains(name) {
+                return false
+            }
+        }
+        return true
         #else
-        return itemFiles(of: reaction).count
+        do {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.nativePath)
+            return names.allSatisfy { Self.permittedEmptyFolderMetadataNames.contains($0) }
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return true
+        }
         #endif
+    }
+
+    func itemCount(of reaction: Reaction) throws -> Int {
+        let folder = try reactions.checkedFolder(of: reaction)
+        do {
+            #if canImport(Darwin)
+            var count = 0
+            try FileManager.default.forEachVisibleEntry(in: folder) { _, _ in count += 1 }
+            return count
+            #else
+            return try listVisibleItems(of: reaction).count
+            #endif
+        } catch let error as POSIXError where error.code == .ENOENT {
+            return 0
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return 0
+        }
     }
 
     private static func isHiddenItem(_ file: URL) -> Bool {

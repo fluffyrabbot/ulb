@@ -32,6 +32,13 @@ enum LinkFile {
         static let productMerchant = "ULBProductMerchant"
         static let productSKU = "ULBProductSKU"
         static let productAvailability = "ULBProductAvailability"
+
+        static let all: [String] = [
+            recordedAt, method, externalReaction, title, sourceURL, pageURL, pageTitle,
+            applicationIdentifier, applicationName, productPrice, productCurrency,
+            productBrand, productMerchant, productSKU, productAvailability,
+        ]
+        static let byLowercased: [String: String] = Dictionary(uniqueKeysWithValues: all.map { ($0.lowercased(), $0) })
     }
 
     struct Contents: Equatable, Sendable {
@@ -55,34 +62,14 @@ enum LinkFile {
     }
 
     /// The contents of a new link file, in the form `filenameExtension` names, carrying
-    /// native top-level provenance keys when encoded as `.webloc`.
+    /// native provenance keys in both `.webloc` and `.url` formats.
     static func contents(linkingTo url: URL, record: StoreCodec.Record? = nil) throws -> Data {
         guard allowedTargetURL(from: url.absoluteString) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
         #if canImport(Darwin)
         var plist: [String: String] = ["URL": url.absoluteString]
         if let record {
-            let captured = Date.fromUnixMilliseconds(record.captureDate)
-            plist[ProvenanceKey.recordedAt] = Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(captured)
-            let provenance = record.provenance
-            if let method = provenance.method { plist[ProvenanceKey.method] = method.rawValue }
-            if let externalReaction = provenance.externalReaction { plist[ProvenanceKey.externalReaction] = externalReaction }
-            if let title = provenance.title { plist[ProvenanceKey.title] = title }
-            if let sourceURL = provenance.sourceURL { plist[ProvenanceKey.sourceURL] = sourceURL.absoluteString }
-            if let pageURL = provenance.pageURL { plist[ProvenanceKey.pageURL] = pageURL.absoluteString }
-            if let pageTitle = provenance.pageTitle { plist[ProvenanceKey.pageTitle] = pageTitle }
-            if let applicationIdentifier = provenance.application?.identifier {
-                plist[ProvenanceKey.applicationIdentifier] = applicationIdentifier
-            }
-            if let applicationName = provenance.application?.name {
-                plist[ProvenanceKey.applicationName] = applicationName
-            }
-            if let product = provenance.product?.sanitized() {
-                if let price = product.price { plist[ProvenanceKey.productPrice] = price }
-                if let currency = product.currency { plist[ProvenanceKey.productCurrency] = currency }
-                if let brand = product.brand { plist[ProvenanceKey.productBrand] = brand }
-                if let merchant = product.merchant { plist[ProvenanceKey.productMerchant] = merchant }
-                if let sku = product.sku { plist[ProvenanceKey.productSKU] = sku }
-                if let availability = product.availability { plist[ProvenanceKey.productAvailability] = availability }
+            for (key, value) in provenanceFields(of: record) {
+                plist[key] = value
             }
         }
         guard plist.values.allSatisfy({ value in
@@ -98,17 +85,60 @@ enum LinkFile {
         guard data.count <= maximumFileSize else { throw CocoaError(.fileWriteOutOfSpace) }
         return data
         #else
-        return try internetShortcut(linkingTo: url)
+        return try internetShortcut(linkingTo: url, record: record)
         #endif
     }
 
-    /// An Internet shortcut: an `InternetShortcut` section whose `URL` key is the address.
-    static func internetShortcut(linkingTo url: URL) throws -> Data {
-        guard allowedTargetURL(from: url.absoluteString) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
-        return Data("[InternetShortcut]\r\nURL=\(url.absoluteString)\r\n".utf8)
+    private static func provenanceFields(of record: StoreCodec.Record) -> [(String, String)] {
+        var fields: [(String, String)] = []
+        let captured = Date.fromUnixMilliseconds(record.captureDate)
+        fields.append((ProvenanceKey.recordedAt, Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(captured)))
+        let provenance = record.provenance
+        if let method = provenance.method { fields.append((ProvenanceKey.method, method.rawValue)) }
+        if let externalReaction = provenance.externalReaction { fields.append((ProvenanceKey.externalReaction, externalReaction)) }
+        if let title = provenance.title { fields.append((ProvenanceKey.title, title)) }
+        if let sourceURL = provenance.sourceURL { fields.append((ProvenanceKey.sourceURL, sourceURL.absoluteString)) }
+        if let pageURL = provenance.pageURL { fields.append((ProvenanceKey.pageURL, pageURL.absoluteString)) }
+        if let pageTitle = provenance.pageTitle { fields.append((ProvenanceKey.pageTitle, pageTitle)) }
+        if let applicationIdentifier = provenance.application?.identifier {
+            fields.append((ProvenanceKey.applicationIdentifier, applicationIdentifier))
+        }
+        if let applicationName = provenance.application?.name {
+            fields.append((ProvenanceKey.applicationName, applicationName))
+        }
+        if let product = provenance.product?.sanitized() {
+            if let price = product.price { fields.append((ProvenanceKey.productPrice, price)) }
+            if let currency = product.currency { fields.append((ProvenanceKey.productCurrency, currency)) }
+            if let brand = product.brand { fields.append((ProvenanceKey.productBrand, brand)) }
+            if let merchant = product.merchant { fields.append((ProvenanceKey.productMerchant, merchant)) }
+            if let sku = product.sku { fields.append((ProvenanceKey.productSKU, sku)) }
+            if let availability = product.availability { fields.append((ProvenanceKey.productAvailability, availability)) }
+        }
+        return fields
     }
 
-    /// Reads a link file's URL and any embedded `.webloc` provenance metadata in one bounded pass.
+    /// An Internet shortcut: an `InternetShortcut` section whose `URL` key is the address,
+    /// optionally carrying single-line ULB provenance keys so ownership survives xattr stripping.
+    static func internetShortcut(linkingTo url: URL, record: StoreCodec.Record? = nil) throws -> Data {
+        guard allowedTargetURL(from: url.absoluteString) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
+        var lines = ["[InternetShortcut]", "URL=\(url.absoluteString)"]
+        if let record {
+            for (key, value) in provenanceFields(of: record) {
+                let sanitized = value
+                    .replacingOccurrences(of: "\r", with: " ")
+                    .replacingOccurrences(of: "\n", with: " ")
+                    .trimmingCharacters(in: .controlCharacters)
+                guard !sanitized.isEmpty, sanitized.rangeOfCharacter(from: .controlCharacters) == nil else { continue }
+                let candidate = "\(key)=\(sanitized)"
+                let projectedBytes = (lines.joined(separator: "\r\n").utf8.count) + 2 + candidate.utf8.count + 2
+                guard projectedBytes <= maximumFileSize else { break }
+                lines.append(candidate)
+            }
+        }
+        return Data((lines.joined(separator: "\r\n") + "\r\n").utf8)
+    }
+
+    /// Reads a link file's URL and any embedded `.webloc`/`.url` provenance metadata in one bounded pass.
     static func read(from file: URL) -> Contents? {
         let fileExtension = file.pathExtension.lowercased()
         switch fileExtension {
@@ -122,11 +152,9 @@ enum LinkFile {
             return Contents(url: target, provenance: provenance, captureDate: captureDate)
         case internetShortcutExtension, "desktop":
             guard let data = readBoundedData(from: file),
-                  let text = String(data: data, encoding: .utf8),
-                  let address = shortcutAddress(text, desktop: fileExtension == "desktop"),
-                  let target = allowedTargetURL(from: address)
+                  let text = String(data: data, encoding: .utf8)
             else { return nil }
-            return Contents(url: target, provenance: nil, captureDate: nil)
+            return readShortcut(text, desktop: fileExtension == "desktop")
         default:
             return nil
         }
@@ -152,12 +180,13 @@ enum LinkFile {
         return try? PropertyListSerialization.propertyList(from: input, options: [], format: nil) as? [String: Any]
     }
 
-    private static func shortcutAddress(_ text: String, desktop: Bool) -> String? {
+    private static func readShortcut(_ text: String, desktop: Bool) -> Contents? {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let section = desktop ? "[desktop entry]" : "[internetshortcut]"
         var found = false
         var address: String?
         var isLink = !desktop
+        var metadata: [String: Any] = [:]
         for line in normalized.components(separatedBy: "\n") {
             guard line.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
             let field = line.trimmingCharacters(in: .whitespaces)
@@ -167,21 +196,30 @@ enum LinkFile {
             } else if found && !field.isEmpty {
                 let pair = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 guard pair.count == 2 else { return nil }
-                switch pair[0].trimmingCharacters(in: .whitespaces).lowercased() {
+                let key = pair[0].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = String(pair[1])
+                switch key {
                 case "url":
                     guard address == nil else { return nil }
-                    address = String(pair[1])
+                    address = value
                 case "type" where desktop:
-                    guard !isLink, pair[1] == "Link" else { return nil }
+                    guard !isLink, value == "Link" else { return nil }
                     isLink = true
                 case "idlist", "iconindex":
                     guard !desktop, address == nil else { return nil }
-                case "name", "comment", "icon": guard desktop else { return nil }
-                default: return nil
+                case "name", "comment", "icon":
+                    guard desktop else { return nil }
+                default:
+                    guard !desktop, let canonicalKey = ProvenanceKey.byLowercased[key], metadata[canonicalKey] == nil else {
+                        return nil
+                    }
+                    metadata[canonicalKey] = value
                 }
             }
         }
-        return isLink ? address : nil
+        guard isLink, let address, let target = allowedTargetURL(from: address) else { return nil }
+        let (provenance, captureDate) = metadata.isEmpty ? (nil, nil) : readMetadata(from: metadata)
+        return Contents(url: target, provenance: provenance, captureDate: captureDate)
     }
 
     /// Permits `http`/`https` web addresses and local-only `file:` references (for dropped folders),

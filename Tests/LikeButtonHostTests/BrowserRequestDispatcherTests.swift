@@ -212,8 +212,10 @@ import LikeButtonCore
 
         #expect(changes.values.count == 5)
         let savedItems = try temporary.store.items()
-        #expect(savedItems.count == 5)
+        // postWithImageReply preserves both the downloaded image and the post's prose.
+        #expect(savedItems.count == 6)
         #expect(savedItems.allSatisfy { $0.provenance.application == browser })
+        #expect(savedItems.contains { $0.payload == .text("Launch photo") })
         let savedPostText = try #require(savedItems.first { $0.payload == .text("Plain post body") })
         #expect(savedPostText.provenance.title == "NASA on X: \"Words\"")
         #expect(savedPostText.provenance.pageURL?.absoluteString == "https://x.com/NASA/status/1002")

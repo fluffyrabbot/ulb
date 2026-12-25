@@ -61,7 +61,7 @@ public struct ArchiveImportCoordinator: Sendable {
                         } else {
                             let reaction = try ledger.reaction(holding: external.reaction)
                                 ?? ledger.makeReaction(holding: external.reaction)
-                            state = (reaction, Array(ledger.reconcile(under: reaction, of: external.reaction).values))
+                            state = (reaction, ledger.reconcile(under: reaction, of: external.reaction).values.compactMap(\.subjectKey))
                             externalFolders[external.reaction] = state
                         }
                         let present = !ledger.matchingFileNames(

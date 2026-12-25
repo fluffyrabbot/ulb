@@ -14,7 +14,7 @@ public enum StoreCatalogCache: Sendable {
     public static let disableEnvironmentKey = "LIKE_BUTTON_DISABLE_CATALOG_CACHE"
 
     static let magic: [UInt8] = [0x55, 0x4C, 0x42, 0x43, 0x41, 0x54, 0x00, 0x01] // "ULBCAT\0\1"
-    static let schemaVersion: UInt32 = 4
+    static let schemaVersion: UInt32 = 5
     static let maximumSegmentBytes = 2 * 1024 * 1024
     private static let checksumLength = MemoryLayout<UInt64>.size
     private static let hashSeed: UInt64 = 0xcbf2_9ce4_8422_2325
@@ -489,7 +489,29 @@ public enum StoreCatalogCache: Sendable {
                 product = nil
             }
 
-            guard let captureDate = reader.readDate(),
+            guard let rawMediaNotFetchedCount = reader.readUInt32(),
+                  let mediaNotFetchedCount = Int(exactly: rawMediaNotFetchedCount),
+                  mediaNotFetchedCount <= Provenance.maximumMediaNotFetchedCount
+            else { return nil }
+            var mediaNotFetchedURLs: [URL] = []
+            mediaNotFetchedURLs.reserveCapacity(mediaNotFetchedCount)
+            for _ in 0..<mediaNotFetchedCount {
+                guard let rawURL = reader.readString() else { return nil }
+                if let parsed = URL(string: rawURL) { mediaNotFetchedURLs.append(parsed) }
+            }
+            guard let rawMediaKindCount = reader.readUInt32(),
+                  let mediaKindCount = Int(exactly: rawMediaKindCount),
+                  mediaKindCount <= Provenance.maximumMediaNotFetchedCount
+            else { return nil }
+            var mediaNotFetchedKinds: [String: String] = [:]
+            mediaNotFetchedKinds.reserveCapacity(mediaKindCount)
+            for _ in 0..<mediaKindCount {
+                guard let key = reader.readString(), let value = reader.readString() else { return nil }
+                mediaNotFetchedKinds[key] = value
+            }
+
+            guard let mediaNotFetchedCountOpt = reader.readOptionalInt(),
+                  let captureDate = reader.readDate(),
                   let fileSizeOpt = reader.readOptionalInt(),
                   let modificationDateOpt = reader.readOptionalDate(),
                   let rawSearchableText = reader.readString(),
@@ -505,7 +527,10 @@ public enum StoreCatalogCache: Sendable {
                 title: titleOpt,
                 pageURL: pageURLOpt.flatMap(URL.init(string:)),
                 pageTitle: pageTitleOpt,
-                product: product
+                product: product,
+                mediaNotFetched: mediaNotFetchedURLs.isEmpty ? nil : mediaNotFetchedURLs,
+                mediaNotFetchedKinds: mediaNotFetchedKinds.isEmpty ? nil : mediaNotFetchedKinds,
+                mediaNotFetchedCount: mediaNotFetchedCountOpt
             )
             let reactionID = ReactionID(reactionIDRaw)
             let item = Item(
@@ -540,7 +565,8 @@ public enum StoreCatalogCache: Sendable {
                   let fileName = reader.readString(),
                   let fingerprint = reader.readFingerprint(),
                   let isDataless = reader.readBool(),
-                  let subjectKeyOpt = reader.readOptionalString()
+                  let subjectKeyOpt = reader.readOptionalString(),
+                  let isOwnedRecord = reader.readBool()
             else { return nil }
 
             let folderKey = SnapshotEntryCache.ExternalFolderKey(
@@ -550,7 +576,8 @@ public enum StoreCatalogCache: Sendable {
             externalByFolder[folderKey, default: [:]][fileName] = SnapshotEntryCache.ExternalFileEntry(
                 fingerprint: fingerprint,
                 isDataless: isDataless,
-                subjectKey: subjectKeyOpt
+                subjectKey: subjectKeyOpt,
+                isOwnedRecord: isOwnedRecord
             )
         }
 
@@ -626,6 +653,18 @@ public enum StoreCatalogCache: Sendable {
             } else {
                 writer.writeBool(false)
             }
+            let missingAddresses = provenance.mediaNotFetched ?? []
+            writer.writeUInt32(UInt32(missingAddresses.count))
+            for address in missingAddresses {
+                writer.writeString(address.absoluteString)
+            }
+            let missingKinds = (provenance.mediaNotFetchedKinds ?? [:]).sorted { $0.key < $1.key }
+            writer.writeUInt32(UInt32(missingKinds.count))
+            for (address, kind) in missingKinds {
+                writer.writeString(address)
+                writer.writeString(kind)
+            }
+            writer.writeOptionalInt(provenance.mediaNotFetchedCount)
             writer.writeDate(entry.item.captureDate)
             writer.writeOptionalInt(entry.fileSize)
             writer.writeOptionalDate(entry.modificationDate)
@@ -646,6 +685,7 @@ public enum StoreCatalogCache: Sendable {
                 writer.writeFingerprint(entry.fingerprint)
                 writer.writeBool(entry.isDataless)
                 writer.writeOptionalString(entry.subjectKey)
+                writer.writeBool(entry.isOwnedRecord)
                 if writer.finishRecord(startingAt: start) { externalCount += 1 }
             }
         }

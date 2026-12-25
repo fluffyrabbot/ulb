@@ -1144,7 +1144,7 @@ package struct ModelContextServer: Sendable {
                 title: .init(reaction.title),
                 emoji: reaction.emoji.map(OutputProjection.ArchiveText.init),
                 isExternal: reaction.isExternal,
-                itemCount: store.itemCount(of: reaction)
+                itemCount: (try? store.itemCount(of: reaction)) ?? 0
             )
         }
         let groups = store.reactionGroups(among: reactions).map { group in

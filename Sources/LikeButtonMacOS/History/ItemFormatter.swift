@@ -174,19 +174,32 @@ final class ItemFormatter {
     /// The symbol marking an item whose images or videos could not be fetched.
     nonisolated static let mediaNotFetchedSymbolName = "photo.badge.exclamationmark"
 
-    /// What is said of an item whose images or videos could not be fetched, so it is their
-    /// link or text in their place; nil for any other item.
+    /// What is said of an item whose images or videos could not be fetched: either a
+    /// link/text fallback, a saved sibling attachment whose companion media failed, or a
+    /// token-free attachment count for expiring sources such as Discord.
     nonisolated static func mediaNotFetchedNote(of item: Item) -> String? {
-        guard let addresses = item.provenance.mediaNotFetched, !addresses.isEmpty else { return nil }
-        let kept: String
-        switch item.payload {
-        case .link: kept = "its link"
-        case .text: kept = "its text"
-        case .image, .file: return nil
+        let count: Int
+        if let addresses = item.provenance.mediaNotFetched, !addresses.isEmpty {
+            count = addresses.count
+        } else if let omitted = item.provenance.mediaNotFetchedCount, omitted > 0 {
+            count = omitted
+        } else {
+            return nil
         }
-        return addresses.count == 1
-            ? "Its image or video could not be downloaded, so \(kept) is kept in its place."
-            : "Its \(addresses.count) images or videos could not be downloaded, so \(kept) is kept in their place."
+        switch item.payload {
+        case .link:
+            return count == 1
+                ? "Its image or video could not be downloaded, so its link is kept in its place."
+                : "Its \(count) images or videos could not be downloaded, so its link is kept in their place."
+        case .text:
+            return count == 1
+                ? "Its image or video could not be downloaded, so its text is kept in its place."
+                : "Its \(count) images or videos could not be downloaded, so its text is kept in their place."
+        case .image, .file:
+            return count == 1
+                ? "Another image or video from this post could not be downloaded."
+                : "\(count) other images or videos from this post could not be downloaded."
+        }
     }
 
     /// Single-token product highlight rendered beside the title in the list view.

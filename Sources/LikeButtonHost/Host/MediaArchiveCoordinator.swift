@@ -160,20 +160,25 @@ package actor MediaArchiveCoordinator {
         case deferred
     }
 
-    /// The addresses of `job` that pass the checks a download is given, as the person may be
-    /// shown them; none of a job whose entries were changed on disk.
-    private func fetchableAddresses(of job: PendingMediaJob) -> [URL] {
+    /// The addresses (and their media kinds) of `job` that pass the checks a download is given,
+    /// as the person may be shown them; none of a job whose entries were changed on disk.
+    private func fetchableMissingMedia(of job: PendingMediaJob) -> (addresses: [URL], kinds: [String: String]) {
         let externalReaction = job.externalReactionRawValue.flatMap(ExternalReaction.init(rawValue:))
-        guard job.externalReactionRawValue == nil || externalReaction != nil else { return [] }
-        return job.downloads.compactMap { entry in
+        guard job.externalReactionRawValue == nil || externalReaction != nil else { return ([], [:]) }
+        var addresses: [URL] = []
+        var kinds: [String: String] = [:]
+        for entry in job.downloads {
             guard let download = entry.validatedDownload(expectedExternalReaction: externalReaction),
                   SafeAddressValidator.isAllowedAddress(
                       download.url, externalReaction: download.externalReaction, media: download.media,
                       allowLoopback: allowLoopback
                   )
-            else { return nil }
-            return DiscordAddress.sanitizingProvenanceURL(download.url)
+            else { continue }
+            let sanitized = DiscordAddress.sanitizingProvenanceURL(download.url)
+            addresses.append(sanitized)
+            kinds[sanitized.absoluteString] = download.media.rawValue
         }
+        return (addresses, kinds)
     }
 
     /// Writes on the placeholder of a job given up on that its media could not be fetched,
@@ -194,10 +199,11 @@ package actor MediaArchiveCoordinator {
         guard !store.isBeingMoved() else { return false }
         var reaction: Reaction?
         if let fingerprint = job.placeholderFingerprint {
+            let missing = fetchableMissingMedia(of: job)
             do {
                 reaction = try store.markMediaNotFetched(
                     job.placeholderItemIdentifier, reaction: job.reactionIdentifier, fingerprint: fingerprint,
-                    addresses: fetchableAddresses(of: job)
+                    addresses: missing.addresses, kinds: missing.kinds
                 )
             } catch StoreError.beingMoved {
                 return false
@@ -288,6 +294,8 @@ package actor MediaArchiveCoordinator {
 
         var captures: [Capture] = []
         var retryable: [PendingMediaJob.Download] = []
+        var permanentlyRejected: [BrowserMediaDownload] = []
+        var retryablePending: [PendingMediaJob.Download] = []
         let validatedTitle = job.title.flatMap(BrowserCapturePlanner.title)
         for (download, result) in zip(validatedDownloads, batch.outcomes) {
             switch result {
@@ -314,7 +322,10 @@ package actor MediaArchiveCoordinator {
                 }
             case .retryableFailure:
                 retryable.append(.init(download))
-            case .permanentRejection, .cancelled:
+                retryablePending.append(.init(download))
+            case .permanentRejection:
+                permanentlyRejected.append(download)
+            case .cancelled:
                 break
             }
         }
@@ -323,7 +334,20 @@ package actor MediaArchiveCoordinator {
             return .deferred
         }
         guard !captures.isEmpty else {
-            return reschedule(job, retaining: retryable, now: now)
+            // Commit any newly permanent rejections before retaining only retryable downloads,
+            // so mixed all-failed retry batches never drop permanent failures silently.
+            if !permanentlyRejected.isEmpty && !retryablePending.isEmpty {
+                let addresses = permanentlyRejected.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
+                let kinds = Dictionary(
+                    permanentlyRejected.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                _ = try? store.markMediaNotFetched(
+                    job.placeholderItemIdentifier, reaction: job.reactionIdentifier, fingerprint: fingerprint,
+                    addresses: addresses, kinds: kinds
+                )
+            }
+            return reschedule(job, retaining: retryablePending, now: now)
         }
 
         if store.isBeingMoved() {
@@ -331,20 +355,50 @@ package actor MediaArchiveCoordinator {
         }
 
         do {
-            guard let reaction = try store.upgradePlaceholder(
+            guard let upgraded = try store.upgradePlaceholderDetailed(
                 job.placeholderItemIdentifier, reaction: job.reactionIdentifier, fingerprint: fingerprint,
                 with: captures, method: job.method, externalReaction: externalReaction, application: job.application,
-                date: Date.fromUnixMilliseconds(job.captureDateMilliseconds)
+                date: Date.fromUnixMilliseconds(job.captureDateMilliseconds),
+                replacesPlaceholder: job.replacesPlaceholder
             ) else {
                 try? queue.remove(jobID: job.id, now: now)
                 return .dropped
             }
-            do {
-                try queue.remove(jobID: job.id, now: now)
-            } catch {
-                HostLog.error("Acknowledging background media upgrade failed: \(String(describing: error))")
+            let anchorID = upgraded.anchorItem?.id ?? job.placeholderItemIdentifier
+            let anchorFingerprint = upgraded.anchorFingerprint ?? fingerprint
+            let combinedMissingAddresses = (upgraded.carriedMediaNotFetched ?? [])
+                + permanentlyRejected.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
+            if !combinedMissingAddresses.isEmpty {
+                var combinedKinds = upgraded.carriedMediaNotFetchedKinds ?? [:]
+                for rejected in permanentlyRejected {
+                    let sanitized = DiscordAddress.sanitizingProvenanceURL(rejected.url).absoluteString
+                    combinedKinds[sanitized] = rejected.media.rawValue
+                }
+                _ = try? store.markMediaNotFetched(
+                    anchorID, reaction: job.reactionIdentifier, fingerprint: anchorFingerprint,
+                    addresses: combinedMissingAddresses, kinds: combinedKinds
+                )
             }
-            onItemsDidChange(storeDirectory, reaction)
+            if !retryablePending.isEmpty {
+                let continuation = PendingMediaJob(
+                    id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
+                    placeholderItemIdentifier: anchorID, placeholderFingerprint: anchorFingerprint,
+                    captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
+                    externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
+                    title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
+                    product: job.product, downloads: job.downloads, replacesPlaceholder: false,
+                    enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
+                    attempts: job.attempts, nextAttemptMilliseconds: job.nextAttemptMilliseconds
+                )
+                _ = reschedule(continuation, retaining: retryablePending, replacingJobID: job.id, expectedOnDisk: job, now: now)
+            } else {
+                do {
+                    try queue.remove(jobID: job.id, now: now)
+                } catch {
+                    HostLog.error("Acknowledging background media upgrade failed: \(String(describing: error))")
+                }
+            }
+            onItemsDidChange(storeDirectory, upgraded.reaction)
             return .upgraded
         } catch StoreError.beingMoved {
             return .deferred
@@ -356,29 +410,58 @@ package actor MediaArchiveCoordinator {
 
     /// Keeps only viable attachments in a retry. The queue lock covers the read and
     /// replacement so a second coordinator cannot revive a completed or superseded job.
-    private func reschedule(_ job: PendingMediaJob, retaining downloads: [PendingMediaJob.Download], now: Date) -> JobOutcome {
+    private func reschedule(
+        _ job: PendingMediaJob,
+        retaining downloads: [PendingMediaJob.Download],
+        replacingJobID: String? = nil,
+        expectedOnDisk: PendingMediaJob? = nil,
+        now: Date
+    ) -> JobOutcome {
+        let lookupID = replacingJobID ?? job.id
+        let expected = expectedOnDisk ?? job
         do {
             return try FileLock.withLock(at: queue.lockURL) {
-                guard let current = queue.jobs().first(where: { $0.id == job.id }) else { return .dropped }
-                guard current == job else { return .deferred }
-                if downloads == job.downloads {
-                    return try queue.recordFailure(jobID: job.id, now: now) ? .deferred : .dropped
+                guard let current = queue.jobs().first(where: { $0.id == lookupID }) else { return .dropped }
+                guard current == expected else { return .deferred }
+                if downloads == expected.downloads && job.placeholderItemIdentifier == expected.placeholderItemIdentifier
+                    && job.replacesPlaceholder == expected.replacesPlaceholder
+                {
+                    return try queue.recordFailure(jobID: lookupID, now: now) ? .deferred : .dropped
                 }
                 let attempts = job.attempts + 1
                 guard !downloads.isEmpty, attempts < PendingMediaQueue.maximumAttempts else {
-                    try queue.giveUp(jobID: job.id, now: now)
+                    if job.placeholderItemIdentifier != expected.placeholderItemIdentifier {
+                        try queue.remove(jobID: lookupID, now: now)
+                        try queue.enqueue(PendingMediaJob(
+                            id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
+                            placeholderItemIdentifier: job.placeholderItemIdentifier,
+                            placeholderFingerprint: job.placeholderFingerprint,
+                            captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
+                            externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
+                            title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
+                            product: job.product, downloads: downloads.isEmpty ? expected.downloads : downloads,
+                            replacesPlaceholder: job.replacesPlaceholder,
+                            enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
+                            attempts: attempts, nextAttemptMilliseconds: job.nextAttemptMilliseconds
+                        ), now: now)
+                    }
+                    try queue.giveUp(jobID: lookupID, now: now)
                     return .dropped
                 }
                 let delays = PendingMediaQueue.retryDelays
                 let delay = delays[min(attempts - 1, delays.count - 1)]
                 let nextAttempt = now.addingTimeInterval(delay).unixMilliseconds
+                if job.placeholderItemIdentifier != expected.placeholderItemIdentifier {
+                    try queue.remove(jobID: lookupID, now: now)
+                }
                 try queue.enqueue(PendingMediaJob(
                     id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
                     placeholderItemIdentifier: job.placeholderItemIdentifier, placeholderFingerprint: job.placeholderFingerprint,
                     captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
                     externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
                     title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
-                    product: job.product, downloads: downloads, enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
+                    product: job.product, downloads: downloads, replacesPlaceholder: job.replacesPlaceholder,
+                    enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
                     attempts: attempts, nextAttemptMilliseconds: nextAttempt
                 ), now: now)
                 return .deferred

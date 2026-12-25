@@ -9,6 +9,17 @@ import LikeButtonCore
 /// `ItemStore` persistence, reaction-rate recording, announcements, and JSON reply encoding
 /// without coupling to Chromium's 4-byte length-prefixed stdio framing.
 package struct BrowserRequestDispatcher: Sendable {
+    /// Typed capture result emitted by the dispatcher so callers and receipt logs can distinguish
+    /// full saves from duplicates, superseded requests, partial failures, and queued fallbacks.
+    package enum CaptureOutcome: String, Sendable, Equatable {
+        case saved
+        case duplicateSkipped
+        case superseded
+        case queuedMedia
+        case partialFailure
+        case linkFallback
+    }
+
     /// The largest encoded reply accepted by a browser transport by default (1 MiB).
     package static let defaultMaximumReplySize = 1024 * 1024
     /// The largest picture sent as it is stored. A browser accepts no reply over a
@@ -597,20 +608,25 @@ package struct BrowserRequestDispatcher: Sendable {
     /// Records an external reaction that was given. One already on record is left as it
     /// is, and the reply then names nothing stored.
     ///
-    /// The record keeps copies of what the reaction was given to: the pictures and videos
-    /// the page showed of it, fetched together from the site's own hosts for them; where
-    /// none can be had, the words of a post; and where there are none, a link.
+    /// Executes `SitePreservationPolicy` for the site: keeps media copies up to the site's
+    /// cap, retains post/message text alongside media whenever `keepsWordsAlongsideMedia` is
+    /// true, queues retryable failures (including partial failures), and marks permanently
+    /// rejected media on the saved anchor item so partial loss is never silent.
     private func record(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
+        let policy = SitePreservationPolicy.policy(for: event.externalReaction)
         let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
-        let downloads = store.isOnRecord(event.subject, of: event.externalReaction) ? [] : event.media
+        let alreadyOnRecord = store.isOnRecord(event.subject, of: event.externalReaction)
+        let downloads = alreadyOnRecord ? [] : event.media
         let batch = await downloader.attachments(downloads)
         defer {
             for directory in downloadDirectories { try? FileManager.default.removeItem(at: directory) }
             withExtendedLifetime(batch) {}
         }
         var retryableDownloads: [BrowserMediaDownload] = []
+        var permanentFailures: [BrowserMediaDownload] = []
+        var discordFailedAttachmentCount = 0
         for (download, result) in zip(downloads, batch.outcomes) {
             switch result {
             case .succeeded(.image(let data, let typeIdentifier)):
@@ -619,23 +635,45 @@ package struct BrowserRequestDispatcher: Sendable {
                 downloadDirectories.append(file.deletingLastPathComponent())
                 copies.append(.video(file: file, address: download.durableSourceURL))
             case .retryableFailure:
-                retryableDownloads.append(download)
-            case .permanentRejection, .cancelled:
+                if event.externalReaction == .saveOnDiscord || DiscordAddress.containsSignedAttachmentToken(download.url) {
+                    discordFailedAttachmentCount += 1
+                } else {
+                    retryableDownloads.append(download)
+                }
+            case .permanentRejection:
+                if event.externalReaction == .saveOnDiscord || DiscordAddress.containsSignedAttachmentToken(download.url) {
+                    discordFailedAttachmentCount += 1
+                } else {
+                    permanentFailures.append(download)
+                }
+            case .cancelled:
                 break
             }
         }
-        let canUpgradePlaceholder = copies.isEmpty && !retryableDownloads.isEmpty
+        let succeededMediaCount = copies.count
         if event.externalReaction == .saveOnDiscord {
+            let failureNote: String? = discordFailedAttachmentCount > 0
+                ? (discordFailedAttachmentCount == 1
+                    ? "[Note: 1 Discord attachment could not be downloaded and may have expired.]"
+                    : "[Note: \(discordFailedAttachmentCount) Discord attachments could not be downloaded and may have expired.]")
+                : nil
             if let words = event.words, !words.isEmpty {
-                copies.insert(.words(words), at: 0)
+                let body = failureNote.map { "\(words)\n\n\($0)" } ?? words
+                copies.insert(.words(body), at: 0)
+            } else if let failureNote {
+                copies.append(.words(failureNote))
             }
-        } else if copies.isEmpty, let words = event.words {
-            copies = [.words(words)]
+        } else if policy.keepsWordsAlongsideMedia, let words = event.words, !words.isEmpty {
+            // Append post text alongside any downloaded media so media remains the primary item
+            // while full post prose is preserved and stacked via SubjectKey.
+            copies.append(.words(words))
         }
 
+        let needsAnchorFingerprint = !retryableDownloads.isEmpty || !permanentFailures.isEmpty || discordFailedAttachmentCount > 0
         let latestGeneration = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
         let items: [Item]
-        let placeholderFingerprint: ItemStore.PlaceholderFingerprint?
+        let anchorItem: Item?
+        let anchorFingerprint: ItemStore.PlaceholderFingerprint?
         do {
             guard latestGeneration == myGeneration else {
                 await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
@@ -648,15 +686,18 @@ package struct BrowserRequestDispatcher: Sendable {
                     date: event.postedAt ?? Date()
                 )
             }
-            (items, placeholderFingerprint) = try await Self.waitingForDownloads {
-                () throws -> ([Item], ItemStore.PlaceholderFingerprint?) in
-                if canUpgradePlaceholder {
+            (items, anchorItem, anchorFingerprint) = try await Self.waitingForDownloads {
+                () throws -> ([Item], Item?, ItemStore.PlaceholderFingerprint?) in
+                if needsAnchorFingerprint {
                     return try store.withStoreLock {
                         let items = try record()
-                        return (items, items.first.flatMap { try? store.placeholderFingerprint(of: $0) })
+                        let anchor = Self.preferredAnchor(among: items)
+                        let fingerprint = anchor.flatMap { try? store.placeholderFingerprint(of: $0) }
+                        return (items, anchor, fingerprint)
                     }
                 }
-                return (try record(), nil)
+                let items = try record()
+                return (items, Self.preferredAnchor(among: items), nil)
             }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
@@ -666,24 +707,54 @@ package struct BrowserRequestDispatcher: Sendable {
 
         guard let first = items.first else { return BrowserReply(ok: true) }
         if let reaction = store.reaction(holding: event.externalReaction) {
-            if let placeholderFingerprint {
-                enqueuePendingMedia(
-                    store: store,
-                    reaction: reaction,
-                    placeholder: first,
-                    fingerprint: placeholderFingerprint,
-                    method: .externalReaction,
-                    externalReaction: event.externalReaction,
-                    subjectURL: event.subject.address,
-                    title: event.title,
-                    pageURL: event.pageURL,
-                    pageTitle: event.pageTitle,
-                    downloads: retryableDownloads
-                )
+            if let anchorItem, let anchorFingerprint {
+                if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
+                    let addresses = permanentFailures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
+                    let kinds = Dictionary(
+                        permanentFailures.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
+                        uniquingKeysWith: { first, _ in first }
+                    )
+                    _ = try? store.markMediaNotFetched(
+                        anchorItem.id, reaction: reaction.id, fingerprint: anchorFingerprint,
+                        addresses: addresses, kinds: kinds,
+                        omittedCount: discordFailedAttachmentCount > 0 ? discordFailedAttachmentCount : nil
+                    )
+                }
+                if !retryableDownloads.isEmpty {
+                    let anchorIsLink: Bool
+                    if case .link = anchorItem.payload { anchorIsLink = true } else { anchorIsLink = false }
+                    // Replace only pure link fallbacks (or non-keepsWords fallbacks) when 0 media succeeded;
+                    // keep .txt transcripts on keepsWords sites and keep already-saved sibling media.
+                    let replacesPlaceholder = succeededMediaCount == 0
+                        && (anchorIsLink || !policy.keepsWordsAlongsideMedia)
+                    enqueuePendingMedia(
+                        store: store,
+                        reaction: reaction,
+                        placeholder: anchorItem,
+                        fingerprint: anchorFingerprint,
+                        method: .externalReaction,
+                        externalReaction: event.externalReaction,
+                        subjectURL: event.subject.address,
+                        title: event.title,
+                        pageURL: event.pageURL,
+                        pageTitle: event.pageTitle,
+                        downloads: retryableDownloads,
+                        replacesPlaceholder: replacesPlaceholder
+                    )
+                }
             }
             itemsDidChange(store.rootDirectory, reaction)
         }
         return BrowserReply(ok: true, saved: Self.stored(first.payload))
+    }
+
+    private static func preferredAnchor(among items: [Item]) -> Item? {
+        items.first(where: { item in
+            switch item.payload {
+            case .link, .text: true
+            case .image, .file: false
+            }
+        }) ?? items.first
     }
 
     /// What a reply says was stored, of an item's payload.
@@ -747,6 +818,9 @@ package struct BrowserRequestDispatcher: Sendable {
         }
         let captures: [Capture]
         var failedDownloads: [BrowserMediaDownload] = []
+        var permanentPostFailures: [BrowserMediaDownload] = []
+        var discordFailedPostAttachments = 0
+        var replacesPlaceholder = true
         switch plan {
         case .capture(let planned):
             captures = [planned]
@@ -777,7 +851,17 @@ package struct BrowserRequestDispatcher: Sendable {
                 case .succeeded(.video(let file)):
                     downloadDirectories.append(file.deletingLastPathComponent())
                     postCaptures.append(download.capture(file: file))
-                case .retryableFailure, .permanentRejection, .cancelled:
+                case .retryableFailure:
+                    failedAttachmentCount += 1
+                    if !DiscordAddress.containsSignedAttachmentToken(download.url) {
+                        failedDownloads.append(download)
+                    }
+                case .permanentRejection:
+                    failedAttachmentCount += 1
+                    if !DiscordAddress.containsSignedAttachmentToken(download.url) {
+                        permanentPostFailures.append(download)
+                    }
+                case .cancelled:
                     failedAttachmentCount += 1
                 }
             }
@@ -786,6 +870,9 @@ package struct BrowserRequestDispatcher: Sendable {
             let safePageURL = post.pageURL.map(DiscordAddress.sanitizingProvenanceURL)
 
             if isDiscordMessage {
+                failedDownloads = []
+                permanentPostFailures = []
+                discordFailedPostAttachments = failedAttachmentCount
                 // Always preserve the message transcript alongside downloaded attachments so
                 // "Save message" never drops prose when an attachment succeeds, and surface any
                 // failed attachments explicitly without persisting signed CDN URLs.
@@ -832,9 +919,6 @@ package struct BrowserRequestDispatcher: Sendable {
                     ))
                 }
             } else if postCaptures.isEmpty {
-                failedDownloads = zip(post.media, batch.outcomes).compactMap { download, result in
-                    result.shouldRetry && !DiscordAddress.containsSignedAttachmentToken(download.url) ? download : nil
-                }
                 if let text = post.text {
                     postCaptures.append(Capture(
                         content: .text(text),
@@ -844,6 +928,8 @@ package struct BrowserRequestDispatcher: Sendable {
                         pageTitle: nil,
                         product: post.product
                     ))
+                    // Keep post prose intact when retrying missing attachments.
+                    replacesPlaceholder = false
                 } else if !DiscordAddress.containsSignedAttachmentToken(post.url) {
                     postCaptures.append(Capture(
                         content: .link(safePostURL),
@@ -865,43 +951,67 @@ package struct BrowserRequestDispatcher: Sendable {
                 } else {
                     return .failure(.mediaUnavailable)
                 }
+            } else {
+                // Preserve post prose alongside downloaded media so manual post captures never
+                // drop text when attachments succeed, and keep succeeded media on partial retries.
+                if let text = post.text, !text.isEmpty {
+                    postCaptures.append(Capture(
+                        content: .text(text),
+                        sourceURL: safePostURL,
+                        title: post.title,
+                        pageURL: safePostURL,
+                        pageTitle: nil,
+                        product: post.product
+                    ))
+                }
+                replacesPlaceholder = false
             }
             captures = postCaptures
         }
 
         let date = Date()
         var savedItems: [Item] = []
+        var anchorItem: Item?
         var placeholderFingerprint: ItemStore.PlaceholderFingerprint?
+        let needsFingerprint = !failedDownloads.isEmpty || !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0
         for capture in captures {
-            func save() throws -> Item {
-                try store.save(capture, reaction: reaction, method: .browserExtension, application: application, date: date)
-            }
-            if savedItems.isEmpty, !failedDownloads.isEmpty {
-                let (item, fingerprint) = try store.withStoreLock {
-                    let item = try save()
-                    return (item, try? store.placeholderFingerprint(of: item))
-                }
-                savedItems.append(item)
-                placeholderFingerprint = fingerprint
-            } else {
-                savedItems.append(try save())
-            }
+            let item = try store.save(capture, reaction: reaction, method: .browserExtension, application: application, date: date)
+            savedItems.append(item)
         }
-        if let placeholder = savedItems.first, let placeholderFingerprint {
-            enqueuePendingMedia(
-                store: store,
-                reaction: reaction,
-                placeholder: placeholder,
-                fingerprint: placeholderFingerprint,
-                method: .browserExtension,
-                externalReaction: nil,
-                subjectURL: nil,
-                title: failedDownloads.first?.title,
-                pageURL: failedDownloads.first?.durablePageURL,
-                pageTitle: failedDownloads.first?.pageTitle,
-                product: failedDownloads.first?.product,
-                downloads: failedDownloads
-            )
+        if needsFingerprint {
+            anchorItem = Self.preferredAnchor(among: savedItems)
+            placeholderFingerprint = anchorItem.flatMap { try? store.placeholderFingerprint(of: $0) }
+        }
+        if let placeholder = anchorItem, let placeholderFingerprint {
+            if !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0 {
+                let addresses = permanentPostFailures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
+                let kinds = Dictionary(
+                    permanentPostFailures.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                _ = try? store.markMediaNotFetched(
+                    placeholder.id, reaction: reaction.id, fingerprint: placeholderFingerprint,
+                    addresses: addresses, kinds: kinds,
+                    omittedCount: discordFailedPostAttachments > 0 ? discordFailedPostAttachments : nil
+                )
+            }
+            if !failedDownloads.isEmpty {
+                enqueuePendingMedia(
+                    store: store,
+                    reaction: reaction,
+                    placeholder: placeholder,
+                    fingerprint: placeholderFingerprint,
+                    method: .browserExtension,
+                    externalReaction: nil,
+                    subjectURL: nil,
+                    title: failedDownloads.first?.title,
+                    pageURL: failedDownloads.first?.durablePageURL,
+                    pageTitle: failedDownloads.first?.pageTitle,
+                    product: failedDownloads.first?.product,
+                    downloads: failedDownloads,
+                    replacesPlaceholder: replacesPlaceholder
+                )
+            }
         }
         itemsDidChange(store.rootDirectory, reaction)
         return BrowserReply(ok: true, saved: savedItems.first.map { Self.stored($0.payload) })
@@ -919,7 +1029,8 @@ package struct BrowserRequestDispatcher: Sendable {
         pageURL: URL?,
         pageTitle: String?,
         product: ProductSnapshot? = nil,
-        downloads: [BrowserMediaDownload]
+        downloads: [BrowserMediaDownload],
+        replacesPlaceholder: Bool = true
     ) {
         let persistableDownloads = downloads.filter { !DiscordAddress.containsSignedAttachmentToken($0.url) }
         guard !persistableDownloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return }
@@ -939,6 +1050,7 @@ package struct BrowserRequestDispatcher: Sendable {
             application: application,
             product: product,
             downloads: persistableDownloads.map(PendingMediaJob.Download.init),
+            replacesPlaceholder: replacesPlaceholder,
             enqueuedAtMilliseconds: now.unixMilliseconds
         )
         do {

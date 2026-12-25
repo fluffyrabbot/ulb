@@ -22,7 +22,19 @@ import LikeButtonCore
         #expect(ItemFormatter.mediaNotFetchedNote(of: item(.text("A post"), missing: [photo, clip]))
             == "Its 2 images or videos could not be downloaded, so its text is kept in their place.")
         #expect(ItemFormatter.mediaNotFetchedNote(of: item(.link(post), missing: nil)) == nil)
-        #expect(ItemFormatter.mediaNotFetchedNote(of: item(.image(fileName: "photo.png"), missing: [photo])) == nil)
+        #expect(ItemFormatter.mediaNotFetchedNote(of: item(.image(fileName: "photo.png"), missing: [photo]))
+            == "Another image or video from this post could not be downloaded.")
+        #expect(ItemFormatter.mediaNotFetchedNote(of: item(.image(fileName: "photo.png"), missing: [photo, clip]))
+            == "2 other images or videos from this post could not be downloaded.")
+        let discordOmitted = Item(
+            id: "📎 Saved on Discord/2026-12-12 Message.txt",
+            reactionIdentifier: "discord-save",
+            payload: .text("Hello"),
+            provenance: Provenance(method: .externalReaction, mediaNotFetchedCount: 2),
+            captureDate: Date()
+        )
+        #expect(ItemFormatter.mediaNotFetchedNote(of: discordOmitted)
+            == "Its 2 images or videos could not be downloaded, so its text is kept in their place.")
     }
 
     /// A symbol the system does not have draws nothing, and says nothing of why.

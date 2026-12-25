@@ -198,6 +198,10 @@ public struct ItemStore: Sendable {
         try reactionRepository.setImage(data, of: identifier)
     }
 
+    public func setDetachOnly(_ detachOnly: Bool, of identifier: ReactionID) throws {
+        try reactionRepository.setDetachOnly(detachOnly, of: identifier)
+    }
+
     public func reorderReactions(_ identifiers: [ReactionID]) throws {
         try reactionRepository.reorderReactions(identifiers)
     }
@@ -210,13 +214,17 @@ public struct ItemStore: Sendable {
         }
     }
 
-    public func itemCount(of reaction: Reaction) -> Int {
-        itemRepository.itemCount(of: reaction)
+    public func itemCount(of reaction: Reaction) throws -> Int {
+        try itemRepository.itemCount(of: reaction)
     }
 
     @discardableResult
     public func apply(_ set: ReactionSet) throws -> ReactionSetChange {
-        try reactionRepository.apply(set, itemCount: itemCount(of:))
+        try reactionRepository.apply(
+            set,
+            itemCount: itemCount(of:),
+            isPhysicallyEmpty: itemRepository.isPhysicallyEmpty(of:)
+        )
     }
 
     // MARK: - Reaction Groups
@@ -288,29 +296,69 @@ public struct ItemStore: Sendable {
     package struct PlaceholderFingerprint: Codable, Equatable, Sendable {
         let file: SnapshotEntryCache.FileFingerprint
         let contentDigest: UInt64
+
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.contentDigest == rhs.contentDigest
+                && lhs.file.matchesContentIdentity(of: rhs.file)
+        }
     }
 
     package func placeholderFingerprint(of item: Item) throws -> PlaceholderFingerprint {
         try itemRepository.placeholderFingerprint(of: item)
     }
 
+    package struct PlaceholderUpgradeResult: Sendable {
+        package let reaction: Reaction
+        package let savedItems: [Item]
+        package let anchorItem: Item?
+        package let anchorFingerprint: PlaceholderFingerprint?
+        package let carriedMediaNotFetched: [URL]?
+        package let carriedMediaNotFetchedKinds: [String: String]?
+    }
+
     package func upgradePlaceholder(
         _ identifier: ItemID, reaction: ReactionID, fingerprint: PlaceholderFingerprint, with captures: [Capture],
-        method: Provenance.Method, externalReaction: ExternalReaction?, application: SourceApplication?, date: Date
+        method: Provenance.Method, externalReaction: ExternalReaction?, application: SourceApplication?, date: Date,
+        replacesPlaceholder: Bool = true
     ) throws -> Reaction? {
         try itemRepository.upgradePlaceholder(
             identifier, reaction: reaction, fingerprint: fingerprint, with: captures, method: method,
-            externalReaction: externalReaction, application: application, date: date
+            externalReaction: externalReaction, application: application, date: date,
+            replacesPlaceholder: replacesPlaceholder
         )
     }
 
-    /// Writes on a placeholder, as it was when its media was queued, that the media at
-    /// `addresses` could not be fetched (`Provenance.mediaNotFetched`). Returns the reaction
-    /// it is under, or nil when it is gone or was changed since, and is left alone.
+    package func upgradePlaceholderDetailed(
+        _ identifier: ItemID, reaction: ReactionID, fingerprint: PlaceholderFingerprint, with captures: [Capture],
+        method: Provenance.Method, externalReaction: ExternalReaction?, application: SourceApplication?, date: Date,
+        replacesPlaceholder: Bool = true
+    ) throws -> PlaceholderUpgradeResult? {
+        guard let result = try itemRepository.upgradePlaceholderDetailed(
+            identifier, reaction: reaction, fingerprint: fingerprint, with: captures, method: method,
+            externalReaction: externalReaction, application: application, date: date,
+            replacesPlaceholder: replacesPlaceholder
+        ) else { return nil }
+        return PlaceholderUpgradeResult(
+            reaction: result.reaction,
+            savedItems: result.savedItems,
+            anchorItem: result.anchorItem,
+            anchorFingerprint: result.anchorFingerprint,
+            carriedMediaNotFetched: result.carriedMediaNotFetched,
+            carriedMediaNotFetchedKinds: result.carriedMediaNotFetchedKinds
+        )
+    }
+
+    /// Writes on a placeholder or anchor item, as it was when its media was queued, that the media at
+    /// `addresses` (or token-free `omittedCount` for expiring attachments) could not be fetched.
+    /// Returns the reaction it is under, or nil when it is gone or was changed since, and is left alone.
     package func markMediaNotFetched(
-        _ identifier: ItemID, reaction: ReactionID, fingerprint: PlaceholderFingerprint, addresses: [URL]
+        _ identifier: ItemID, reaction: ReactionID, fingerprint: PlaceholderFingerprint, addresses: [URL],
+        kinds: [String: String]? = nil, omittedCount: Int? = nil
     ) throws -> Reaction? {
-        try itemRepository.markMediaNotFetched(identifier, reaction: reaction, fingerprint: fingerprint, addresses: addresses)
+        try itemRepository.markMediaNotFetched(
+            identifier, reaction: reaction, fingerprint: fingerprint,
+            addresses: addresses, kinds: kinds, omittedCount: omittedCount
+        )
     }
 
     public func items() throws -> [Item] {

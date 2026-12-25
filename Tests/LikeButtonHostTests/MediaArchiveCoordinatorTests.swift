@@ -299,14 +299,14 @@ import Testing
         #expect(report.remainingCount == 0)
 
         let items = try workspace.store.items()
-        #expect(items.count == 1)
-        let upgraded = try #require(items.first)
-        if case .image = upgraded.payload {
-            // Upgraded from .txt fallback to real image
-        } else {
-            Issue.record("Expected external reaction fallback to upgrade to image")
-        }
+        #expect(items.count == 2)
+        let upgraded = try #require(items.first {
+            if case .image = $0.payload { return true }
+            return false
+        })
+        let keptWords = try #require(items.first { $0.payload == .text("Original post words") })
         #expect(upgraded.provenance.externalReaction == ExternalReaction.likeOnX.rawValue)
+        #expect(keptWords.provenance.externalReaction == ExternalReaction.likeOnX.rawValue)
         let subject = try #require(ExternalReaction.likeOnX.subject(at: URL(string: postURL)!))
         #expect(workspace.store.isOnRecord(subject, of: .likeOnX))
     }
@@ -923,11 +923,16 @@ import Testing
         let report = await coordinator.drain()
         #expect(report.upgradedCount == 1)
         let afterItems = try workspace.store.items()
-        let upgraded = try #require(afterItems.first)
-        if case .image = upgraded.payload {
-            #expect(upgraded.provenance.product == product)
-        } else {
-            Issue.record("Expected deferred post upgrade to store hero image")
-        }
+        #expect(afterItems.count == 2)
+        let upgraded = try #require(afterItems.first {
+            if case .image = $0.payload { return true }
+            return false
+        })
+        let keptText = try #require(afterItems.first {
+            if case .text = $0.payload { return true }
+            return false
+        })
+        #expect(upgraded.provenance.product == product)
+        #expect(keptText.provenance.product == product)
     }
 }

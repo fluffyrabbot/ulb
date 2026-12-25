@@ -78,6 +78,15 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             self.ctimeNs = ctimeNs
         }
 
+        /// Compares file identity and content modification state while ignoring `ctimeNs`,
+        /// so benign extended-attribute or Finder-tag updates do not invalidate placeholder checks.
+        package func matchesContentIdentity(of other: FileFingerprint) -> Bool {
+            deviceID == other.deviceID
+                && inode == other.inode
+                && fileSize == other.fileSize
+                && mtimeNs == other.mtimeNs
+        }
+
         /// Reads file identity and change metadata without following a symbolic link or reparse point.
         package static func of(_ url: URL) -> FileFingerprint? {
             FileStat.of(url)?.fingerprint
@@ -205,11 +214,16 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         package let fingerprint: FileFingerprint
         package let isDataless: Bool
         package let subjectKey: String?
+        /// Whether this file carries ULB's own external-reaction provenance record (and may
+        /// therefore be withdrawn on un-like), as opposed to a hand-placed link matched only
+        /// for deduplication.
+        package let isOwnedRecord: Bool
 
-        package init(fingerprint: FileFingerprint, isDataless: Bool, subjectKey: String?) {
+        package init(fingerprint: FileFingerprint, isDataless: Bool, subjectKey: String?, isOwnedRecord: Bool = true) {
             self.fingerprint = fingerprint
             self.isDataless = isDataless
             self.subjectKey = subjectKey
+            self.isOwnedRecord = isOwnedRecord
         }
     }
 
@@ -248,7 +262,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             }
         }
 
-        func matchingFileNames(for subjectKey: String, external: ExternalReaction) -> [String] {
+        func matchingFileNames(for subjectKey: String, external: ExternalReaction, ownedOnly: Bool = false) -> [String] {
             var matches: Set<String> = fileNamesBySubjectKey[subjectKey] ?? []
             if external.site == .bluesky, let rkey = Self.blueskyRkey(of: subjectKey),
                let candidates = fileNamesByBlueskyRkey[rkey]
@@ -260,6 +274,9 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                         matches.insert(fileName)
                     }
                 }
+            }
+            if ownedOnly {
+                return matches.filter { entriesByFileName[$0]?.isOwnedRecord == true }
             }
             return Array(matches)
         }
@@ -384,10 +401,10 @@ package final class SnapshotEntryCache: @unchecked Sendable {
     }
 
     func matchingExternalFileNames(
-        in folder: ExternalFolderKey, subjectKey: String, external: ExternalReaction
+        in folder: ExternalFolderKey, subjectKey: String, external: ExternalReaction, ownedOnly: Bool = false
     ) -> [String] {
         lock.withLock {
-            externalFolders[folder]?.matchingFileNames(for: subjectKey, external: external) ?? []
+            externalFolders[folder]?.matchingFileNames(for: subjectKey, external: external, ownedOnly: ownedOnly) ?? []
         }
     }
 
