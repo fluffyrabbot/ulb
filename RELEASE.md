@@ -40,7 +40,7 @@ For an open-source-only macOS release build, omit `--repo-dir`, `--project-name`
    ```
 2. **Publish GitHub Release assets:** Upload `UniversalLikeButton-<version>.dmg`, the canonical Sparkle `appcast.xml`, and `SHA256SUMS` together to the tagged `fluffyrabbot/ulb` GitHub Release `v<version>` so `releases/latest/download/appcast.xml` always points at the latest notarized build.
 3. **Update Homebrew cask:** Update `~/apps/homebrew-tap/Casks/universal-like-button.rb` to the new `version` and `.dmg` SHA-256 so `brew install --cask fluffyrabbot/tap/universal-like-button` installs the exact GitHub Release artifact.
-4. **Update `docs/release.js` & verify site:** Set `diskImageAddress` to the published GitHub Releases DMG URL (and `checkoutAddress` / `extensionAddress` only when live), run `npm --workspace=PageTests test`, and verify the site with `Scripts/verify-site.mjs` (when present in the release checkout) or `npm --workspace=PageTests test` plus live HTTP/range checks.
+4. **Update `docs/release.js` & verify site:** Set `diskImageAddress` to the published GitHub Releases DMG URL (and `checkoutAddress` / `extensionAddress` only when live), run `npm --workspace=PageTests test`, and run `node Scripts/verify-site.mjs` (pass `--skip-publication --skip-fleet-audit` for pre-pin checks, or `--live` after deploy).
 5. **Pin & deploy the canonical subsite:** From `memorysynchub-placeholder` (`memorysynchub.com`), run:
    ```bash
    node subsites.mjs pin /universal-like-button/
