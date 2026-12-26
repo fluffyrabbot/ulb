@@ -8,6 +8,7 @@ import LikeButtonHost
 import LikeButtonShare
 import os
 import OSLog
+import SafariBridgeTransport
 import SafeFetch
 
 /// Builds the `ProContext` passed to `makeAdditions`, reading `linkIndexingEnabled`

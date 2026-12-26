@@ -10,7 +10,7 @@ This document records the decisions the design rests on, the invariants each dec
 flowchart TD
     App["Application target (main.swift, Sparkle)"] --> MacOS["LikeButtonMacOS"]
     App --> SafariExtension["Safari extension (.appex)"]
-    SafariExtension --> Host
+    SafariExtension --> Transport["SafariBridgeTransport"]
     MacOS --> Interface["LikeButtonApplicationInterface"]
     MacOS --> Share["LikeButtonShare"]
     MacOS --> Host["LikeButtonHost"]
@@ -19,6 +19,7 @@ flowchart TD
     Share --> Host
     HostCommand["LikeButtonHostCommand (like-button-host)"] --> Host
     ScriptGenerator["LikeButtonScriptGenerator"] --> Host
+    Host --> Transport
     Host --> SafeFetch["SafeFetch"]
     Host --> Core["LikeButtonCore"]
     SafeFetch --> Core
@@ -32,6 +33,7 @@ flowchart TD
 | --- | --- | --- |
 | `LikeButtonCore` | MIT | The store: reading and writing items, reactions and their records; the domain types; search and queries; the protocols of the paid capabilities. Depends on Foundation and two C shims only. |
 | `SafeFetch` | MIT | HTTP fetching that refuses addresses that are not public: media downloads, link reading, and the paid capabilities' fetches. |
+| `SafariBridgeTransport` | MIT | The App Group socket client the sandboxed Safari extension links, and the native messaging size limits. Depends on Foundation only and carries no resources. |
 | `LikeButtonHost` | MIT | The browser protocol, the settings file, media downloads and their queue, the store commands, and the MCP servers. |
 | `LikeButtonHostCommand` | MIT | `like-button-host`: native messaging on Linux and Windows, and the store commands everywhere. |
 | `LikeButtonApplicationInterface` | MIT | `ApplicationAdditions`: everything a private build may add to the macOS application. |
@@ -41,7 +43,7 @@ flowchart TD
 | `BrowserExtension/` | MIT | The Manifest V3 extension shared by Chromium browsers and Safari. |
 | `iOS/` | GPL-3.0-only | A companion application that opens a store folder in iCloud Drive or Files, a Share extension and a Safari extension. |
 
-SwiftPM declares macOS 14 and iOS 17. Linux and Windows build `LikeButtonCore`, `SafeFetch`, `LikeButtonHost` and `like-button-host`. The only packages from outside the repository are Sparkle, in the application target, and [PermissionGuide](https://github.com/fluffyrabbot/permissionguide) (MIT), in the macOS modules.
+SwiftPM declares macOS 14 and iOS 17. Linux and Windows build `LikeButtonCore`, `SafeFetch`, `SafariBridgeTransport`, `LikeButtonHost` and `like-button-host`. The only packages from outside the repository are Sparkle, in the application target, and [PermissionGuide](https://github.com/fluffyrabbot/permissionguide) (MIT), in the macOS modules.
 
 ## Decisions and invariants
 

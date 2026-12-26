@@ -2,6 +2,7 @@
 
 import Foundation
 import LikeButtonCore
+import SafariBridgeTransport
 #if canImport(os)
 import os
 #endif
@@ -35,9 +36,9 @@ enum NativeMessageFraming {
     }
 
     /// The largest message a browser sends to a host.
-    static let maximumMessageSize = 64 * 1024 * 1024
+    static let maximumMessageSize = NativeMessageTransport.maximumMessageSize
     /// The largest message a browser accepts from a host.
-    static let maximumReplySize = 1024 * 1024
+    static let maximumReplySize = NativeMessageTransport.maximumReplySize
 
     static func frame(_ message: Data) throws -> Data {
         guard !message.isEmpty else { throw FramingError.empty }

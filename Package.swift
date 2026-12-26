@@ -44,10 +44,14 @@ var targets: [Target] = [
             .target(name: "CWindowsHost", condition: .when(platforms: [.windows])),
         ]
     ),
+    // What the sandboxed Safari extension links to reach the application: Foundation only and
+    // no resources, so the `.appex` carries neither the store nor its icon bundles.
+    .target(name: "SafariBridgeTransport"),
     .target(
         name: "LikeButtonHost",
         dependencies: [
             "LikeButtonCore",
+            "SafariBridgeTransport",
             "SafeFetch",
             .target(name: "CWindowsHost", condition: .when(platforms: [.windows])),
         ]
@@ -73,7 +77,7 @@ var targets: [Target] = [
     ),
     .testTarget(
         name: "LikeButtonHostTests",
-        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonScriptGenerator", "SafeFetch"]
+        dependencies: ["LikeButtonCore", "LikeButtonHost", "LikeButtonScriptGenerator", "SafariBridgeTransport", "SafeFetch"]
     ),
 ]
 
@@ -85,6 +89,7 @@ products += [
     .library(name: "LikeButtonApplicationInterface", targets: ["LikeButtonApplicationInterface"]),
     .library(name: "LikeButtonMacOS", targets: ["LikeButtonMacOS"]),
     .library(name: "LikeButtonShare", targets: ["LikeButtonShare"]),
+    .library(name: "SafariBridgeTransport", targets: ["SafariBridgeTransport"]),
 ]
 // Leads the person to System Settings for a permission, beside System Settings.
 dependencies += [
@@ -112,8 +117,8 @@ targets += [
     .target(
         name: "LikeButtonMacOS",
         dependencies: [
-            "LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonShare", "SafeFetch",
-            .product(name: "PermissionGuide", package: "permissionguide"),
+            "LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonShare", "SafariBridgeTransport",
+            "SafeFetch", .product(name: "PermissionGuide", package: "permissionguide"),
         ]
     ),
     .testTarget(

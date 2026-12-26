@@ -89,7 +89,7 @@ targets:
           - SafariExtension.entitlements
     dependencies:
       - package: UniversalLikeButton
-        product: LikeButtonHost
+        product: SafariBridgeTransport
     info:
       path: Application/SafariExtension/Info.plist
       properties:

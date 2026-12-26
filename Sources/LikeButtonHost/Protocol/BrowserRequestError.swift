@@ -2,6 +2,7 @@
 
 import Foundation
 import LikeButtonCore
+import SafariBridgeTransport
 
 package enum BrowserRequestError: Error, Equatable, Sendable {
     case unreadable
@@ -65,7 +66,7 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     /// The text shown to the person in the browser.
     package var message: String {
         switch self {
-        case .unreadable: "The request could not be read."
+        case .unreadable: NativeMessageTransport.unreadableRequestMessage
         // The older side is the one to update: an extension still loaded from before
         // the application was updated sends an earlier version.
         case .unsupportedVersion(let version):

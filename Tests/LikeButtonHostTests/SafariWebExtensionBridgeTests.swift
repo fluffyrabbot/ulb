@@ -5,6 +5,7 @@ import Foundation
 import Darwin
 #endif
 import LikeButtonCore
+import SafariBridgeTransport
 import Testing
 @testable import LikeButtonHost
 
@@ -115,6 +116,26 @@ import Testing
     }
 
     #if os(macOS)
+    @Test func transportClientRejectsUnreadableRequestsWithTheHostMessageBeforeConnecting() async throws {
+        let socketURL = FileManager.default.temporaryDirectory
+            .appending(path: "ulb-sock-unread-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+            .appending(path: SafariBridgeLocation.socketFileName)
+        let client = SafariBridgeClient(socketURL: socketURL, timeoutSeconds: 1)
+
+        let notAnObject = await client.send(message: "not a dictionary")
+        #expect(notAnObject["ok"] as? Bool == false)
+        #expect(notAnObject["notConnected"] == nil)
+        #expect(notAnObject["error"] as? String == BrowserRequestError.unreadable.message)
+
+        for data in [Data(), Data(count: NativeMessageFraming.maximumMessageSize + 1)] {
+            let reply = try JSONDecoder().decode(BrowserReply.self, from: await client.send(data: data))
+            #expect(!reply.ok)
+            #expect(reply.error == BrowserRequestError.unreadable.message)
+        }
+        #expect(NativeMessageFraming.maximumMessageSize == NativeMessageTransport.maximumMessageSize)
+        #expect(NativeMessageFraming.maximumReplySize == NativeMessageTransport.maximumReplySize)
+    }
+
     @Test func socketBridgeForwardsSaveWithdrawAndReportsAppUnavailableWhenStopped() async throws {
         let temporary = try TemporaryStore()
         let settings = try configuredSettings(in: temporary)
