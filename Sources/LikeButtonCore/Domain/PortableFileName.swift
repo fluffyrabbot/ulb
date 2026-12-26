@@ -94,15 +94,22 @@ public enum PortableFileName {
     }
 
     /// The whole name a stem, optional collision suffix, and extension make, bounded to
-    /// 255 UTF-8 bytes without splitting multi-byte characters or losing `suffix`/extension.
+    /// `maximumFileNameUTF8Bytes - reservedTrailingUTF8Bytes` UTF-8 bytes without splitting
+    /// multi-byte characters or losing `suffix`/extension.
     /// With no extension, any trailing dot or space Windows would strip is removed.
-    public static func name(stem: String, suffix: String = "", fileExtension: String) -> String {
+    public static func name(
+        stem: String,
+        suffix: String = "",
+        fileExtension: String,
+        reservedTrailingUTF8Bytes: Int = 0
+    ) -> String {
+        let effectiveMax = max(16, maximumFileNameUTF8Bytes - max(0, reservedTrailingUTF8Bytes))
         var ext = fileExtension
         if ext.utf8.count > 64 {
             ext = truncatedToUTF8Bytes(ext, limit: 64)
         }
         let extensionPart = ext.isEmpty ? "" : ".\(ext)"
-        let budget = max(1, maximumFileNameUTF8Bytes - suffix.utf8.count - extensionPart.utf8.count)
+        let budget = max(1, effectiveMax - suffix.utf8.count - extensionPart.utf8.count)
         var boundedStem = truncatedToUTF8Bytes(stem, limit: budget)
         if extensionPart.isEmpty && suffix.isEmpty {
             while let last = boundedStem.unicodeScalars.last, last == "." || last == " " {
@@ -115,8 +122,8 @@ public enum PortableFileName {
                 whole.unicodeScalars.removeLast()
             }
         }
-        if whole.utf8.count > maximumFileNameUTF8Bytes {
-            whole = truncatedToUTF8Bytes(whole, limit: maximumFileNameUTF8Bytes)
+        if whole.utf8.count > effectiveMax {
+            whole = truncatedToUTF8Bytes(whole, limit: effectiveMax)
         }
         return whole
     }

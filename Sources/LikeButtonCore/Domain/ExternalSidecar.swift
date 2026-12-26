@@ -146,6 +146,9 @@ public enum SidecarOverlayReader: Sendable {
         var jsonByFoldedName: [String: (name: String, url: URL, stat: SnapshotEntryCache.FileStat, isDataless: Bool)] = [:]
         var mediaNames: [String] = []
         for entry in entries where !entry.stat.isDirectory {
+            if PortableCompanion.isCompanionFileName(entry.name) {
+                continue
+            }
             if entry.name.lowercased().hasSuffix(".json") {
                 let folded = PortableFileName.composed(entry.name).lowercased()
                 if jsonByFoldedName[folded] == nil {

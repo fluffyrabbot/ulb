@@ -26,6 +26,7 @@ package enum StoreCommand {
     package static let searchName = "search"
     package static let statusName = "status"
     package static let inspectName = "inspect"
+    package static let verifyName = "verify"
 
     static let names = [
         exportName,
@@ -34,6 +35,7 @@ package enum StoreCommand {
         searchName,
         statusName,
         inspectName,
+        verifyName,
     ]
     static let storeOption = "--store"
 
@@ -69,10 +71,14 @@ package enum StoreCommand {
         additionalCommands: [AdditionalStoreCommand] = []
     ) -> String {
         let own = """
-          \(programName) export [--store <folder>]
-            Writes every saved item as JSON Lines on standard output: one item to a
-            line, with its reaction, kind, date, origin, a link's address and a text's
-            words, for a language model or any other program to read.
+          \(programName) export [--manifest [<file>]] [--primary-only] [--store <folder>]
+            Writes every saved item as JSON Lines on standard output, or with --manifest
+            generates a versioned streaming raw-SHA-256 verification manifest (to <file>
+            or standard output). Exits 2 if any folder or root was incomplete.
+          \(programName) verify <manifest-file> [--json] [--store <folder>]
+            Streams raw SHA-256 verification against a manifest. Exits 0 (Verified),
+            1 (Changed/corrupt/missing/unexpected), 2 (Incomplete/offline/evicted), or
+            3 (Invalid/malformed manifest).
           \(programName) serve-mcp [--pack <name>] [--http [--port <port>]] [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
             output (read-only). Add --pack <name> for a deny-by-default Pro v2 Context Pack
@@ -174,13 +180,31 @@ package enum StoreCommand {
         let usage = usage(programName: programName, additionalCommands: additionalCommands)
 
         switch name {
-        case exportName, shareStorageName:
+        case exportName:
+            return runExport(
+                options: options,
+                usage: usage,
+                capabilities: capabilities,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case shareStorageName:
             return runLegacyCommand(
                 name: name,
                 options: options,
                 usage: usage,
                 capabilities: capabilities,
                 storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case verifyName:
+            return runVerify(
+                options: options,
+                usage: usage,
+                storeDirectory: storeDirectory,
+                input: input,
                 output: output,
                 errorOutput: errorOutput
             )
@@ -235,6 +259,209 @@ package enum StoreCommand {
                 )
             )
         }
+    }
+
+    private static func runExport(
+        options: [String],
+        usage: String,
+        capabilities: ProCapabilities,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var explicitStore: URL?
+        var manifestMode = false
+        var manifestOutputPath: String?
+        var includeMountedRoots = true
+        var index = 0
+        while index < options.count {
+            let token = options[index]
+            if token == storeOption {
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("Usage:\n\(usage)", to: errorOutput)
+                    return 64
+                }
+                explicitStore = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            } else if token == "--manifest" {
+                manifestMode = true
+                if index + 1 < options.count, !options[index + 1].hasPrefix("-") || options[index + 1] == "-" {
+                    manifestOutputPath = options[index + 1]
+                    index += 2
+                } else {
+                    index += 1
+                }
+            } else if token == "--primary-only" {
+                includeMountedRoots = false
+                index += 1
+            } else if token == "--include-mounted" {
+                includeMountedRoots = true
+                index += 1
+            } else {
+                writeError("Usage:\n\(usage)", to: errorOutput)
+                return 64
+            }
+        }
+        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
+        if let dir = explicitStore {
+            location = { HostSettingsStore.explicitStoreLocation(dir) }
+        } else {
+            location = storeDirectory
+        }
+        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+            return 1
+        }
+
+        if manifestMode {
+            let manifest = ArchiveVerifier.generateManifest(
+                for: itemStore,
+                includeMountedRoots: includeMountedRoots
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            do {
+                var data = try encoder.encode(manifest)
+                data.append(0x0A)
+                if let manifestOutputPath, manifestOutputPath != "-" {
+                    let target = URL(fileURLWithPath: manifestOutputPath, isDirectory: false)
+                    try VerifiedPath.write(data, to: target)
+                    writeError(
+                        "Wrote checksum manifest (\(manifest.entries.count) entries, \(manifest.excluded.count) excluded) to \(target.nativePath).",
+                        to: errorOutput
+                    )
+                } else {
+                    try output.write(contentsOf: data)
+                    writeError(
+                        "Generated checksum manifest (\(manifest.entries.count) entries, \(manifest.excluded.count) excluded).",
+                        to: errorOutput
+                    )
+                }
+                return manifest.isComplete ? 0 : 2
+            } catch {
+                writeError("The checksum manifest could not be written: \(error.localizedDescription)", to: errorOutput)
+                return 1
+            }
+        }
+
+        do {
+            let report = try ItemExport.writeDetailed(itemStore, to: output, enrichment: capabilities.enrichment)
+            writeError(
+                "Exported \(report.exportedCount) \(report.exportedCount == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).",
+                to: errorOutput
+            )
+            guard report.isComplete else {
+                var issues: [String] = []
+                if report.skippedCount > 0 {
+                    issues.append("\(report.skippedCount) skipped")
+                }
+                if !report.unreadableFolders.isEmpty {
+                    issues.append("\(report.unreadableFolders.count) unreadable folder(s)")
+                }
+                if !report.incompleteRoots.isEmpty {
+                    issues.append("\(report.incompleteRoots.count) incomplete root(s)")
+                }
+                if report.ambiguousItemCount > 0 {
+                    issues.append("\(report.ambiguousItemCount) colliding filename(s)")
+                }
+                writeError("Export was incomplete: \(issues.joined(separator: ", ")).", to: errorOutput)
+                return 2
+            }
+            return 0
+        } catch {
+            writeError("The items could not be exported: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+    }
+
+    private static func runVerify(
+        options: [String],
+        usage: String,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        input: FileHandle,
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var explicitStore: URL?
+        var manifestPath: String?
+        var asJSON = false
+        var index = 0
+        while index < options.count {
+            let token = options[index]
+            if token == storeOption {
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("Usage:\n\(usage)", to: errorOutput)
+                    return 64
+                }
+                explicitStore = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            } else if token == "--json" {
+                asJSON = true
+                index += 1
+            } else if manifestPath == nil, (!token.hasPrefix("-") || token == "-") {
+                manifestPath = token
+                index += 1
+            } else {
+                writeError("Usage:\n\(usage)", to: errorOutput)
+                return 64
+            }
+        }
+        guard let manifestPath else {
+            writeError("Usage:\n\(usage)", to: errorOutput)
+            return 64
+        }
+        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
+        if let dir = explicitStore {
+            location = { HostSettingsStore.explicitStoreLocation(dir) }
+        } else {
+            location = storeDirectory
+        }
+        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+            return 1
+        }
+
+        let manifestData: Data
+        do {
+            if manifestPath == "-" {
+                manifestData = input.readDataToEndOfFile()
+            } else {
+                let url = URL(fileURLWithPath: manifestPath, isDirectory: false)
+                manifestData = try VerifiedPath.localData(url, limit: 64 * 1024 * 1024)
+            }
+        } catch {
+            writeError("Could not read manifest '\(manifestPath)': \(error.localizedDescription)", to: errorOutput)
+            return ArchiveVerificationStatus.invalid.exitCode
+        }
+
+        let report = ArchiveVerifier.verify(manifestData: manifestData, against: itemStore)
+        do {
+            if asJSON {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+                var data = try encoder.encode(report)
+                data.append(0x0A)
+                try output.write(contentsOf: data)
+            } else {
+                var lines = [
+                    "Verification status: \(report.status.rawValue.uppercased())",
+                    "Verified entries: \(report.verifiedEntryCount) of \(report.totalManifestEntryCount)",
+                ]
+                if report.changedCount > 0 { lines.append("Changed/corrupt findings: \(report.changedCount)") }
+                if report.incompleteCount > 0 { lines.append("Incomplete/unverifiable findings: \(report.incompleteCount)") }
+                if report.invalidCount > 0 { lines.append("Invalid manifest findings: \(report.invalidCount)") }
+                for finding in report.findings.prefix(50) {
+                    let target = finding.itemID?.rawValue ?? finding.rootID ?? "manifest"
+                    lines.append("  [\(finding.severity.rawValue)/\(finding.kind.rawValue)] \(target): \(finding.detail)")
+                }
+                if report.findings.count > 50 {
+                    lines.append("  … and \(report.findings.count - 50) more finding(s)")
+                }
+                try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+            }
+        } catch {
+            writeError("Could not write verification report: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
+        return report.status.exitCode
     }
 
     // MARK: - Legacy Commands

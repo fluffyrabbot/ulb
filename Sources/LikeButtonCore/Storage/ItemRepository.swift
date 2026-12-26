@@ -440,14 +440,19 @@ package struct ItemRepository: Sendable {
                     entries: folderEntries,
                     remainingBudgetBytes: &remainingSidecarBudget
                 )
-                for candidate in folderEntries where !sidecars.hiddenSidecarNames.contains(candidate.name) {
+                let companions = Self.resolveCompanions(in: folderEntries)
+                for candidate in folderEntries
+                    where !sidecars.hiddenSidecarNames.contains(candidate.name)
+                    && !companions.hiddenCompanionNames.contains(candidate.name)
+                {
                     let key = SnapshotEntryCache.Key(
                         partition: .primary,
                         reactionID: reaction.id,
                         folderName: reaction.folderName,
                         fileName: candidate.name
                     )
-                    let expectedSidecars = sidecars.candidateFingerprintsByMediaName[candidate.name] ?? []
+                    let expectedSidecars = (sidecars.candidateFingerprintsByMediaName[candidate.name] ?? [])
+                        + (companions.fingerprintsByPayloadName[candidate.name].map { [$0] } ?? [])
 
                     if let cached = cachedEntries[key],
                        cached.fingerprint == candidate.stat.fingerprint,
@@ -460,6 +465,7 @@ package struct ItemRepository: Sendable {
                     }
 
                     let overlay = sidecars.overlaysByMediaName[candidate.name]
+                    let companion = companions.companionsByPayloadName[candidate.name]
                     let finderTags = candidate.isDataless ? [] : FinderTagStore.readTagNames(of: candidate.url)
                     if let metadata = try? PlatformFileMetadata.of(candidate.url, isFileDataless: { _ in candidate.isDataless }),
                        let entry = try? itemEntry(
@@ -467,7 +473,8 @@ package struct ItemRepository: Sendable {
                            metadata: metadata,
                            reaction: reaction,
                            sidecar: overlay,
-                           finderTags: finderTags
+                           finderTags: finderTags,
+                           companion: companion
                        )
                     {
                         didChangePrimary = true
@@ -567,17 +574,19 @@ package struct ItemRepository: Sendable {
                 entries: folderEntries,
                 remainingBudgetBytes: &remainingSidecarBudget
             )
+            let companions = Self.resolveCompanions(in: folderEntries)
 
             for visible in visibleItems {
                 let name = visible.url.lastPathComponent
-                if sidecars.hiddenSidecarNames.contains(name) { continue }
+                if sidecars.hiddenSidecarNames.contains(name) || companions.hiddenCompanionNames.contains(name) { continue }
                 let key = SnapshotEntryCache.Key(
                     partition: .primary,
                     reactionID: reaction.id,
                     folderName: reaction.folderName,
                     fileName: name
                 )
-                let expectedSidecars = sidecars.candidateFingerprintsByMediaName[name] ?? []
+                let expectedSidecars = (sidecars.candidateFingerprintsByMediaName[name] ?? [])
+                    + (companions.fingerprintsByPayloadName[name].map { [$0] } ?? [])
                 let fingerprint = SnapshotEntryCache.FileFingerprint.of(visible.url)
                 if let fingerprint,
                    let cached = cachedEntries[key],
@@ -591,13 +600,15 @@ package struct ItemRepository: Sendable {
                 }
 
                 let overlay = sidecars.overlaysByMediaName[name]
+                let companion = companions.companionsByPayloadName[name]
                 let finderTags = visible.metadata.isDataless ? [] : FinderTagStore.readTagNames(of: visible.url)
                 if let entry = try? itemEntry(
                     at: visible.url,
                     metadata: visible.metadata,
                     reaction: reaction,
                     sidecar: overlay,
-                    finderTags: finderTags
+                    finderTags: finderTags,
+                    companion: companion
                 ) {
                     didChange = true
                     let raw = entry.item.searchableText
@@ -748,10 +759,12 @@ package struct ItemRepository: Sendable {
                         entries: sidecarInputs,
                         remainingBudgetBytes: &remainingSidecarBudget
                     )
+                    let companions = Self.resolveCompanions(in: sidecarInputs)
 
                     for walkedEntry in group {
                         guard let leafName = walkedEntry.relativeComponents.last,
-                              !sidecars.hiddenSidecarNames.contains(leafName)
+                              !sidecars.hiddenSidecarNames.contains(leafName),
+                              !companions.hiddenCompanionNames.contains(leafName)
                         else { continue }
 
                         let locator = ItemLocator.mounted(
@@ -765,7 +778,8 @@ package struct ItemRepository: Sendable {
                             folderName: reaction.folderName,
                             fileName: locator.relativePath
                         )
-                        let expectedSidecars = sidecars.candidateFingerprintsByMediaName[leafName] ?? []
+                        let expectedSidecars = (sidecars.candidateFingerprintsByMediaName[leafName] ?? [])
+                            + (companions.fingerprintsByPayloadName[leafName].map { [$0] } ?? [])
 
                         if let cached = cachedEntries[key],
                            cached.fingerprint == walkedEntry.stat.fingerprint,
@@ -1028,12 +1042,67 @@ package struct ItemRepository: Sendable {
         return nil
     }
 
+    private struct DirectoryCompanionResolution {
+        let companionsByPayloadName: [String: PortableCompanion]
+        let fingerprintsByPayloadName: [String: SidecarCandidateFingerprint]
+        let hiddenCompanionNames: Set<String>
+    }
+
+    /// Resolves valid `.ulb.json` companions in one directory, hiding only companions whose
+    /// declared `associatedFileName` matches an existing sibling payload entry in the same directory.
+    private static func resolveCompanions(
+        in entries: [(name: String, url: URL, stat: SnapshotEntryCache.FileStat, isDataless: Bool)]
+    ) -> DirectoryCompanionResolution {
+        var companionEntries: [(name: String, url: URL, stat: SnapshotEntryCache.FileStat, isDataless: Bool)] = []
+        var payloadNamesByFolded: [String: String] = [:]
+        for entry in entries {
+            if !entry.stat.isDirectory, PortableCompanion.isCompanionFileName(entry.name) {
+                companionEntries.append(entry)
+            } else {
+                let folded = PortableFileName.composed(entry.name).lowercased()
+                if payloadNamesByFolded[folded] == nil {
+                    payloadNamesByFolded[folded] = entry.name
+                }
+            }
+        }
+        guard !companionEntries.isEmpty else {
+            return DirectoryCompanionResolution(
+                companionsByPayloadName: [:],
+                fingerprintsByPayloadName: [:],
+                hiddenCompanionNames: []
+            )
+        }
+        var companionsByPayload: [String: PortableCompanion] = [:]
+        var fingerprintsByPayload: [String: SidecarCandidateFingerprint] = [:]
+        var hidden: Set<String> = []
+        for entry in companionEntries where !entry.isDataless {
+            let expectedPayloadName = String(entry.name.dropLast(PortableCompanion.fileSuffix.count))
+            let foldedExpected = PortableFileName.composed(expectedPayloadName).lowercased()
+            guard let payloadName = payloadNamesByFolded[foldedExpected],
+                  let companion = PortableCompanion.read(from: entry.url),
+                  PortableFileName.composed(companion.associatedFileName) == PortableFileName.composed(payloadName)
+            else { continue }
+            companionsByPayload[payloadName] = companion
+            fingerprintsByPayload[payloadName] = SidecarCandidateFingerprint(
+                fileName: entry.name,
+                fingerprint: entry.stat.fingerprint
+            )
+            hidden.insert(entry.name)
+        }
+        return DirectoryCompanionResolution(
+            companionsByPayloadName: companionsByPayload,
+            fingerprintsByPayloadName: fingerprintsByPayload,
+            hiddenCompanionNames: hidden
+        )
+    }
+
     func itemEntry(
         at file: URL,
         metadata: PlatformFileMetadata,
         reaction: Reaction,
         sidecar: ItemSidecarOverlay? = nil,
-        finderTags: [String] = []
+        finderTags: [String] = [],
+        companion: PortableCompanion? = nil
     ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool) {
         let name = file.lastPathComponent
         let xattrRecord = StoreCodec.readRecord(of: file)
@@ -1050,8 +1119,28 @@ package struct ItemRepository: Sendable {
         } else {
             linkContents = nil
         }
-        let provenance = record?.provenance ?? linkContents?.provenance ?? StoreCodec.provenanceFromWhereFrom(of: file)
+        let effectiveCompanion: PortableCompanion?
+        if let companion {
+            effectiveCompanion = companion
+        } else if record == nil, !metadata.isDataless {
+            let compURL = file.deletingLastPathComponent()
+                .appending(path: PortableCompanion.companionFileName(for: name), directoryHint: .notDirectory)
+            if let loaded = PortableCompanion.read(from: compURL),
+               PortableFileName.composed(loaded.associatedFileName) == PortableFileName.composed(name)
+            {
+                effectiveCompanion = loaded
+            } else {
+                effectiveCompanion = nil
+            }
+        } else {
+            effectiveCompanion = nil
+        }
+        let provenance = record?.provenance
+            ?? effectiveCompanion?.provenance
+            ?? linkContents?.provenance
+            ?? StoreCodec.provenanceFromWhereFrom(of: file)
         let captureDate = record.map { Date.fromUnixMilliseconds($0.captureDate) }
+            ?? effectiveCompanion?.captureDate
             ?? linkContents?.captureDate
             ?? sidecar?.sourceDate
             ?? metadata.fallbackDate
