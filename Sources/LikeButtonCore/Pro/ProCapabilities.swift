@@ -749,6 +749,8 @@ public protocol ContextPackProviding: Sendable {
 
     func contextPacks() -> [MCPContextPack]
     func contextPack(named name: String) -> MCPContextPack?
+    /// The pack of identifier `id`: how a client token finds the one pack it authorizes.
+    func contextPack(id: UUID) -> MCPContextPack?
     func saveContextPacks(_ packs: [MCPContextPack]) throws
 
     func warmServerConfiguration() -> WarmMCPServerConfiguration
@@ -783,6 +785,7 @@ public protocol ContextPackProviding: Sendable {
 extension ContextPackProviding {
     public func contextPacks() -> [MCPContextPack] { [] }
     public func contextPack(named name: String) -> MCPContextPack? { nil }
+    public func contextPack(id: UUID) -> MCPContextPack? { nil }
     public func saveContextPacks(_ packs: [MCPContextPack]) throws { throw ProCapabilityError.unconfigured }
 
     public func warmServerConfiguration() -> WarmMCPServerConfiguration { .disabled }

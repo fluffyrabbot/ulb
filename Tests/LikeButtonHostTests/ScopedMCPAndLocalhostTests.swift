@@ -33,6 +33,12 @@ import Glibc
             let slug = MCPContextPack.normalizedSlug(name)
             return lock.withLock { packs.first { $0.name == slug } }
         }
+        func contextPack(id: UUID) -> MCPContextPack? {
+            lock.withLock { packs.first { $0.id == id } }
+        }
+        func replacePacks(_ replacement: [MCPContextPack]) {
+            lock.withLock { packs = replacement }
+        }
         func verifyBearerToken(_ rawToken: String) -> VerifiedMCPClientToken? {
             lock.withLock { tokensBySecret[rawToken] }
         }
@@ -260,7 +266,10 @@ import Glibc
             isAvailable: true,
             packs: [pack],
             tokensBySecret: [
-                validToken: VerifiedMCPClientToken(tokenID: UUID(), clientLabel: "Cursor", packName: "eng"),
+                validToken: VerifiedMCPClientToken(
+                    tokenID: UUID(), clientLabel: "Cursor", packName: "eng",
+                    packID: pack.id, storeID: try #require(pack.storeID)
+                ),
             ]
         )
 
@@ -311,6 +320,73 @@ import Glibc
         let audit = provider.recentAuditEntries(limit: 10)
         #expect(audit.contains { $0.wasDenied && $0.method == "http/auth" })
         #expect(audit.contains { !$0.wasDenied && $0.clientLabel == "Cursor" && $0.packName == "eng" })
+    }
+
+    /// A token is bound to the pack it was minted for by identifier and store, never by name:
+    /// once that pack is deleted, renamed or moved to another store, another pack given its
+    /// name (in this store or another) is never served to the old token.
+    @Test func localhostMCPServerResolvesTokensByPackIdentifierAndStoreNeverByName() throws {
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        _ = try temporary.store.save(
+            Capture(content: .text("Vault one item"), title: "Vault One"),
+            reaction: like, method: .clipboard
+        )
+        let thisStore = try #require(try temporary.store.establishIdentity())
+        let original = MCPContextPack(name: "work", title: "Work", allowedReactionIDs: [like.id], storeID: thisStore)
+        let token = "ulb_mcp_bound_token_abcdefghijklmnop"
+        let provider = StubContextPackProvider(
+            packs: [original],
+            tokensBySecret: [
+                token: VerifiedMCPClientToken(
+                    tokenID: UUID(), clientLabel: "Cursor", packName: "work",
+                    packID: original.id, storeID: thisStore
+                ),
+            ]
+        )
+        let store = temporary.store
+        let server = LocalhostMCPServer(
+            resolveStore: { (store, false) },
+            version: "2.0.0",
+            capabilities: ProCapabilities(contextPacks: provider),
+            port: 0
+        )
+        try server.start()
+        defer { server.stop() }
+        let port = server.boundPort
+        let rpc = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"reactions","arguments":{}}}"#
+        func post() throws -> String {
+            try sendRawHTTP(
+                port: port,
+                rawRequest: "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nAuthorization: Bearer \(token)\r\nContent-Length: \(rpc.utf8.count)\r\n\r\n\(rpc)"
+            ).statusLine
+        }
+        #expect(try post().contains("200 OK"))
+
+        // Deleted, and a new pack of the same name made for this same store: refused.
+        provider.replacePacks([MCPContextPack(name: "work", title: "New Work", allowedReactionIDs: [like.id], storeID: thisStore)])
+        #expect(try post().contains("403"))
+
+        // Deleted, and a pack of the same name made for another vault: refused.
+        provider.replacePacks([MCPContextPack(name: "work", title: "Other Vault", allowedReactionIDs: [like.id], storeID: StoreID(UUID()))])
+        #expect(try post().contains("403"))
+
+        // Renamed, and a new pack takes the old name: the token still reaches only its own pack.
+        var renamed = original
+        renamed.name = "archive"
+        let squatter = MCPContextPack(name: "work", title: "Squatter", allowedReactionIDs: [like.id], storeID: thisStore)
+        provider.replacePacks([squatter, renamed])
+        #expect(try post().contains("200 OK"))
+        #expect(provider.contextPack(id: original.id)?.name == "archive")
+
+        // The token's own pack moved to another store (same identifier): refused.
+        var moved = original
+        moved.storeID = StoreID(UUID())
+        provider.replacePacks([moved])
+        #expect(try post().contains("403"))
+
+        let denials = provider.recentAuditEntries(limit: 20).filter { $0.wasDenied && $0.method == "http/auth" }
+        #expect(denials.count == 3)
     }
 
     private func sendRawHTTP(port: UInt16, rawRequest: String) throws -> (statusLine: String, body: String) {

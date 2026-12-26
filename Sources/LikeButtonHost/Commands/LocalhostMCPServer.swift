@@ -271,12 +271,17 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             return
         }
 
-        // 5. Resolve token's bound deny-by-default Context Pack (fail closed if missing!).
-        guard let pack = capabilities.contextPacks.contextPack(named: verified.packName) else {
+        // 5. Resolve the one Context Pack the token was minted for, by its immutable identifier
+        //    (never by its mutable name), and only for the store it was minted for. A pack
+        //    deleted, or moved to another store, fails closed even if another pack took its name.
+        guard let pack = capabilities.contextPacks.contextPack(id: verified.packID),
+              pack.id == verified.packID,
+              pack.isForStore(verified.storeID)
+        else {
             recordAuthDenial(
                 packName: verified.packName,
                 clientLabel: verified.clientLabel,
-                reason: "Bound Context Pack '\(verified.packName)' does not exist."
+                reason: "Bound Context Pack '\(verified.packName)' (\(verified.packID.uuidString.lowercased())) is no longer available for the store it was granted for."
             )
             writeResponse(
                 clientFD,

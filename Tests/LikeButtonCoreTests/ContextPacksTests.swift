@@ -124,6 +124,33 @@ import Testing
         // Explicitly opting in allows remote hosts.
         #expect(try LocalLLMEndpointValidator.validate("https://llm.example.com", allowRemoteHost: true).host() == "llm.example.com")
 
+        // Strict literal parsing: only exact `localhost`, dotted-quad 127/8 and ::1 (or
+        // IPv4-mapped loopback) are loopback; DNS names that merely start with `127.` are not.
+        for allowed in [
+            "http://127.0.0.1:11434", "http://127.0.0.2:11434", "http://127.255.255.254",
+            "http://[::1]:11434", "http://[0:0:0:0:0:0:0:1]:1234", "http://[::ffff:127.0.0.1]:1234",
+            "http://localhost:1234", "http://LOCALHOST:1234", "http://localhost.:1234",
+        ] {
+            #expect((try? LocalLLMEndpointValidator.validate(allowed, allowRemoteHost: false)) != nil, "\(allowed)")
+        }
+        for blocked in [
+            "http://127.evil.com:11434", "https://127.0.0.1.nip.io", "http://127.1", "http://127.256.0.1",
+            "http://127.999.0.1", "http://127.0.0.01", "http://0x7f.0.0.1", "http://2130706433",
+            "http://127.0.0.1.evil.example", "http://localhost.evil.example", "http://evil.localhost",
+            "http://[::2]:1234", "http://[::ffff:10.0.0.1]:1234", "http://[fe80::1%25en0]:1234",
+        ] {
+            #expect(throws: LocalLLMError.self, "\(blocked)") {
+                _ = try LocalLLMEndpointValidator.validate(blocked, allowRemoteHost: false)
+            }
+        }
+        #expect(!LocalLLMEndpointValidator.isLoopbackHost("127.evil.com"))
+        #expect(!LocalLLMEndpointValidator.isLoopbackHost("127.0.0.1.nip.io"))
+        #expect(!LocalLLMEndpointValidator.isLoopbackHost("127.1"))
+        #expect(!LocalLLMEndpointValidator.isLoopbackHost("127.256.0.1"))
+        #expect(LocalLLMEndpointValidator.isLoopbackHost("[::1]"))
+        #expect(LocalLLMEndpointValidator.isLoopbackAddress([127, 0, 0, 1]))
+        #expect(!LocalLLMEndpointValidator.isLoopbackAddress([93, 184, 216, 34]))
+
         // Embedded credentials and non-HTTP schemes are always rejected.
         #expect(throws: LocalLLMError.credentialsInEndpointURLNotAllowed) {
             _ = try LocalLLMEndpointValidator.validate("http://user:pass@127.0.0.1:11434", allowRemoteHost: true)

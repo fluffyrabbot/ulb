@@ -254,10 +254,18 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
 }
 
 /// Metadata for a minted per-client bearer token (never stores raw secret after initial minting).
+///
+/// A token authorizes exactly one Context Pack: the pack of identifier `packID`, made for the
+/// store `storeID`. Both are fixed when the token is minted and never follow a name, so a pack
+/// deleted or renamed and another given its name is never reached by the old pack's token.
+/// `packName` is display metadata only. Tokens minted before packs were bound by identifier
+/// have neither and are refused.
 public struct MCPClientTokenSummary: Codable, Sendable, Equatable, Identifiable {
     public var id: UUID
     public var clientLabel: String
     public var packName: String
+    public var packID: UUID?
+    public var storeID: StoreID?
     public var tokenPrefix: String
     public var createdAt: Date
     public var revokedAt: Date?
@@ -266,6 +274,8 @@ public struct MCPClientTokenSummary: Codable, Sendable, Equatable, Identifiable 
         id: UUID = UUID(),
         clientLabel: String,
         packName: String,
+        packID: UUID?,
+        storeID: StoreID?,
         tokenPrefix: String,
         createdAt: Date = Date(),
         revokedAt: Date? = nil
@@ -273,6 +283,8 @@ public struct MCPClientTokenSummary: Codable, Sendable, Equatable, Identifiable 
         self.id = id
         self.clientLabel = clientLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         self.packName = MCPContextPack.normalizedSlug(packName)
+        self.packID = packID
+        self.storeID = storeID
         self.tokenPrefix = tokenPrefix
         self.createdAt = createdAt
         self.revokedAt = revokedAt
@@ -293,15 +305,22 @@ public struct MintedMCPClientToken: Sendable, Equatable {
 }
 
 /// Authenticated client identity resolved from a valid bearer token on the warm localhost MCP endpoint.
+///
+/// The token's authority is the immutable pair (`packID`, `storeID`); `packName` is the name the
+/// pack had when last seen, kept for audit display only and never used to find the pack.
 public struct VerifiedMCPClientToken: Sendable, Equatable {
     public var tokenID: UUID
     public var clientLabel: String
     public var packName: String
+    public var packID: UUID
+    public var storeID: StoreID
 
-    public init(tokenID: UUID, clientLabel: String, packName: String) {
+    public init(tokenID: UUID, clientLabel: String, packName: String, packID: UUID, storeID: StoreID) {
         self.tokenID = tokenID
         self.clientLabel = clientLabel
         self.packName = packName
+        self.packID = packID
+        self.storeID = storeID
     }
 }
 
@@ -453,13 +472,6 @@ public enum LocalLLMError: Error, LocalizedError, Equatable, Sendable {
 
 /// Validates user-configured Ollama / LM Studio endpoint URLs, enforcing loopback-only by default.
 public enum LocalLLMEndpointValidator: Sendable {
-    private static let loopbackHosts: Set<String> = [
-        "127.0.0.1",
-        "localhost",
-        "::1",
-        "[::1]",
-    ]
-
     public static func validate(_ rawURL: String, allowRemoteHost: Bool) throws -> URL {
         let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: trimmed),
@@ -480,9 +492,105 @@ public enum LocalLLMEndpointValidator: Sendable {
         return url
     }
 
+    /// Whether `host` names the loopback interface: exactly `localhost`, a strict dotted-quad
+    /// IPv4 literal in `127.0.0.0/8`, or an IPv6 literal equal to `::1` or IPv4-mapped
+    /// `::ffff:127.0.0.0/104`. Anything else is a name for some resolver to answer, so
+    /// `127.evil.example`, `127.0.0.1.nip.io`, shorthand `127.1` and out-of-range
+    /// `127.256.0.1` are all refused. The literals are parsed as `inet_pton` parses them
+    /// (four decimal octets, no leading zeros), in Swift so the open core builds on every
+    /// platform it ships on. A name, even `localhost`, still has to resolve to loopback
+    /// before anything is sent to it; the sender checks that.
     public static func isLoopbackHost(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        return loopbackHosts.contains(lower) || lower.hasPrefix("127.")
+        var candidate = host.lowercased()
+        if candidate.hasPrefix("["), candidate.hasSuffix("]") {
+            candidate = String(candidate.dropFirst().dropLast())
+        }
+        if candidate.contains(":") {
+            guard let bytes = parseIPv6Literal(candidate) else { return false }
+            return isLoopbackIPv6(bytes)
+        }
+        while candidate.hasSuffix(".") {
+            candidate.removeLast()
+        }
+        if candidate == "localhost" { return true }
+        guard let bytes = parseIPv4Literal(candidate) else { return false }
+        return bytes[0] == 127
+    }
+
+    /// Whether the address bytes (4 for IPv4, 16 for IPv6) are loopback.
+    public static func isLoopbackAddress(_ bytes: [UInt8]) -> Bool {
+        switch bytes.count {
+        case 4: bytes[0] == 127
+        case 16: isLoopbackIPv6(bytes)
+        default: false
+        }
+    }
+
+    /// Strict IPv4 dotted-quad, as `inet_pton(AF_INET, ...)`: exactly four decimal octets of
+    /// one to three digits, each at most 255, none with a leading zero.
+    public static func parseIPv4Literal(_ text: String) -> [UInt8]? {
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(4)
+        for part in parts {
+            guard (1...3).contains(part.utf8.count),
+                  part.utf8.allSatisfy({ (48...57).contains($0) }),
+                  !(part.utf8.count > 1 && part.utf8.first == 48),
+                  let value = UInt16(part), value <= 255
+            else { return nil }
+            bytes.append(UInt8(value))
+        }
+        return bytes
+    }
+
+    /// Strict IPv6 literal, as `inet_pton(AF_INET6, ...)`: up to eight groups of one to four
+    /// hex digits, at most one `::`, an optional strict dotted-quad tail, and no zone index.
+    public static func parseIPv6Literal(_ text: String) -> [UInt8]? {
+        guard !text.contains("%") else { return nil }
+        let halves = text.components(separatedBy: "::")
+        guard halves.count <= 2 else { return nil }
+        let compressed = halves.count == 2
+
+        func groups(_ segment: String, allowIPv4Tail: Bool) -> [UInt16]? {
+            if segment.isEmpty { return [] }
+            let parts = segment.split(separator: ":", omittingEmptySubsequences: false)
+            var words: [UInt16] = []
+            for (index, part) in parts.enumerated() {
+                if allowIPv4Tail, index == parts.count - 1, part.contains(".") {
+                    guard let v4 = parseIPv4Literal(String(part)) else { return nil }
+                    words.append(UInt16(v4[0]) << 8 | UInt16(v4[1]))
+                    words.append(UInt16(v4[2]) << 8 | UInt16(v4[3]))
+                    continue
+                }
+                guard (1...4).contains(part.utf8.count),
+                      part.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) || (65...70).contains($0) }),
+                      let value = UInt16(part, radix: 16)
+                else { return nil }
+                words.append(value)
+            }
+            return words
+        }
+
+        let words: [UInt16]
+        if compressed {
+            guard let left = groups(halves[0], allowIPv4Tail: false),
+                  let right = groups(halves[1], allowIPv4Tail: true),
+                  left.count + right.count <= 7
+            else { return nil }
+            words = left + Array(repeating: 0, count: 8 - left.count - right.count) + right
+        } else {
+            guard let all = groups(halves[0], allowIPv4Tail: true), all.count == 8 else { return nil }
+            words = all
+        }
+        return words.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xFF)] }
+    }
+
+    private static func isLoopbackIPv6(_ bytes: [UInt8]) -> Bool {
+        guard bytes.count == 16 else { return false }
+        if bytes[0..<15].allSatisfy({ $0 == 0 }), bytes[15] == 1 { return true }
+        let mapped = bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF
+        return mapped && bytes[12] == 127
     }
 }
 
