@@ -193,6 +193,10 @@ struct ReactionRow<Handle: View>: View {
                     Label("Drop sends to \(boundDestination.name)", systemImage: "paperplane.fill")
                         .font(.caption)
                         .foregroundStyle(Color.accentColor)
+                } else if reaction.isArchiveOnly {
+                    Label("Archive-only bucket", systemImage: "archivebox")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else if isFirst {
                     Label("Clipboard shortcut saves here", systemImage: "keyboard")
                         .font(.caption)
@@ -237,27 +241,60 @@ struct ReactionRow<Handle: View>: View {
                 .accessibilityLabel(boundDestination.map { "Discord destination for \(reaction.title): \($0.name)" } ?? "Bind Discord webhook for \(reaction.title)")
             }
             Button {
+                catalog.setArchiveOnly(!reaction.isArchiveOnly, of: reaction)
+            } label: {
+                Image(systemName: reaction.isArchiveOnly ? "archivebox" : "pin.fill")
+                    .foregroundStyle(reaction.isArchiveOnly ? Color.secondary : Color.accentColor)
+            }
+            .buttonStyle(.borderless)
+            .disabled(
+                reaction.isArchiveOnly
+                    ? catalog.buttonReactions.count >= Reaction.maximumCount
+                    : catalog.buttonReactions.count <= 1
+            )
+            .help(
+                reaction.isArchiveOnly
+                    ? "Pin \(reaction.title) to the floating button"
+                    : "Make \(reaction.title) an archive-only bucket (frees a floating button slot)"
+            )
+            .accessibilityLabel(
+                reaction.isArchiveOnly
+                    ? "Pin \(reaction.title) to button"
+                    : "Make \(reaction.title) archive-only"
+            )
+            Button {
                 isConfirmingRemoval = true
             } label: {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
-            .disabled(!catalog.countsLoaded || catalog.reactions.count <= 1)
-            .help("Delete \(reaction.title)")
-            .accessibilityLabel("Delete \(reaction.title)")
-            .confirmationDialog("Delete \(reaction.title)?", isPresented: $isConfirmingRemoval) {
-                if itemCount > 0 {
-                    ForEach(catalog.reactions.filter { $0.id != reaction.id }) { other in
-                        Button("Move \(itemCount == 1 ? "1 Item" : "\(itemCount) Items") to \(other.title)") {
-                            catalog.remove(reaction, movingItemsTo: other)
+            .disabled(!catalog.countsLoaded || (reaction.isPinnedToButton && catalog.buttonReactions.count <= 1))
+            .help(reaction.isDetachOnly ? "Detach \(reaction.title)" : "Delete \(reaction.title)")
+            .accessibilityLabel(reaction.isDetachOnly ? "Detach \(reaction.title)" : "Delete \(reaction.title)")
+            .confirmationDialog(
+                reaction.isDetachOnly ? "Detach \(reaction.title)?" : "Delete \(reaction.title)?",
+                isPresented: $isConfirmingRemoval
+            ) {
+                if reaction.isDetachOnly {
+                    Button("Detach Folder", role: .destructive) { catalog.remove(reaction) }
+                } else {
+                    if itemCount > 0 {
+                        ForEach(catalog.reactions.filter { $0.id != reaction.id }) { other in
+                            Button("Move \(itemCount == 1 ? "1 Item" : "\(itemCount) Items") to \(other.title)") {
+                                catalog.remove(reaction, movingItemsTo: other)
+                            }
                         }
                     }
+                    Button("Move Folder to the Trash", role: .destructive) { catalog.remove(reaction) }
                 }
-                Button("Move Folder to the Trash", role: .destructive) { catalog.remove(reaction) }
             } message: {
-                Text(itemCount == 0
-                    ? "Its empty folder goes to the Trash."
-                    : "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.")
+                if reaction.isDetachOnly {
+                    Text("This removes the folder from Universal Like Button without trashing or modifying its files.")
+                } else {
+                    Text(itemCount == 0
+                        ? "Its empty folder goes to the Trash."
+                        : "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.")
+                }
             }
         }
         .padding(.vertical, 8)

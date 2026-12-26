@@ -170,7 +170,12 @@ final class StoreSession {
         let store = self.store
         enqueueIndexWork {
             do {
-                try await $0.update(snapshot, of: store)
+                try await $0.update(
+                    snapshot,
+                    of: store,
+                    rootCoverages: snapshot.rootCoverages,
+                    explicitRemovals: []
+                )
             } catch {
                 Self.logger.error("The store's index could not be updated: \(String(describing: error), privacy: .public)")
             }

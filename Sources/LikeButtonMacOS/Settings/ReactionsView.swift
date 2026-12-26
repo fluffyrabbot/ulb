@@ -99,12 +99,22 @@ struct ReactionsView: View {
             } label: {
                 Label("Add Reaction", systemImage: "plus")
             }
-            .disabled(catalog.reactions.count >= Reaction.maximumCount)
+            .disabled(catalog.buttonReactions.count >= Reaction.maximumCount)
             Button(Self.chooseReactionsTitle) { chooseReactions() }
                 .help("Choose the button's reactions from those the application offers, or take a set made beforehand.")
+            Button {
+                catalog.addReaction(archiveOnly: true)
+            } label: {
+                Label("Add Bucket", systemImage: "archivebox")
+            }
+            .help("Add an archive-only folder bucket without using a floating button slot.")
             Spacer()
-            Text("\(catalog.reactions.count) of \(Reaction.maximumCount)")
-                .foregroundStyle(.secondary)
+            Text(
+                catalog.archiveOnlyReactions.isEmpty
+                    ? "\(catalog.buttonReactions.count) of \(Reaction.maximumCount)"
+                    : "\(catalog.buttonReactions.count) of \(Reaction.maximumCount) · \(catalog.archiveOnlyReactions.count) archive-only"
+            )
+            .foregroundStyle(.secondary)
             Button("Show in Finder") {
                 desktop.revealInFinder([catalog.store.rootDirectory])
             }
@@ -116,9 +126,15 @@ struct ReactionsView: View {
     /// take, to see whether it is one, so a name would take half a second to answer.
     private var rows: some View {
         let reactions = catalog.reactions
+        let firstButtonID = catalog.buttonReactions.first?.id
         return VStack(spacing: 0) {
             ForEach(Array(reactions.enumerated()), id: \.element.id) { index, reaction in
-                ReactionRow(catalog: catalog, reaction: reaction, isFirst: index == 0, webhooks: webhooks) {
+                ReactionRow(
+                    catalog: catalog,
+                    reaction: reaction,
+                    isFirst: reaction.id == firstButtonID,
+                    webhooks: webhooks
+                ) {
                     handle(of: reaction, at: index, among: reactions)
                 }
                 .padding(.horizontal, 10)

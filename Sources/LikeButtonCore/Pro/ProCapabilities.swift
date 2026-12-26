@@ -69,6 +69,8 @@ public struct SearchCoverageSummary: Codable, Sendable, Equatable {
     public var truncatedPDFItemCount: Int
     public var unindexedItemCount: Int
     public var isIndexingInProgress: Bool
+    public var unavailableRootCount: Int
+    public var truncatedRootCount: Int
 
     public static let complete = SearchCoverageSummary()
 
@@ -76,12 +78,16 @@ public struct SearchCoverageSummary: Codable, Sendable, Equatable {
         cloudOnlyItemCount: Int = 0,
         truncatedPDFItemCount: Int = 0,
         unindexedItemCount: Int = 0,
-        isIndexingInProgress: Bool = false
+        isIndexingInProgress: Bool = false,
+        unavailableRootCount: Int = 0,
+        truncatedRootCount: Int = 0
     ) {
         self.cloudOnlyItemCount = max(0, cloudOnlyItemCount)
         self.truncatedPDFItemCount = max(0, truncatedPDFItemCount)
         self.unindexedItemCount = max(0, unindexedItemCount)
         self.isIndexingInProgress = isIndexingInProgress
+        self.unavailableRootCount = max(0, unavailableRootCount)
+        self.truncatedRootCount = max(0, truncatedRootCount)
     }
 
     public var hasGaps: Bool {
@@ -89,6 +95,8 @@ public struct SearchCoverageSummary: Codable, Sendable, Equatable {
             || truncatedPDFItemCount > 0
             || unindexedItemCount > 0
             || isIndexingInProgress
+            || unavailableRootCount > 0
+            || truncatedRootCount > 0
     }
 
     /// Computes coverage gaps for `snapshot`. Pass `indexStatus: nil` when `snapshot` is scoped
@@ -109,11 +117,17 @@ public struct SearchCoverageSummary: Codable, Sendable, Equatable {
         let unindexedItemCount = indexStatus.map {
             max(0, $0.pendingOCRCount + $0.pendingLinkCount + $0.pendingTranscriptCount)
         } ?? 0
+        let unavailableRootCount = snapshot.rootCoverages.count {
+            [.unavailable, .denied, .replaced, .failed].contains($0.status)
+        }
+        let truncatedRootCount = snapshot.rootCoverages.count { $0.status == .truncated }
         return SearchCoverageSummary(
             cloudOnlyItemCount: cloudOnlyItemCount,
             truncatedPDFItemCount: max(perItemTruncated, indexStatus?.truncatedPDFItemCount ?? 0),
             unindexedItemCount: unindexedItemCount,
-            isIndexingInProgress: indexStatus?.isIndexing ?? false
+            isIndexingInProgress: indexStatus?.isIndexing ?? false,
+            unavailableRootCount: unavailableRootCount,
+            truncatedRootCount: truncatedRootCount
         )
     }
 }
@@ -434,6 +448,14 @@ public protocol StoreIndexing: Sendable {
     /// Brings the index up to what `store` holds now, as `snapshot` reads it. It is
     /// called after every reading of the store.
     func update(_ snapshot: StoreSnapshot, of store: ItemStore) async throws
+    /// Coverage-aware update ensuring entries for non-`current` (offline/scanning/truncated)
+    /// roots are never pruned, while honoring explicit removals.
+    func update(
+        _ snapshot: StoreSnapshot,
+        of store: ItemStore,
+        rootCoverages: [RootCoverage],
+        explicitRemovals: Set<ItemID>
+    ) async throws
     /// Stops indexing until `resume`, as while an import writes many items at once.
     func pause() async
     func resume() async
@@ -446,6 +468,19 @@ public protocol StoreIndexing: Sendable {
 }
 
 extension StoreIndexing {
+    public func update(
+        _ snapshot: StoreSnapshot,
+        of store: ItemStore,
+        rootCoverages: [RootCoverage],
+        explicitRemovals: Set<ItemID>
+    ) async throws {
+        // Legacy indexers only prune safely when every root in the snapshot is complete (`current`).
+        let primaryComplete = rootCoverages.first(where: { $0.bindingID == nil })?.isComplete ?? true
+        let allMountedComplete = rootCoverages.filter { $0.bindingID != nil }.allSatisfy(\.isComplete)
+        guard primaryComplete && allMountedComplete else { return }
+        try await update(snapshot, of: store)
+    }
+
     public func refreshPolicy() async {}
     public var currentStatus: StoreIndexStatus { get async { .idle } }
 

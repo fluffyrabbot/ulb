@@ -49,9 +49,11 @@ public enum StoreBookmark: Sendable {
         return container.appending(path: "settings.json")
     }
 
-    /// Returns the user's button reactions for manual saving, excluding read-only external-reaction
-    /// folders unless the store contains only external reactions.
+    /// Returns the user's pinned button reactions for manual saving (up to `Reaction.maximumCount`),
+    /// falling back to non-external or all reactions when no pinned button reactions exist.
     public static func buttonReactions(from reactions: [Reaction]) -> [Reaction] {
+        let pinned = Array(reactions.filter(\.isPinnedToButton).prefix(Reaction.maximumCount))
+        if !pinned.isEmpty { return pinned }
         let own = reactions.filter { !$0.isExternal }
         return own.isEmpty ? reactions : own
     }

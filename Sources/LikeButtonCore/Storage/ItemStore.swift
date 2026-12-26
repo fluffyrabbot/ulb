@@ -33,6 +33,17 @@ public struct ItemStore: Sendable {
     let externalLedger: ExternalReactionLedger
     let relocator: StoreRelocator
     let identityRepository: StoreIdentityRepository
+    let rootAuthorization: RootAuthorization
+
+    /// Mounted external root binding generations currently attached to this store.
+    public var mountedRootGenerations: [RootBindingID: UInt64] {
+        rootAuthorization.generationsByBindingID
+    }
+
+    /// Resolved capability contract for `itemID` (read-only `.library` roots fail closed against mutations).
+    public func capabilities(for itemID: ItemID) -> RootCapabilities {
+        rootAuthorization.capabilities(for: itemID)
+    }
 
     public init(
         rootDirectory: URL,
@@ -63,12 +74,14 @@ public struct ItemStore: Sendable {
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
         isFileDataless: (@Sendable (URL) -> Bool)? = nil,
         catalogCacheDirectory: URL?,
-        knownStores: KnownStores? = nil
+        knownStores: KnownStores? = nil,
+        mountedRoots: [MountedRootBinding] = []
     ) {
         self.rootDirectory = rootDirectory
         let usesDefaultDatalessCheck = isFileDataless == nil
         let isFileDataless = isFileDataless ?? FileAvailability.isDataless
         let lock = StoreLock(rootDirectory: rootDirectory)
+        let rootAuthorization = RootAuthorization(bindings: mountedRoots)
         let comparableStorePath = StoreLocation.comparablePath(of: rootDirectory.resolvingSymlinksInPath())
         let cacheDirectory = catalogCacheDirectory.flatMap { StoreCatalogCache.validatedDirectory($0, outside: rootDirectory) }
         let snapshotCache = SnapshotEntryCache(
@@ -84,7 +97,8 @@ public struct ItemStore: Sendable {
             moveToTrash: moveToTrash,
             isFileDataless: isFileDataless,
             usesDefaultDatalessCheck: usesDefaultDatalessCheck,
-            snapshotCache: snapshotCache
+            snapshotCache: snapshotCache,
+            rootAuthorization: rootAuthorization
         )
         let groups = ReactionGroupRepository(
             rootDirectory: rootDirectory, lock: lock, reactions: reactions, isFileDataless: isFileDataless
@@ -107,6 +121,7 @@ public struct ItemStore: Sendable {
         self.groupRepository = groups
         self.externalLedger = ledger
         self.relocator = relocator
+        self.rootAuthorization = rootAuthorization
         self.identityRepository = StoreIdentityRepository(
             rootDirectory: rootDirectory, lock: lock, isFileDataless: isFileDataless, knownStores: knownStores
         )
@@ -185,8 +200,10 @@ public struct ItemStore: Sendable {
     }
 
     @discardableResult
-    public func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
-        try reactionRepository.addReaction(emoji: emoji, title: title, icon: icon)
+    public func addReaction(
+        emoji: String?, title: String, icon: ReactionIcon, archiveOnly: Bool = false
+    ) throws -> Reaction {
+        try reactionRepository.addReaction(emoji: emoji, title: title, icon: icon, archiveOnly: archiveOnly)
     }
 
     @discardableResult
@@ -200,6 +217,10 @@ public struct ItemStore: Sendable {
 
     public func setDetachOnly(_ detachOnly: Bool, of identifier: ReactionID) throws {
         try reactionRepository.setDetachOnly(detachOnly, of: identifier)
+    }
+
+    public func setArchiveOnly(_ archiveOnly: Bool, of identifier: ReactionID) throws {
+        try reactionRepository.setArchiveOnly(archiveOnly, of: identifier)
     }
 
     public func reorderReactions(_ identifiers: [ReactionID]) throws {

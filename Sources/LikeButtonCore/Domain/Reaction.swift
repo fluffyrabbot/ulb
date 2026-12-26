@@ -135,14 +135,21 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
     /// Whether removing this reaction must only detach ULB metadata files and never move
     /// the reaction's directory to the Trash (used for adopted or user-owned folders).
     public var isDetachOnly: Bool
+    /// Whether this bucket is kept strictly for archive organization (visible in History, Search,
+    /// Move menus, CLI, and MCP) without occupying one of the 9 pinned floating-button slots.
+    public var isArchiveOnly: Bool
 
     /// Whether the reaction holds the record of an external reaction. Such a reaction
     /// is not on the button, in a menu or in the browser, and nothing is moved into it.
     public var isExternal: Bool { externalIdentifier != nil }
 
+    /// Shared button-membership projection across macOS floating button, browser menus/capture bar,
+    /// and iOS Share Extension: non-external reactions pinned to the button (up to `maximumCount`).
+    public var isPinnedToButton: Bool { !isExternal && !isArchiveOnly }
+
     public init(
         id: ReactionID, emoji: String?, title: String, icon: ReactionIcon, hasImage: Bool = false, folderName: String? = nil,
-        externalIdentifier: String? = nil, isDetachOnly: Bool = false
+        externalIdentifier: String? = nil, isDetachOnly: Bool = false, isArchiveOnly: Bool = false
     ) {
         self.id = id
         self.emoji = emoji
@@ -152,6 +159,7 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
         self.folderName = folderName ?? Self.folderName(emoji: emoji, title: title)
         self.externalIdentifier = externalIdentifier
         self.isDetachOnly = isDetachOnly
+        self.isArchiveOnly = isArchiveOnly
     }
 
     /// The folder name a reaction with this emoji and title is given, in the Unicode
@@ -235,7 +243,8 @@ public enum ReactionProblem: Error, Equatable, Sendable {
     /// it is: a folder named by hand may hold what the application would not write,
     /// and its reaction can still be given another emoji or icon.
     public static func of(
-        emoji: String?, title: String, among reactions: [Reaction], excluding identifier: ReactionID? = nil
+        emoji: String?, title: String, among reactions: [Reaction], excluding identifier: ReactionID? = nil,
+        archiveOnly: Bool = false
     ) -> ReactionProblem? {
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return .emptyTitle }
@@ -255,8 +264,11 @@ public enum ReactionProblem: Error, Equatable, Sendable {
         if let existing = others.first(where: { Reaction.isSameTitle($0.title, trimmed) }) {
             return .duplicateTitle(existing.title)
         }
-        // The button holds the reactions that are its own; an external one takes no place.
-        if identifier == nil, reactions.filter({ !$0.isExternal }).count >= Reaction.maximumCount { return .tooMany }
+        // The button holds up to `maximumCount` pinned reactions; archive-only buckets and
+        // external reactions do not consume button slots.
+        if identifier == nil, !archiveOnly, reactions.filter(\.isPinnedToButton).count >= Reaction.maximumCount {
+            return .tooMany
+        }
         return nil
     }
 }

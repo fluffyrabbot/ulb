@@ -74,16 +74,24 @@ package enum StoreCodec {
         var version: Int
         var detachOnly: Bool?
         var detached: Bool?
+        var archiveOnly: Bool?
         var unknownFields: [String: RawJSONValue] = [:]
 
         private enum CodingKeys: String, CodingKey {
-            case version, detachOnly, detached
+            case version, detachOnly, detached, archiveOnly
         }
 
-        init(version: Int, detachOnly: Bool? = nil, detached: Bool? = nil, unknownFields: [String: RawJSONValue] = [:]) {
+        init(
+            version: Int,
+            detachOnly: Bool? = nil,
+            detached: Bool? = nil,
+            archiveOnly: Bool? = nil,
+            unknownFields: [String: RawJSONValue] = [:]
+        ) {
             self.version = version
             self.detachOnly = detachOnly
             self.detached = detached
+            self.archiveOnly = archiveOnly
             self.unknownFields = unknownFields
         }
 
@@ -93,6 +101,7 @@ package enum StoreCodec {
             version = try container.decode(Int.self, forKey: .version)
             detachOnly = try container.decodeIfPresent(Bool.self, forKey: .detachOnly)
             detached = try container.decodeIfPresent(Bool.self, forKey: .detached)
+            archiveOnly = try container.decodeIfPresent(Bool.self, forKey: .archiveOnly)
             unknownFields = raw.filter { CodingKeys(rawValue: $0.key) == nil }
         }
 
@@ -107,6 +116,7 @@ package enum StoreCodec {
             try container.encode(version, forKey: .version)
             try container.encodeIfPresent(detachOnly, forKey: .detachOnly)
             try container.encodeIfPresent(detached, forKey: .detached)
+            try container.encodeIfPresent(archiveOnly, forKey: .archiveOnly)
         }
     }
 

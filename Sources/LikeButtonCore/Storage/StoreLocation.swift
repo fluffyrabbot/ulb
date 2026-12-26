@@ -75,19 +75,63 @@ public enum StoreLocation {
         try VerifiedPath.ensureDirectory(directory, create: true)
     }
 
-    /// Makes the folder an export writes to, refusing one that is the store, inside it
-    /// or around it, or that the person could not have chosen for a store.
-    public static func prepareExportDirectory(_ url: URL, outside store: URL) throws {
+    /// Makes the folder an export writes to, refusing one that is the store or any additional
+    /// protected root, inside it or around it, or that the person could not have chosen for a store.
+    public static func prepareExportDirectory(
+        _ url: URL,
+        outside store: URL,
+        additionalProtectedRoots: [URL] = []
+    ) throws {
         try VerifiedPath.validate(url)
         guard VerifiedPath.isComponent(url.lastPathComponent),
               isSelectableDirectory(url.deletingLastPathComponent())
         else { throw CocoaError(.fileWriteInvalidFileName) }
-        let path = comparablePath(of: url)
-        let root = comparablePath(of: store)
-        guard path != root, !path.hasPrefix(root + "/"), !root.hasPrefix(path + "/")
-        else { throw CocoaError(.fileWriteInvalidFileName) }
+        let protectedRoots = [store] + additionalProtectedRoots
+        for protected in protectedRoots {
+            guard !directoriesOverlap(url, protected) else {
+                throw CocoaError(.fileWriteInvalidFileName)
+            }
+        }
         try VerifiedPath.ensureDirectory(url, create: true)
         guard isSelectableDirectory(url) else { throw CocoaError(.fileWriteInvalidFileName) }
+        for protected in protectedRoots {
+            guard !directoriesOverlap(url, protected) else {
+                throw CocoaError(.fileWriteInvalidFileName)
+            }
+        }
+    }
+
+    /// Returns true if `lhs` and `rhs` are equal or either is an ancestor of the other, checking
+    /// both normalized paths and bidirectional `PlatformFileIdentity` ancestors (handling aliases/mounts).
+    public static func directoriesOverlap(_ lhs: URL, _ rhs: URL) -> Bool {
+        let lhsPaths = [lhs, lhs.resolvingSymlinksInPath()].map { comparablePath(of: $0).lowercased() }
+        let rhsPaths = [rhs, rhs.resolvingSymlinksInPath()].map { comparablePath(of: $0).lowercased() }
+        for left in lhsPaths {
+            for right in rhsPaths {
+                if left == right || left.hasPrefix(right + "/") || right.hasPrefix(left + "/") {
+                    return true
+                }
+            }
+        }
+        if let rightID = PlatformFileIdentity.of(rhs.resolvingSymlinksInPath()) {
+            var ancestor = lhs.resolvingSymlinksInPath().standardizedFileURL
+            while true {
+                if PlatformFileIdentity.of(ancestor) == rightID { return true }
+                let parent = ancestor.deletingLastPathComponent()
+                if parent == ancestor || ancestor.pathComponents.count <= 1 { break }
+                ancestor = parent
+            }
+        }
+        if let leftID = PlatformFileIdentity.of(lhs.resolvingSymlinksInPath()) {
+            var ancestor = rhs.resolvingSymlinksInPath().standardizedFileURL
+            while true {
+                if PlatformFileIdentity.of(ancestor) == leftID { return true }
+                let parent = ancestor.deletingLastPathComponent()
+                if parent == ancestor || ancestor.pathComponents.count <= 1 { break }
+                ancestor = parent
+            }
+        }
+        return false
     }
 
     package static func isSelectableDirectory(_ directory: URL) -> Bool {

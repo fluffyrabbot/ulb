@@ -33,7 +33,8 @@ public enum LocalFileReadError: Error, LocalizedError, Equatable, Sendable {
 
 /// Detects iCloud Drive placeholders / dataless evicted files and requests non-blocking downloads.
 public enum FileAvailability: Sendable {
-    /// Returns true when the filesystem entry has the APFS/FileProvider `SF_DATALESS` flag set.
+    /// Returns true when the filesystem entry has the APFS/FileProvider `SF_DATALESS` flag
+    /// (Darwin) or `FILE_ATTRIBUTE_OFFLINE` (Windows) set.
     public static func hasDatalessFlag(_ url: URL) -> Bool {
         #if canImport(Darwin)
         url.withUnsafeFileSystemRepresentation { path -> Bool in
@@ -42,6 +43,8 @@ public enum FileAvailability: Sendable {
             guard lstat(path, &info) == 0 else { return false }
             return (info.st_flags & UInt32(SF_DATALESS)) != 0
         }
+        #elseif os(Windows)
+        SnapshotEntryCache.FileStat.of(url)?.hasDatalessFlag == true
         #else
         false
         #endif
@@ -53,6 +56,8 @@ public enum FileAvailability: Sendable {
         if hasDatalessFlag(url) { return true }
         let values = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
         return values?.ubiquitousItemDownloadingStatus == .notDownloaded
+        #elseif os(Windows)
+        hasDatalessFlag(url)
         #else
         false
         #endif
@@ -349,4 +354,69 @@ package enum FileCoordination: Sendable {
         try body(source, destination)
         #endif
     }
+}
+
+/// Root-scoped I/O execution router that keeps every external/mounted root isolated on its own
+/// dedicated worker threads (never sharing the 4-thread primary `LocalFileWorker.shared` pool)
+/// and refuses foreign-root I/O while the current thread holds the primary store lock.
+package final class RootIOExecutor: @unchecked Sendable {
+    package static let shared = RootIOExecutor()
+    package static let defaultExternalDeadline: TimeInterval = 15
+
+    #if canImport(Darwin)
+    private let lock = NSLock()
+    private var workersByBinding: [RootBindingID: LocalFileWorker] = [:]
+    #endif
+
+    package init() {}
+
+    /// Executes `body` under the local-only no-materialization contract on the appropriate lane:
+    /// - `bindingID == nil` (primary store): runs on `LocalFileWorker.shared`.
+    /// - `bindingID != nil` (mounted external root): refuses execution if the primary store lock
+    ///   is currently held on this thread, and dispatches onto an isolated per-binding worker pool.
+    package func perform<Value: Sendable>(
+        for bindingID: RootBindingID?,
+        deadline: TimeInterval? = nil,
+        _ body: @escaping @Sendable () throws -> Value
+    ) throws -> Value {
+        if let bindingID {
+            guard !StoreLock.isHoldingPrimaryLockOnCurrentThread else {
+                throw RootOperationError.rootUnavailable(
+                    bindingID: bindingID,
+                    reason: "Foreign-root I/O is forbidden while holding the primary store lock."
+                )
+            }
+            #if canImport(Darwin)
+            let worker = isolatedWorker(for: bindingID)
+            return try worker.perform(deadline: deadline ?? Self.defaultExternalDeadline, body)
+            #else
+            return try body()
+            #endif
+        }
+        #if canImport(Darwin)
+        return try LocalFileWorker.shared.perform(deadline: deadline ?? LocalFileWorker.deadline, body)
+        #else
+        return try body()
+        #endif
+    }
+
+    /// Drops the isolated worker reference when a mounted root is detached.
+    package func retire(bindingID: RootBindingID) {
+        #if canImport(Darwin)
+        lock.withLock {
+            _ = workersByBinding.removeValue(forKey: bindingID)
+        }
+        #endif
+    }
+
+    #if canImport(Darwin)
+    private func isolatedWorker(for bindingID: RootBindingID) -> LocalFileWorker {
+        lock.withLock {
+            if let existing = workersByBinding[bindingID] { return existing }
+            let created = LocalFileWorker(maximumThreadCount: 2)
+            workersByBinding[bindingID] = created
+            return created
+        }
+    }
+    #endif
 }

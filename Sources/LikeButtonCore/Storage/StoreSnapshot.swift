@@ -63,6 +63,17 @@ public struct StoreSnapshot: Sendable, Equatable {
     /// the system's words, as when its permissions keep the application out. Its items are
     /// missing from `items`, not gone. The store's own folder is named by an empty string.
     public let unreadableFolders: [String: String]
+    /// Explicit per-root scan completeness statuses (primary store plus any mounted roots).
+    public let rootCoverages: [RootCoverage]
+    /// Item IDs excluded from unique lookup/export/mutation due to case- or Unicode-equivalent collisions.
+    public let ambiguousItemIDs: Set<ItemID>
+
+    /// Whether every configured root and folder in this snapshot completed cleanly without truncation or collisions.
+    public var isComplete: Bool {
+        unreadableFolders.isEmpty
+            && ambiguousItemIDs.isEmpty
+            && rootCoverages.allSatisfy(\.isComplete)
+    }
 
     private let queryCache = QueryCache()
     let externalReactionIDs: Set<ReactionID>
@@ -79,13 +90,16 @@ public struct StoreSnapshot: Sendable, Equatable {
         rawSearchTextByID: [ItemID: String] = [:],
         foldedSearchTextByID: [ItemID: String] = [:],
         contentDigests: [ItemID: ContentDigest] = [:],
-        unreadableFolders: [String: String] = [:]
+        unreadableFolders: [String: String] = [:],
+        rootCoverages: [RootCoverage]? = nil,
+        ambiguousItemIDs: Set<ItemID> = []
     ) {
         self.init(
             reactions: reactions, groups: groups, items: items, fileSizes: fileSizes,
             modificationDates: modificationDates, datalessItems: datalessItems,
             rawSearchTextByID: rawSearchTextByID, foldedSearchTextByID: foldedSearchTextByID,
-            contentDigests: contentDigests, unreadableFolders: unreadableFolders, bodyStore: nil
+            contentDigests: contentDigests, unreadableFolders: unreadableFolders,
+            rootCoverages: rootCoverages, ambiguousItemIDs: ambiguousItemIDs, bodyStore: nil
         )
     }
 
@@ -100,6 +114,8 @@ public struct StoreSnapshot: Sendable, Equatable {
         foldedSearchTextByID: [ItemID: String] = [:],
         contentDigests: [ItemID: ContentDigest] = [:],
         unreadableFolders: [String: String] = [:],
+        rootCoverages: [RootCoverage]? = nil,
+        ambiguousItemIDs: Set<ItemID> = [],
         bodyStore: ItemStore?
     ) {
         self.reactions = reactions
@@ -113,6 +129,16 @@ public struct StoreSnapshot: Sendable, Equatable {
         self.foldedSearchTextByID = foldedSearchTextByID
         self.contentDigests = contentDigests
         self.unreadableFolders = unreadableFolders
+        self.rootCoverages = rootCoverages ?? [
+            RootCoverage(
+                bindingID: nil,
+                bindingGeneration: 0,
+                kind: .primary,
+                status: unreadableFolders.isEmpty ? .current : .failed,
+                reason: unreadableFolders.values.sorted().first
+            )
+        ]
+        self.ambiguousItemIDs = ambiguousItemIDs
         self.bodyStore = bodyStore
     }
 
@@ -141,6 +167,8 @@ public struct StoreSnapshot: Sendable, Equatable {
             && lhs.datalessItems == rhs.datalessItems
             && lhs.contentDigests == rhs.contentDigests
             && lhs.unreadableFolders == rhs.unreadableFolders
+            && lhs.rootCoverages == rhs.rootCoverages
+            && lhs.ambiguousItemIDs == rhs.ambiguousItemIDs
     }
 
     /// What each item is of (see `SubjectKey`).
@@ -168,6 +196,12 @@ extension ItemStore {
             }
         }
         let entries = itemRepository.readEntries(for: reactions, unreadableFolders: &unreadableFolders)
+        var detector = CanonicalCollisionDetector<Int>()
+        for (index, entry) in entries.enumerated() {
+            detector.insert(id: entry.item.id, value: index)
+        }
+        let detected = detector.finalize()
+
         var items: [Item] = []
         items.reserveCapacity(entries.count)
         var fileSizes: [ItemID: Int] = [:]
@@ -179,7 +213,7 @@ extension ItemStore {
         rawSearchTextByID.reserveCapacity(entries.count)
         var foldedSearchTextByID: [ItemID: String] = [:]
         foldedSearchTextByID.reserveCapacity(entries.count)
-        for entry in entries {
+        for entry in entries where !detected.ambiguousIDs.contains(entry.item.id) {
             let id = entry.item.id
             items.append(entry.item)
             if let fileSize = entry.fileSize { fileSizes[id] = fileSize }
@@ -188,6 +222,13 @@ extension ItemStore {
             rawSearchTextByID[id] = entry.rawSearchableText
             foldedSearchTextByID[id] = entry.foldedSearchableText
         }
+        let primaryCoverage = RootCoverage(
+            bindingID: nil,
+            bindingGeneration: 0,
+            kind: .primary,
+            status: unreadableFolders.isEmpty ? .current : .failed,
+            reason: unreadableFolders.values.sorted().first
+        )
         return StoreSnapshot(
             reactions: reactions,
             groups: groups,
@@ -199,6 +240,8 @@ extension ItemStore {
             foldedSearchTextByID: foldedSearchTextByID,
             contentDigests: digestingContent ? itemRepository.contentDigests() : [:],
             unreadableFolders: unreadableFolders,
+            rootCoverages: [primaryCoverage],
+            ambiguousItemIDs: detected.ambiguousIDs,
             bodyStore: self
         )
     }

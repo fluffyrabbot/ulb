@@ -191,14 +191,18 @@ package struct ReactionRepository: Sendable {
             let (emoji, title) = Reaction.parse(folderName: name)
             let identifier = record?.id ?? UniqueNameAllocator.reactionIdentifier(title: title, used: &used)
             let isDetachOnly: Bool
+            let isArchiveOnly: Bool
             switch loadDisplayRecord(of: folder) {
             case .loaded(let display):
                 isDetachOnly = display.detachOnly == true
+                isArchiveOnly = display.archiveOnly == true
             case .missing:
                 isDetachOnly = false
+                isArchiveOnly = false
             case .unavailable, .damaged:
                 // Fail closed: an unreadable or cloud-evicted display record never drops protection.
                 isDetachOnly = true
+                isArchiveOnly = false
             }
             reactions.append(Reaction(
                 id: identifier,
@@ -208,7 +212,8 @@ package struct ReactionRepository: Sendable {
                 hasImage: (try? FileManager.default.attributesOfItem(atPath: folder.appending(path: Self.reactionImageFileName).nativePath)[.type] as? FileAttributeType) == .typeRegular,
                 folderName: name,
                 externalIdentifier: record?.external,
-                isDetachOnly: isDetachOnly
+                isDetachOnly: isDetachOnly,
+                isArchiveOnly: isArchiveOnly
             ))
         }
         return (Self.ordered(reactions, by: reactionOrder()), needsRecordWrite)
@@ -374,19 +379,24 @@ package struct ReactionRepository: Sendable {
     }
 
     @discardableResult
-    func addReaction(emoji: String?, title: String, icon: ReactionIcon) throws -> Reaction {
+    func addReaction(
+        emoji: String?, title: String, icon: ReactionIcon, archiveOnly: Bool = false
+    ) throws -> Reaction {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
             try verifyReactionSetForMutation()
             let current = reactions()
-            if let problem = ReactionProblem.of(emoji: emoji, title: title, among: current) { throw problem }
+            if let problem = ReactionProblem.of(emoji: emoji, title: title, among: current, archiveOnly: archiveOnly) {
+                throw problem
+            }
             var used = Set(current.map(\.id))
             let trimmed = title.trimmingCharacters(in: .whitespaces)
             let reaction = Reaction(
                 id: UniqueNameAllocator.addedReactionIdentifier(used: &used),
                 emoji: emoji,
                 title: trimmed,
-                icon: icon
+                icon: icon,
+                isArchiveOnly: archiveOnly
             )
             let createdFolder = folder(of: reaction)
             do {
@@ -396,6 +406,17 @@ package struct ReactionRepository: Sendable {
             }
             do {
                 try writeRecord(of: reaction)
+                if archiveOnly {
+                    let display = StoreCodec.ReactionDisplayRecord(
+                        version: Self.reactionDisplayRecordVersion,
+                        archiveOnly: true
+                    )
+                    try FileCoordination.write(
+                        try StoreCodec.encoder.encode(display),
+                        to: reactionDisplayFile(in: createdFolder),
+                        coordinate: FileAvailability.isUbiquitous(rootDirectory)
+                    )
+                }
                 try writeReactionOrder(current.map(\.id) + [reaction.id])
             } catch {
                 try? FileManager.default.removeItem(at: createdFolder)
@@ -412,14 +433,17 @@ package struct ReactionRepository: Sendable {
             let current = reactions()
             let existing = try currentReaction(edited.id, among: current)
             try verifyRecordForMutation(of: folder(of: existing))
-            if let problem = ReactionProblem.of(emoji: edited.emoji, title: edited.title, among: current, excluding: edited.id) {
+            if let problem = ReactionProblem.of(
+                emoji: edited.emoji, title: edited.title, among: current, excluding: edited.id,
+                archiveOnly: existing.isArchiveOnly
+            ) {
                 throw problem
             }
             let title = edited.title.trimmingCharacters(in: .whitespaces)
             var updated = Reaction(
                 id: existing.id, emoji: edited.emoji, title: title, icon: edited.icon,
                 hasImage: existing.hasImage, folderName: existing.folderName, externalIdentifier: existing.externalIdentifier,
-                isDetachOnly: existing.isDetachOnly
+                isDetachOnly: existing.isDetachOnly, isArchiveOnly: existing.isArchiveOnly
             )
             let name = Reaction.folderName(emoji: edited.emoji, title: title)
             if name != existing.folderName {
@@ -463,18 +487,44 @@ package struct ReactionRepository: Sendable {
             var record = try verifyDisplayRecordForMutation(of: folder)
                 ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
             record.detachOnly = detachOnly ? true : nil
-            let file = reactionDisplayFile(in: folder)
-            if record.detachOnly == nil && record.detached == nil && record.unknownFields.isEmpty {
-                if FileManager.default.fileExists(atPath: file.nativePath) {
-                    try FileManager.default.removeItem(at: file)
+            try writeOrRemoveDisplayRecord(record, in: folder)
+        }
+    }
+
+    func setArchiveOnly(_ archiveOnly: Bool, of identifier: ReactionID) throws {
+        try lock.ensureNotBeingMoved()
+        try lock.withLock {
+            let current = reactions()
+            let reaction = try currentReaction(identifier, among: current)
+            guard !reaction.isExternal else { return }
+            if archiveOnly {
+                if reaction.isPinnedToButton, current.filter(\.isPinnedToButton).count <= 1 {
+                    throw StoreError.lastReaction
                 }
-            } else {
-                try FileCoordination.write(
-                    try StoreCodec.encoder.encode(record),
-                    to: file,
-                    coordinate: FileAvailability.isUbiquitous(rootDirectory)
-                )
+            } else if reaction.isArchiveOnly, current.filter(\.isPinnedToButton).count >= Reaction.maximumCount {
+                throw ReactionProblem.tooMany
             }
+            let folder = folder(of: reaction)
+            try verifyRecordForMutation(of: folder)
+            var record = try verifyDisplayRecordForMutation(of: folder)
+                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+            record.archiveOnly = archiveOnly ? true : nil
+            try writeOrRemoveDisplayRecord(record, in: folder)
+        }
+    }
+
+    private func writeOrRemoveDisplayRecord(_ record: StoreCodec.ReactionDisplayRecord, in folder: URL) throws {
+        let file = reactionDisplayFile(in: folder)
+        if record.detachOnly == nil && record.detached == nil && record.archiveOnly == nil && record.unknownFields.isEmpty {
+            if FileManager.default.fileExists(atPath: file.nativePath) {
+                try FileManager.default.removeItem(at: file)
+            }
+        } else {
+            try FileCoordination.write(
+                try StoreCodec.encoder.encode(record),
+                to: file,
+                coordinate: FileAvailability.isUbiquitous(rootDirectory)
+            )
         }
     }
 
@@ -488,7 +538,9 @@ package struct ReactionRepository: Sendable {
             try verifyReactionSetForMutation()
             let current = reactions()
             let reaction = try currentReaction(identifier, among: current)
-            guard reaction.isExternal || current.filter({ !$0.isExternal }).count > 1 else { throw StoreError.lastReaction }
+            guard reaction.isExternal || reaction.isArchiveOnly || current.filter(\.isPinnedToButton).count > 1 else {
+                throw StoreError.lastReaction
+            }
             let targetFolder = folder(of: reaction)
             let existingDisplay = try verifyDisplayRecordForMutation(of: targetFolder)
             let isDetachOnly = reaction.isDetachOnly || existingDisplay?.detachOnly == true

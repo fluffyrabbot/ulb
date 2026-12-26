@@ -20,9 +20,27 @@ package struct StoreLock: Sendable {
         self.rootDirectory = rootDirectory
     }
 
+    private static let primaryLockDepthKey = "com.memorysynchub.universal-like-button.primaryStoreLockDepth"
+
+    /// Whether the current thread holds the primary store lock. Used by `RootIOExecutor`
+    /// to prevent foreign-root I/O from ever running while the primary store lock is held.
+    package static var isHoldingPrimaryLockOnCurrentThread: Bool {
+        ((Thread.current.threadDictionary[primaryLockDepthKey] as? Int) ?? 0) > 0
+    }
+
     func withLock<Result>(_ body: () throws -> Result) throws -> Result {
         try FileLock.withLock(at: storeLockFile) {
             try ensureNotBeingMoved()
+            let dict = Thread.current.threadDictionary
+            let previous = (dict[Self.primaryLockDepthKey] as? Int) ?? 0
+            dict[Self.primaryLockDepthKey] = previous + 1
+            defer {
+                if previous == 0 {
+                    dict.removeObject(forKey: Self.primaryLockDepthKey)
+                } else {
+                    dict[Self.primaryLockDepthKey] = previous
+                }
+            }
             return try body()
         }
     }

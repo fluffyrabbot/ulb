@@ -368,7 +368,7 @@ package struct BrowserRequestDispatcher: Sendable {
         }
 
         mixField(style.rawValue)
-        for reaction in reactions where !reaction.isExternal {
+        for reaction in reactions.filter(\.isPinnedToButton).prefix(Reaction.maximumCount) {
             mixField(reaction.id.rawValue)
             mixField(reaction.title)
             mixField(reaction.emoji ?? "")
@@ -451,8 +451,9 @@ package struct BrowserRequestDispatcher: Sendable {
     }
 
     private func browserReactions(from reactions: [Reaction], style: SymbolStyle, in store: ItemStore) -> [BrowserReaction] {
-        // The browser offers the reactions of the button; an external one is given on its site.
-        reactions.filter { !$0.isExternal }.map { reaction in
+        // The browser offers the pinned button reactions (up to 9); archive-only buckets and
+        // external reactions do not occupy button/toolbar slots.
+        reactions.filter(\.isPinnedToButton).prefix(Reaction.maximumCount).map { reaction in
             let picture: String?
             switch ReactionFace.of(reaction, style: style, store: store) {
             case .picture(let file):

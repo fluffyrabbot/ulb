@@ -273,8 +273,28 @@ package enum StoreCommand {
             }
         }
         do {
-            let count = try ItemExport.write(itemStore, to: output, enrichment: capabilities.enrichment)
-            writeError("Exported \(count) \(count == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).", to: errorOutput)
+            let report = try ItemExport.writeDetailed(itemStore, to: output, enrichment: capabilities.enrichment)
+            writeError(
+                "Exported \(report.exportedCount) \(report.exportedCount == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).",
+                to: errorOutput
+            )
+            guard report.isComplete else {
+                var issues: [String] = []
+                if report.skippedCount > 0 {
+                    issues.append("\(report.skippedCount) skipped")
+                }
+                if !report.unreadableFolders.isEmpty {
+                    issues.append("\(report.unreadableFolders.count) unreadable folder(s)")
+                }
+                if !report.incompleteRoots.isEmpty {
+                    issues.append("\(report.incompleteRoots.count) incomplete root(s)")
+                }
+                if report.ambiguousItemCount > 0 {
+                    issues.append("\(report.ambiguousItemCount) colliding filename(s)")
+                }
+                writeError("Export was incomplete: \(issues.joined(separator: ", ")).", to: errorOutput)
+                return 2
+            }
             return 0
         } catch {
             writeError("The items could not be exported: \(error.localizedDescription)", to: errorOutput)

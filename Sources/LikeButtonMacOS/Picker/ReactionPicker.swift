@@ -61,7 +61,7 @@ final class ReactionPicker {
             chosen = []
             stage = .templates
         } else {
-            chosen = ReactionSet(of: catalog.reactions).entries
+            chosen = ReactionSet(of: catalog.buttonReactions).entries
             stage = .entries
         }
     }
@@ -236,7 +236,9 @@ final class ReactionPicker {
         return change.order.enumerated().compactMap { index, identifier in
             // An identifier of the order is a reaction the store has, or an entry it gains.
             let entry = index < standing.count ? standing[index] : nil
-            guard let reaction = catalog.reaction(identifier) ?? entry?.reaction else { return nil }
+            guard let reaction = catalog.reaction(identifier) ?? entry?.reaction,
+                  !reaction.isArchiveOnly
+            else { return nil }
             return Cell(reaction: reaction, entry: entry)
         }
     }

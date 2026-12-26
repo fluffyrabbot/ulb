@@ -899,9 +899,24 @@ package struct ModelContextServer: Sendable {
                     transcriptText: texts?.transcriptText
                 )
                 : nil
-            return pack.allows(item, additionalText: extraText)
+            let mountedGenerations = (try? resolveStore().store.mountedRootGenerations) ?? [:]
+            return pack.allows(item, additionalText: extraText, rootBindingGenerations: mountedGenerations)
         }
         let allowedItemIDs = Set(allowedItems.map(\.id))
+        let allowedFolderNames = Set(allowedReactions.map(\.folderName))
+        let scopedUnreadable = snapshot.unreadableFolders.filter { key, _ in
+            key.isEmpty || allowedFolderNames.contains(key)
+        }
+        let scopedCoverages = snapshot.rootCoverages.filter { coverage in
+            guard let bindingID = coverage.bindingID else { return true }
+            return allowedReactions.contains { reaction in
+                pack.allowsMountedRoot(
+                    bindingID: bindingID,
+                    generation: coverage.bindingGeneration,
+                    reactionID: reaction.id
+                )
+            }
+        }
         return StoreSnapshot(
             reactions: allowedReactions,
             groups: allowedGroups,
@@ -911,7 +926,9 @@ package struct ModelContextServer: Sendable {
             datalessItems: snapshot.datalessItems.intersection(allowedItemIDs),
             rawSearchTextByID: snapshot.rawSearchTextByID.filter { allowedItemIDs.contains($0.key) },
             foldedSearchTextByID: snapshot.foldedSearchTextByID.filter { allowedItemIDs.contains($0.key) },
-            contentDigests: snapshot.contentDigests.filter { allowedItemIDs.contains($0.key) }
+            contentDigests: snapshot.contentDigests.filter { allowedItemIDs.contains($0.key) },
+            unreadableFolders: scopedUnreadable,
+            rootCoverages: scopedCoverages
         )
     }
 
@@ -1001,6 +1018,8 @@ package struct ModelContextServer: Sendable {
     struct ReactionList: Encodable {
         var reactions: [ReactionSummary]
         var groups: [GroupSummary]
+        var unreadableFolders: [String: String]? = nil
+        var incompleteRoots: [RootCoverage]? = nil
     }
 
     struct SessionReactionCount: Encodable {
@@ -1069,6 +1088,8 @@ package struct ModelContextServer: Sendable {
         var items: [ItemSearchHit]
         var isTruncated: Bool?
         var coverage: SearchCoverageSummary?
+        var unreadableFolders: [String: String]? = nil
+        var incompleteRoots: [RootCoverage]? = nil
     }
 
     private struct RelatedItemSummary: Encodable {
@@ -1138,9 +1159,16 @@ package struct ModelContextServer: Sendable {
                     members: group.members.map { .init($0.rawValue) }
                 )
             }
-            return ReactionList(reactions: summaries, groups: groups)
+            let incompleteRoots = scoped.rootCoverages.filter { !$0.isComplete }
+            return ReactionList(
+                reactions: summaries,
+                groups: groups,
+                unreadableFolders: scoped.unreadableFolders.isEmpty ? nil : scoped.unreadableFolders,
+                incompleteRoots: incompleteRoots.isEmpty ? nil : incompleteRoots
+            )
         }
         let reactions = store.reactions()
+        var unreadableFolders: [String: String] = [:]
         let summaries = reactions.map { reaction -> ReactionSummary in
             let itemCount: Int?
             let unreadableReason: String?
@@ -1150,6 +1178,7 @@ package struct ModelContextServer: Sendable {
             } catch {
                 itemCount = nil
                 unreadableReason = error.localizedDescription
+                unreadableFolders[reaction.folderName] = error.localizedDescription
             }
             return ReactionSummary(
                 identifier: .init(reaction.id.rawValue),
@@ -1168,7 +1197,11 @@ package struct ModelContextServer: Sendable {
                 members: group.members.map { .init($0.rawValue) }
             )
         }
-        return ReactionList(reactions: summaries, groups: groups)
+        return ReactionList(
+            reactions: summaries,
+            groups: groups,
+            unreadableFolders: unreadableFolders.isEmpty ? nil : unreadableFolders
+        )
     }
 
     private func sessions(
@@ -1376,11 +1409,14 @@ package struct ModelContextServer: Sendable {
             enrichment: capabilities.enrichment,
             indexStatus: activePack == nil ? capabilities.enrichment.indexStatus : nil
         )
+        let incompleteRoots = snapshot.rootCoverages.filter { !$0.isComplete }
         return ItemList(
             total: result.totalCount,
             offset: offset,
             items: page,
-            coverage: coverage.hasGaps ? coverage : nil
+            coverage: coverage.hasGaps ? coverage : nil,
+            unreadableFolders: snapshot.unreadableFolders.isEmpty ? nil : snapshot.unreadableFolders,
+            incompleteRoots: incompleteRoots.isEmpty ? nil : incompleteRoots
         )
     }
 

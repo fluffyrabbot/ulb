@@ -123,9 +123,19 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
     }
 
     /// The files Quick Look shows: those of the selected items, in the order shown, and
-    /// of a selected stack every file of it.
-    private var previewFiles: [URL] {
-        history.stackedItems(of: history.selectedItems).map { history.store.fileURL(of: $0) }
+    /// of a selected stack every file of it, excluding untrusted web archives/HTML files
+    /// (`PreviewSafety`) so Quick Look never executes embedded scripts or loads external assets.
+    var previewFiles: [URL] {
+        Self.previewFiles(for: history.stackedItems(of: history.selectedItems), in: history.store)
+    }
+
+    static func previewFiles(for items: [Item], in store: ItemStore) -> [URL] {
+        items.compactMap { item in
+            guard !PreviewSafety.isExcludedFromSystemPreview(item: item) else { return nil }
+            let url = store.fileURL(of: item)
+            guard !PreviewSafety.isExcludedFromSystemPreview(url: url) else { return nil }
+            return url
+        }
     }
 
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {

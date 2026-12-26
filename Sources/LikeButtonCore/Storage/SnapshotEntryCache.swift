@@ -25,17 +25,29 @@ import CWindowsSystem
 /// Nothing is ever written inside the store directory: the folders remain the sole source of truth.
 package final class SnapshotEntryCache: @unchecked Sendable {
     package struct Key: Hashable, Sendable {
+        package let partition: RootPartitionKey
         package let reactionID: ReactionID
         package let folderName: String
         package let fileName: String
 
-        package init(reactionID: ReactionID, folderName: String, fileName: String) {
+        package init(
+            partition: RootPartitionKey = .primary,
+            reactionID: ReactionID,
+            folderName: String,
+            fileName: String
+        ) {
+            self.partition = partition
             self.reactionID = reactionID
             self.folderName = folderName
             self.fileName = fileName
         }
 
-        package init(reactionID: ReactionID, relativePath: String) {
+        package init(
+            partition: RootPartitionKey = .primary,
+            reactionID: ReactionID,
+            relativePath: String
+        ) {
+            self.partition = partition
             self.reactionID = reactionID
             if let slash = relativePath.firstIndex(of: "/") {
                 self.folderName = String(relativePath[..<slash])
@@ -326,24 +338,82 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         }
     }
 
-    /// Replaces the cache contents with the entries seen during the latest snapshot pass,
-    /// pruning any keys for files that were deleted, moved, or renamed.
+    /// Replaces the cache contents for the primary partition with the entries seen during
+    /// the latest snapshot pass, pruning deleted primary files while preserving mounted partitions.
     package func replaceAll(with updatedEntries: [Key: Entry], from previous: UInt64, changed: Bool = true) {
         lock.withLock {
             guard revision == previous else { return }
             revision &+= 1
             if changed, cacheDirectory != nil {
-                for (key, entry) in updatedEntries {
+                for (key, entry) in updatedEntries where key.partition == .primary {
                     if let old = entries[key], old.fingerprint == entry.fingerprint,
                        old.isDataless == entry.isDataless { continue }
                     updateSegmentKeyLocked(key, external: false, present: true)
                 }
-                for key in entries.keys where updatedEntries[key] == nil {
+                for key in entries.keys where key.partition == .primary && updatedEntries[key] == nil {
                     updateSegmentKeyLocked(key, external: false, present: false)
                 }
                 schedulePersistLocked()
             }
-            entries = updatedEntries
+            var merged = updatedEntries
+            for (key, entry) in entries where key.partition != .primary && merged[key] == nil {
+                merged[key] = entry
+            }
+            entries = merged
+        }
+    }
+
+    /// Reconciles one root partition (`primary` or `.mounted(bindingID, generation)`).
+    /// Entries belonging to the partition are pruned ONLY when `coverage == .current`,
+    /// ensuring offline, denied, scanning, stale, or truncated roots never lose cached entries.
+    package func reconcilePartition(
+        _ partition: RootPartitionKey,
+        coverage: RootCoverageStatus,
+        updates: [Key: Entry],
+        from previous: UInt64
+    ) {
+        lock.withLock {
+            guard revision == previous else { return }
+            revision &+= 1
+            var changed = false
+            for (key, entry) in updates where key.partition == partition {
+                if let existing = entries[key],
+                   existing.fingerprint == entry.fingerprint,
+                   existing.isDataless == entry.isDataless
+                {
+                    continue
+                }
+                entries[key] = entry
+                if partition == .primary, cacheDirectory != nil {
+                    updateSegmentKeyLocked(key, external: false, present: true)
+                }
+                changed = true
+            }
+            if coverage == .current {
+                let staleKeys = entries.keys.filter { $0.partition == partition && updates[$0] == nil }
+                for key in staleKeys {
+                    entries.removeValue(forKey: key)
+                    if partition == .primary, cacheDirectory != nil {
+                        updateSegmentKeyLocked(key, external: false, present: false)
+                    }
+                    changed = true
+                }
+            }
+            if changed, partition == .primary, cacheDirectory != nil {
+                schedulePersistLocked()
+            }
+        }
+    }
+
+    /// Removes all cached entries owned by any generation of `bindingID` (called on detach or rebind).
+    package func invalidatePartition(bindingID: RootBindingID) {
+        lock.withLock {
+            let matching = entries.keys.filter { $0.partition.bindingID == bindingID }
+            guard !matching.isEmpty else { return }
+            revision &+= 1
+            for key in matching {
+                entries.removeValue(forKey: key)
+            }
         }
     }
 
@@ -358,7 +428,9 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                       entry.contentDigest != taken.digest
                 else { continue }
                 entries[key] = entry.with(contentDigest: taken.digest)
-                if cacheDirectory != nil { updateSegmentKeyLocked(key, external: false, present: true) }
+                if key.partition == .primary, cacheDirectory != nil {
+                    updateSegmentKeyLocked(key, external: false, present: true)
+                }
                 didChange = true
             }
             guard didChange else { return }

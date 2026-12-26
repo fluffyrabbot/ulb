@@ -66,12 +66,16 @@ extension ItemRepository {
     func contentDigests() -> [ItemID: ContentDigest] {
         let (_, cached) = snapshotCache.snapshotEntries()
         var countsBySize: [Int: Int] = [:]
-        for entry in cached.values where Self.isDigestedWhenAsLargeAsAnother(entry) {
+        for entry in cached.values
+            where Self.isDigestedWhenAsLargeAsAnother(entry)
+                && rootAuthorization.capabilities(for: entry.item.id).allowsAutoDigesting
+        {
             countsBySize[entry.fileSize ?? 0, default: 0] += 1
         }
         var digests: [ItemID: ContentDigest] = [:]
         var taken: [SnapshotEntryCache.Key: (fingerprint: SnapshotEntryCache.FileFingerprint, digest: ContentDigest)] = [:]
         for (key, entry) in cached {
+            guard rootAuthorization.capabilities(for: entry.item.id).allowsAutoDigesting else { continue }
             if let digest = entry.contentDigest {
                 digests[entry.item.id] = digest
                 continue
@@ -169,10 +173,18 @@ extension ItemRepository {
         _ = readEntries(for: reactionList)
         _ = contentDigests()
         let (_, cached) = snapshotCache.snapshotEntries()
-        var keysByContent: [ContentAndSize: [SnapshotEntryCache.Key]] = [:]
+        var keysByContent: [VolumeContentAndSize: [SnapshotEntryCache.Key]] = [:]
         for (key, entry) in cached {
-            guard let digest = entry.contentDigest, !entry.isDataless else { continue }
-            keysByContent[ContentAndSize(digest: digest, byteCount: entry.fingerprint.fileSize), default: []].append(key)
+            guard let digest = entry.contentDigest,
+                  !entry.isDataless,
+                  rootAuthorization.capabilities(for: entry.item.id).allowsStorageSharing
+            else { continue }
+            let bucket = VolumeContentAndSize(
+                deviceID: entry.fingerprint.deviceID,
+                digest: digest,
+                byteCount: entry.fingerprint.fileSize
+            )
+            keysByContent[bucket, default: []].append(key)
         }
         return try lock.withStagingDirectory { staging in
             for (content, keys) in keysByContent where keys.count > 1 {
@@ -239,21 +251,25 @@ extension ItemRepository {
             return report
         }
         var seen: Set<ItemID> = []
-        let candidates: [(item: Item, file: URL, byteCount: Int64)] = items.compactMap { item in
-            guard seen.insert(item.id).inserted else { return nil }
-            let file = rootDirectory.appending(path: item.id.rawValue, directoryHint: .notDirectory)
+        let candidates: [(item: Item, file: URL, deviceID: Int64, byteCount: Int64)] = items.compactMap { item in
+            guard seen.insert(item.id).inserted,
+                  rootAuthorization.capabilities(for: item.id).allowsStorageSharing,
+                  let file = try? validatedFileURL(of: item)
+            else { return nil }
             guard !FileAvailability.isDataless(file),
                   let fingerprint = SnapshotEntryCache.FileFingerprint.of(file),
                   fingerprint.fileSize > 0
             else { return nil }
-            return (item, file, fingerprint.fileSize)
+            return (item, file, fingerprint.deviceID, fingerprint.fileSize)
         }
-        var bySize: [Int64: [(item: Item, file: URL)]] = [:]
+        var byVolumeAndSize: [VolumeAndSize: [(item: Item, file: URL)]] = [:]
         for candidate in candidates {
-            bySize[candidate.byteCount, default: []].append((candidate.item, candidate.file))
+            byVolumeAndSize[VolumeAndSize(deviceID: candidate.deviceID, byteCount: candidate.byteCount), default: []]
+                .append((candidate.item, candidate.file))
         }
         return try lock.withStagingDirectory { staging in
-            for (byteCount, group) in bySize where group.count > 1 {
+            for (bucket, group) in byVolumeAndSize where group.count > 1 {
+                let byteCount = bucket.byteCount
                 var originals: [URL] = []
                 for entry in group.sorted(by: { $0.item.id.rawValue < $1.item.id.rawValue }) {
                     var isDuplicate = false
@@ -313,8 +329,14 @@ extension ItemRepository {
         return false
     }
 
-    private struct ContentAndSize: Hashable {
+    private struct VolumeContentAndSize: Hashable {
+        let deviceID: Int64
         let digest: ContentDigest
+        let byteCount: Int64
+    }
+
+    private struct VolumeAndSize: Hashable {
+        let deviceID: Int64
         let byteCount: Int64
     }
 

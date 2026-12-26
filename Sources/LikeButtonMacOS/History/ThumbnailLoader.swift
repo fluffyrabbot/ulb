@@ -247,6 +247,9 @@ final class ThumbnailLoader {
     }
 
     private func isUnavailable(_ file: URL) -> Bool {
+        if PreviewSafety.isExcludedFromSystemPreview(url: file) {
+            return true
+        }
         guard let metadata = SnapshotEntryCache.FileStat.of(file), !metadata.isDirectory, !metadata.hasDatalessFlag else {
             return true
         }
@@ -359,6 +362,7 @@ final class ThumbnailLoader {
     }
 
     private static func defaultGenerate(of file: URL, side: CGFloat, scale: CGFloat) async -> LoadedThumbnail? {
+        guard !PreviewSafety.isExcludedFromSystemPreview(url: file) else { return nil }
         let isPicture = isPictureFile(file)
         if isPicture, let scaled = await scaledCGImage(of: file, pixels: Int(side * scale)) {
             return Task.isCancelled ? nil : LoadedThumbnail(image: NSImage(cgImage: scaled.cgImage, size: .zero), ink: scaled.ink)

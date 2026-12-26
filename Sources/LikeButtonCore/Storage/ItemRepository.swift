@@ -21,6 +21,7 @@ package struct ItemRepository: Sendable {
     let isFileDataless: @Sendable (URL) -> Bool
     let usesDefaultDatalessCheck: Bool
     let snapshotCache: SnapshotEntryCache
+    let rootAuthorization: RootAuthorization
 
     init(
         rootDirectory: URL,
@@ -29,7 +30,8 @@ package struct ItemRepository: Sendable {
         moveToTrash: @escaping @Sendable (URL) throws -> URL?,
         isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless,
         usesDefaultDatalessCheck: Bool = false,
-        snapshotCache: SnapshotEntryCache = SnapshotEntryCache()
+        snapshotCache: SnapshotEntryCache = SnapshotEntryCache(),
+        rootAuthorization: RootAuthorization = .primaryOnly
     ) {
         self.rootDirectory = rootDirectory
         self.lock = lock
@@ -38,6 +40,7 @@ package struct ItemRepository: Sendable {
         self.isFileDataless = isFileDataless
         self.usesDefaultDatalessCheck = usesDefaultDatalessCheck
         self.snapshotCache = snapshotCache
+        self.rootAuthorization = rootAuthorization
     }
 
     @discardableResult
@@ -759,6 +762,8 @@ package struct ItemRepository: Sendable {
     /// a UUID made from the item's name and capture date, which changes if the item moves.
     func ensureItemUUID(for item: Item) -> UUID? {
         if let existing = itemUUID(of: item) { return existing }
+        // Never write extended attributes or synthesize metadata into read-only library roots.
+        guard rootAuthorization.capabilities(for: item.id).allowsMetadataMutation else { return nil }
         guard let file = try? validatedFileURL(of: item),
               !isFileDataless(file),
               !FileAvailability.hasCloudPlaceholder(for: file)
@@ -814,22 +819,14 @@ package struct ItemRepository: Sendable {
     }
 
     func validatedFileURL(of item: Item, requireExisting: Bool = true) throws -> URL {
-        let parts = item.id.rawValue.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 2,
-              parts.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") })
-        else {
+        guard let locator = ItemLocator(itemID: item.id) else {
             throw CocoaError(.fileReadInvalidFileName)
         }
-        let file = rootDirectory
-            .appending(path: parts[0], directoryHint: .isDirectory)
-            .appending(path: parts[1], directoryHint: .notDirectory)
-        try VerifiedPath.ensureDirectory(file.deletingLastPathComponent())
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: file.nativePath)
-            guard let type = attributes[.type] as? FileAttributeType, type == .typeRegular || type == .typeDirectory
-            else { throw CocoaError(.fileReadInvalidFileName) }
-        } catch CocoaError.fileReadNoSuchFile where !requireExisting { }
-        return file
+        return try locator.resolveURL(
+            primaryRoot: rootDirectory,
+            mountedRoot: rootAuthorization.rootDirectory(for:),
+            requireExisting: requireExisting
+        )
     }
 
     func payloadFileURL(of item: Item) -> URL? {
@@ -841,6 +838,7 @@ package struct ItemRepository: Sendable {
 
     @discardableResult
     func move(_ item: Item, to reactionIdentifier: ReactionID) throws -> Item {
+        try rootAuthorization.requireDestructiveMutation(for: item.id, operation: "move items")
         return try lock.withLock {
             let destination = try reactions.currentReaction(reactionIdentifier, among: reactions.reactions())
             guard item.reactionIdentifier != destination.id else { return item }
@@ -882,8 +880,12 @@ package struct ItemRepository: Sendable {
         guard fileManager.fileExists(atPath: file.path(percentEncoded: false)) else { throw StoreError.fileNotFound(file) }
         return try lock.withStagingDirectory { staging in
             let copied = staging.appending(path: file.lastPathComponent)
-            // The copy holds what the item holds, so the two keep it once where they can.
-            try VerifiedPath.copyEntry(file, to: copied, sharingStorage: true)
+            // Copy-on-write storage sharing is restricted to roots whose capabilities permit it.
+            try VerifiedPath.copyEntry(
+                file,
+                to: copied,
+                sharingStorage: rootAuthorization.capabilities(for: item.id).allowsStorageSharing
+            )
             let linkURL: URL? = if case .link(let url) = item.payload { url } else { nil }
             let record = StoreCodec.Record(
                 version: StoreCodec.recordVersion,
@@ -910,21 +912,22 @@ package struct ItemRepository: Sendable {
 
     @discardableResult
     func remove(_ item: Item) throws -> URL? {
-        try lock.withLock { try moveToTrash(validatedFileURL(of: item)) }
+        try rootAuthorization.requireDestructiveMutation(for: item.id, operation: "trash items")
+        return try lock.withLock { try moveToTrash(validatedFileURL(of: item)) }
     }
 
     @discardableResult
     func restore(_ item: Item, from trashed: URL) throws -> Item {
+        try rootAuthorization.requireWrite(for: item.id, operation: "restore items")
         return try lock.withLock {
             let reaction = try reactions.currentReaction(item.reactionIdentifier, among: reactions.reactions())
             guard FileManager.default.fileExists(atPath: trashed.path(percentEncoded: false)) else {
                 throw StoreError.fileNotFound(trashed)
             }
-            let parts = item.id.rawValue.components(separatedBy: "/")
-            guard parts.count == 2, parts.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") }) else {
+            guard let locator = ItemLocator(itemID: item.id), !locator.isMounted else {
                 throw CocoaError(.fileReadInvalidFileName)
             }
-            let name = parts[1]
+            let name = locator.fileName
             let placed = try move(trashed, of: item, into: reaction, named: name)
             Trash.discardRecord(of: trashed)
             return try self.item(at: placed, reaction: reaction)

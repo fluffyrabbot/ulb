@@ -66,8 +66,15 @@ final class ReactionCatalog {
         rebuildLookup()
     }
 
-    /// The reactions the button holds.
-    var buttonReactions: [Reaction] { Array(reactions.prefix(Reaction.maximumCount)) }
+    /// The reactions pinned to the floating button (at most `Reaction.maximumCount`).
+    var buttonReactions: [Reaction] {
+        Array(reactions.filter(\.isPinnedToButton).prefix(Reaction.maximumCount))
+    }
+
+    /// Non-external buckets kept in History and menus without occupying a button slot.
+    var archiveOnlyReactions: [Reaction] {
+        reactions.filter(\.isArchiveOnly)
+    }
 
     func observe(_ observer: @escaping () -> Void) {
         observers.append(observer)
@@ -166,19 +173,35 @@ final class ReactionCatalog {
         return nil
     }
 
-    /// Adds a reaction with a title no other reaction has, and an emoji and icon, last.
+    /// Adds a reaction (or an archive-only bucket) with a title no other reaction has, last.
     @discardableResult
-    func addReaction() -> Reaction? {
+    func addReaction(archiveOnly: Bool = false) -> Reaction? {
         let titles = Set((reactions + externalReactions).map { $0.title.lowercased() })
-        var title = "New Reaction"
+        let baseTitle = archiveOnly ? "Archive Bucket" : "New Reaction"
+        var title = baseTitle
         var number = 2
         while titles.contains(title.lowercased()) {
-            title = "New Reaction \(number)"
+            title = "\(baseTitle) \(number)"
             number += 1
         }
         let tints = ReactionTint.allCases
-        let icon = ReactionIcon(name: "mood-smile", tint: tints[reactions.count % tints.count])
-        return edit { try store.addReaction(emoji: "🙂", title: title, icon: icon) }
+        let icon = ReactionIcon(
+            name: archiveOnly ? "folder" : "mood-smile",
+            tint: tints[reactions.count % tints.count]
+        )
+        return edit {
+            try store.addReaction(
+                emoji: archiveOnly ? "🗂️" : "🙂",
+                title: title,
+                icon: icon,
+                archiveOnly: archiveOnly
+            )
+        }
+    }
+
+    /// Toggles whether a reaction occupies a floating button slot or acts as an archive-only bucket.
+    func setArchiveOnly(_ archiveOnly: Bool, of reaction: Reaction) {
+        edit { try store.setArchiveOnly(archiveOnly, of: reaction.id) }
     }
 
     /// Gives the store a set of reactions (see `ItemStore.apply(_:)`) and returns what
@@ -287,7 +310,13 @@ final class ReactionCatalog {
     /// The problem renaming or re-emojiing a reaction would have, or nil when it can be done.
     func problem(emoji: String?, title: String, of reaction: Reaction) -> ReactionProblem? {
         // An external reaction's title is taken too: two folders cannot have one name.
-        ReactionProblem.of(emoji: emoji, title: title, among: reactions + externalReactions, excluding: reaction.id)
+        ReactionProblem.of(
+            emoji: emoji,
+            title: title,
+            among: reactions + externalReactions,
+            excluding: reaction.id,
+            archiveOnly: reaction.isArchiveOnly
+        )
     }
 
     func update(_ reaction: Reaction) {

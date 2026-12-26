@@ -30,10 +30,11 @@ public struct ReactionSetChange: Equatable, Sendable {
     /// the reaction is never removed). A set with no entry changes nothing,
     /// and neither does one that would leave the button without a reaction.
     public init(applying set: ReactionSet, to reactions: [Reaction], itemCount: (Reaction) -> Int?) {
-        let own = reactions.filter { !$0.isExternal }
+        let pinned = reactions.filter(\.isPinnedToButton)
+        let archiveOnly = reactions.filter(\.isArchiveOnly)
         let externals = reactions.filter(\.isExternal)
         guard !set.entries.isEmpty else {
-            self.init(added: [], omitted: [], removed: [], order: own.map(\.id), isEmpty: true)
+            self.init(added: [], omitted: [], removed: [], order: (pinned + archiveOnly).map(\.id), isEmpty: true)
             return
         }
 
@@ -41,33 +42,34 @@ public struct ReactionSetChange: Equatable, Sendable {
             reaction.id == entry.id || Reaction.isSameTitle(reaction.title, entry.reaction.title)
         }
         // The store's reaction that stands for each entry of the set, by identifier
-        // before title, each reaction for one entry alone.
+        // before title, each reaction for one entry alone. Archive-only buckets are preserved
+        // untouched and never removed by applying a button preset.
         var held: [Int: Reaction] = [:]
         var holding = Set<ReactionID>()
         for entry in set.entries {
-            let candidates = own.filter { !holding.contains($0.id) }
+            let candidates = pinned.filter { !holding.contains($0.id) }
             guard let reaction = candidates.first(where: { $0.id == entry.id }) ?? candidates.first(where: { isSame($0, entry) })
             else { continue }
             held[entry.number] = reaction
             holding.insert(reaction.id)
         }
 
-        let removed = own.filter { reaction in
+        let removed = pinned.filter { reaction in
             !holding.contains(reaction.id)
                 && !reaction.isDetachOnly
                 && ReactionRegistry.entry(of: reaction) != nil
                 && itemCount(reaction) == 0
         }
         let removedIdentifiers = Set(removed.map(\.id))
-        let remaining = own.filter { !removedIdentifiers.contains($0.id) }
+        let remainingPinned = pinned.filter { !removedIdentifiers.contains($0.id) }
 
-        var room = max(0, Reaction.maximumCount - remaining.count)
+        var room = max(0, Reaction.maximumCount - remainingPinned.count)
         var added: [ReactionRegistry.Entry] = []
         var omitted: [ReactionRegistry.Entry] = []
         for entry in set.entries where held[entry.number] == nil {
             // A reaction that stays may have the entry's title though it stands for
             // another entry, and no two reactions of a store have one title.
-            let isTaken = (remaining + externals).contains { isSame($0, entry) }
+            let isTaken = (remainingPinned + archiveOnly + externals).contains { isSame($0, entry) }
             if room > 0, !isTaken {
                 added.append(entry)
                 room -= 1
@@ -80,15 +82,16 @@ public struct ReactionSetChange: Equatable, Sendable {
         let first = set.entries.compactMap { entry in
             held[entry.number]?.id ?? (addedNumbers.contains(entry.number) ? entry.id : nil)
         }
-        let order = first + remaining.map(\.id).filter { !holding.contains($0) }
+        let pinnedOrder = first + remainingPinned.map(\.id).filter { !holding.contains($0) }
+        let order = pinnedOrder + archiveOnly.map(\.id)
         // Every entry may be omitted while every reaction goes; then nothing is done.
-        guard !order.isEmpty else {
-            self.init(added: [], omitted: omitted, removed: [], order: own.map(\.id), isEmpty: true)
+        guard !pinnedOrder.isEmpty else {
+            self.init(added: [], omitted: omitted, removed: [], order: (pinned + archiveOnly).map(\.id), isEmpty: true)
             return
         }
         self.init(
             added: added, omitted: omitted, removed: removed, order: order,
-            isEmpty: added.isEmpty && removed.isEmpty && order == own.map(\.id)
+            isEmpty: added.isEmpty && removed.isEmpty && order == (pinned + archiveOnly).map(\.id)
         )
     }
 

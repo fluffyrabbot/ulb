@@ -4,6 +4,28 @@ import Foundation
 
 // MARK: - Deny-by-Default Scoped MCP Context Packs
 
+/// Explicit per-root consent record authorizing a `MCPContextPack` to read items from one
+/// specific mounted external root generation under a specific reaction. Existing packs never
+/// auto-expand when new external roots are attached or re-bound with a new generation.
+public struct MountedRootConsent: Codable, Sendable, Equatable, Hashable {
+    public var storeID: StoreID
+    public var reactionID: ReactionID
+    public var bindingID: RootBindingID
+    public var bindingGeneration: UInt64
+
+    public init(
+        storeID: StoreID,
+        reactionID: ReactionID,
+        bindingID: RootBindingID,
+        bindingGeneration: UInt64
+    ) {
+        self.storeID = storeID
+        self.reactionID = reactionID
+        self.bindingID = bindingID
+        self.bindingGeneration = bindingGeneration
+    }
+}
+
 /// Named deny-by-default access profile scoping what an external MCP client (or local Q&A query)
 /// may read from the archive. Empty `allowedReactionIDs` denies all items by default.
 public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
@@ -37,6 +59,9 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
     /// another store is open the pack is refused, as a pack made before packs named their
     /// store is everywhere.
     public var storeID: StoreID?
+    /// Explicit per-root consent allowlist for mounted external roots (`library`/`replica`).
+    /// Empty by default so attaching a mounted root NEVER auto-expands an existing Context Pack.
+    public var allowedMountedRoots: [MountedRootConsent]
 
     public init(
         id: UUID = UUID(),
@@ -51,7 +76,8 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
         redactSecretsAndPII: Bool = true,
         allowInlineImages: Bool = false,
         defaultMaxChars: Int = MCPContextPack.defaultMaxCharsLimit,
-        storeID: StoreID
+        storeID: StoreID,
+        allowedMountedRoots: [MountedRootConsent] = []
     ) {
         self.id = id
         self.name = Self.normalizedSlug(name)
@@ -67,13 +93,69 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
         self.allowInlineImages = allowInlineImages
         self.defaultMaxChars = min(max(defaultMaxChars, Self.minimumMaxCharsLimit), Self.maximumMaxCharsLimit)
         self.storeID = storeID
+        var seenConsents: Set<MountedRootConsent> = []
+        self.allowedMountedRoots = allowedMountedRoots.filter { seenConsents.insert($0).inserted }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, title, summary, allowedReactionIDs, allowedSites, allowedKinds
+        case excludeDiscordDirectMessages, excludeReceiptsAndOrders, redactSecretsAndPII
+        case allowInlineImages, defaultMaxChars, storeID, allowedMountedRoots
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        title = try container.decode(String.self, forKey: .title)
+        summary = try container.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        allowedReactionIDs = try container.decodeIfPresent([ReactionID].self, forKey: .allowedReactionIDs) ?? []
+        allowedSites = try container.decodeIfPresent([String].self, forKey: .allowedSites) ?? []
+        allowedKinds = try container.decodeIfPresent([ItemKind].self, forKey: .allowedKinds) ?? []
+        excludeDiscordDirectMessages = try container.decodeIfPresent(Bool.self, forKey: .excludeDiscordDirectMessages) ?? true
+        excludeReceiptsAndOrders = try container.decodeIfPresent(Bool.self, forKey: .excludeReceiptsAndOrders) ?? true
+        redactSecretsAndPII = try container.decodeIfPresent(Bool.self, forKey: .redactSecretsAndPII) ?? true
+        allowInlineImages = try container.decodeIfPresent(Bool.self, forKey: .allowInlineImages) ?? false
+        defaultMaxChars = try container.decodeIfPresent(Int.self, forKey: .defaultMaxChars) ?? Self.defaultMaxCharsLimit
+        storeID = try container.decodeIfPresent(StoreID.self, forKey: .storeID)
+        // Legacy packs without `allowedMountedRoots` strictly default to empty (deny all mounted roots).
+        allowedMountedRoots = try container.decodeIfPresent([MountedRootConsent].self, forKey: .allowedMountedRoots) ?? []
+    }
+
+    /// Evaluates whether a specific mounted root generation is explicitly consented under `reactionID`.
+    public func allowsMountedRoot(
+        bindingID: RootBindingID,
+        generation: UInt64,
+        reactionID: ReactionID
+    ) -> Bool {
+        guard let storeID, allows(reactionID: reactionID) else { return false }
+        return allowedMountedRoots.contains(MountedRootConsent(
+            storeID: storeID,
+            reactionID: reactionID,
+            bindingID: bindingID,
+            bindingGeneration: generation
+        ))
     }
 
     /// Evaluates whether `item` is permitted under this deny-by-default Context Pack.
-    public func allows(_ item: Item, additionalText: String? = nil) -> Bool {
+    public func allows(
+        _ item: Item,
+        additionalText: String? = nil,
+        rootBindingGenerations: [RootBindingID: UInt64] = [:]
+    ) -> Bool {
         // Deny-by-default: must explicitly allow at least one reaction and match the item's reaction.
         guard !allowedReactionIDs.isEmpty, allowedReactionIDs.contains(item.reactionIdentifier) else {
             return false
+        }
+        guard let locator = ItemLocator(itemID: item.id) else {
+            return false
+        }
+        if case .mounted(_, let bindingID, _) = locator {
+            guard let generation = rootBindingGenerations[bindingID],
+                  allowsMountedRoot(bindingID: bindingID, generation: generation, reactionID: item.reactionIdentifier)
+            else {
+                return false
+            }
         }
         if !allowedKinds.isEmpty, !allowedKinds.contains(ItemKind(of: item)) {
             return false

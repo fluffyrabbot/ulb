@@ -238,6 +238,10 @@ extension ItemStore {
             try lock.withLock {
                 var seen: Set<ItemID> = []
                 for itemID in itemIDs where seen.insert(itemID).inserted {
+                    guard rootAuthorization.capabilities(for: itemID).allowsMetadataMutation else {
+                        skippedCount += 1
+                        continue
+                    }
                     guard let found = itemRepository.item(id: itemID),
                           case .image(let fileName) = found.item.payload,
                           let typeIdentifier = Self.provenanceTypeIdentifier(forFileName: fileName)
