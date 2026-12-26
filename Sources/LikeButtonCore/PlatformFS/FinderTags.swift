@@ -162,6 +162,10 @@ extension ItemStore {
         var samples: [FinderTagSyncReport.SampleChange] = []
 
         for item in snapshot.items {
+            // Never mutate extended attributes on read-only mounted library roots.
+            guard capabilities(for: item.id).allowsMetadataMutation else {
+                continue
+            }
             let url = fileURL(of: item)
             if snapshot.datalessItems.contains(item.id)
                 || itemRepository.isFileDataless(url)

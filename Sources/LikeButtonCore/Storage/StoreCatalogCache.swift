@@ -14,7 +14,7 @@ public enum StoreCatalogCache: Sendable {
     public static let disableEnvironmentKey = "LIKE_BUTTON_DISABLE_CATALOG_CACHE"
 
     static let magic: [UInt8] = [0x55, 0x4C, 0x42, 0x43, 0x41, 0x54, 0x00, 0x01] // "ULBCAT\0\1"
-    static let schemaVersion: UInt32 = 5
+    static let schemaVersion: UInt32 = 6
     static let maximumSegmentBytes = 2 * 1024 * 1024
     private static let checksumLength = MemoryLayout<UInt64>.size
     private static let hashSeed: UInt64 = 0xcbf2_9ce4_8422_2325
@@ -537,8 +537,79 @@ public enum StoreCatalogCache: Sendable {
                   let modificationDateOpt = reader.readOptionalDate(),
                   let rawSearchableText = reader.readString(),
                   let storedFoldedText = reader.readString(),
-                  let contentDigestOpt = reader.readOptionalDigest()
+                  let contentDigestOpt = reader.readOptionalDigest(),
+                  let rawFinderTagCount = reader.readUInt32(),
+                  let finderTagCount = Int(exactly: rawFinderTagCount),
+                  finderTagCount <= 256
             else { return nil }
+
+            var finderTags: [String] = []
+            finderTags.reserveCapacity(finderTagCount)
+            for _ in 0..<finderTagCount {
+                guard let tag = reader.readString() else { return nil }
+                finderTags.append(tag)
+            }
+
+            guard let hasSidecar = reader.readBool() else { return nil }
+            let sidecar: ItemSidecarOverlay?
+            if hasSidecar {
+                guard let formatRaw = reader.readString(),
+                      let format = SidecarFormat(rawValue: formatRaw),
+                      let sidecarFileName = reader.readString(),
+                      let webpageURLOpt = reader.readOptionalString(),
+                      let mediaURLOpt = reader.readOptionalString(),
+                      let sidecarTitleOpt = reader.readOptionalString(),
+                      let sidecarSummaryOpt = reader.readOptionalString(),
+                      let sidecarAuthorOpt = reader.readOptionalString(),
+                      let sidecarExtractorOpt = reader.readOptionalString(),
+                      let sidecarExternalIDOpt = reader.readOptionalString(),
+                      let sidecarDateOpt = reader.readOptionalDate(),
+                      let rawSidecarTagCount = reader.readUInt32(),
+                      let sidecarTagCount = Int(exactly: rawSidecarTagCount),
+                      sidecarTagCount <= 256
+                else { return nil }
+                var sidecarTags: [String] = []
+                sidecarTags.reserveCapacity(sidecarTagCount)
+                for _ in 0..<sidecarTagCount {
+                    guard let t = reader.readString() else { return nil }
+                    sidecarTags.append(t)
+                }
+                sidecar = ItemSidecarOverlay(
+                    format: format,
+                    sidecarFileName: sidecarFileName,
+                    webpageURL: webpageURLOpt.flatMap(URL.init(string:)),
+                    mediaURL: mediaURLOpt.flatMap(URL.init(string:)),
+                    title: sidecarTitleOpt,
+                    summary: sidecarSummaryOpt,
+                    author: sidecarAuthorOpt,
+                    extractor: sidecarExtractorOpt,
+                    externalID: sidecarExternalIDOpt,
+                    sourceDate: sidecarDateOpt,
+                    tags: sidecarTags
+                )
+            } else {
+                sidecar = nil
+            }
+
+            guard let rawSidecarFPCount = reader.readUInt32(),
+                  let sidecarFPCount = Int(exactly: rawSidecarFPCount),
+                  sidecarFPCount <= 16
+            else { return nil }
+            var sidecarFingerprints: [SidecarCandidateFingerprint] = []
+            sidecarFingerprints.reserveCapacity(sidecarFPCount)
+            for _ in 0..<sidecarFPCount {
+                guard let fpFileName = reader.readString(),
+                      let hasFP = reader.readBool()
+                else { return nil }
+                let fp: SnapshotEntryCache.FileFingerprint?
+                if hasFP {
+                    guard let decodedFP = reader.readFingerprint() else { return nil }
+                    fp = decodedFP
+                } else {
+                    fp = nil
+                }
+                sidecarFingerprints.append(SidecarCandidateFingerprint(fileName: fpFileName, fingerprint: fp))
+            }
 
             let provenance = Provenance(
                 method: method,
@@ -559,7 +630,9 @@ public enum StoreCatalogCache: Sendable {
                 reactionIdentifier: reactionID,
                 payload: payload,
                 provenance: provenance,
-                captureDate: captureDate
+                captureDate: captureDate,
+                sidecar: sidecar,
+                finderTags: finderTags
             )
             let folded = localeMatches ? storedFoldedText : SearchTextFolding.fold(rawSearchableText)
             let key = SnapshotEntryCache.Key(
@@ -575,7 +648,8 @@ public enum StoreCatalogCache: Sendable {
                 modificationDate: modificationDateOpt,
                 rawSearchableText: rawSearchableText,
                 foldedSearchableText: folded,
-                contentDigest: contentDigestOpt
+                contentDigest: contentDigestOpt,
+                sidecarFingerprints: sidecarFingerprints
             )
         }
 
@@ -692,6 +766,45 @@ public enum StoreCatalogCache: Sendable {
             writer.writeString(entry.rawSearchableText)
             writer.writeString(entry.foldedSearchableText)
             writer.writeOptionalDigest(entry.contentDigest)
+
+            let finderTags = Array(entry.item.finderTags.prefix(256))
+            writer.writeUInt32(UInt32(finderTags.count))
+            for tag in finderTags {
+                writer.writeString(tag)
+            }
+
+            if let sidecar = entry.item.sidecar {
+                writer.writeBool(true)
+                writer.writeString(sidecar.format.rawValue)
+                writer.writeString(sidecar.sidecarFileName)
+                writer.writeOptionalString(sidecar.webpageURL?.absoluteString)
+                writer.writeOptionalString(sidecar.mediaURL?.absoluteString)
+                writer.writeOptionalString(sidecar.title)
+                writer.writeOptionalString(sidecar.summary)
+                writer.writeOptionalString(sidecar.author)
+                writer.writeOptionalString(sidecar.extractor)
+                writer.writeOptionalString(sidecar.externalID)
+                writer.writeOptionalDate(sidecar.sourceDate)
+                let sidecarTags = Array(sidecar.tags.prefix(256))
+                writer.writeUInt32(UInt32(sidecarTags.count))
+                for tag in sidecarTags {
+                    writer.writeString(tag)
+                }
+            } else {
+                writer.writeBool(false)
+            }
+
+            let sidecarFPs = Array(entry.sidecarFingerprints.prefix(16))
+            writer.writeUInt32(UInt32(sidecarFPs.count))
+            for candidate in sidecarFPs {
+                writer.writeString(candidate.fileName)
+                if let fp = candidate.fingerprint {
+                    writer.writeBool(true)
+                    writer.writeFingerprint(fp)
+                } else {
+                    writer.writeBool(false)
+                }
+            }
             if writer.finishRecord(startingAt: start) { entryCount += 1 }
         }
         writer.setUInt32(entryCount, at: entryCountOffset)

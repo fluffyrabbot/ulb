@@ -12,12 +12,15 @@ import SwiftUI
 struct StorageCustodyView: View {
     let storeProvider: () -> ItemStore
     let settings: HostSettingsStore
+    var bindingStore: RootBindingStore = .defaultStore()
     var onRebuildCatalogCache: (() -> Void)? = nil
 
     @Environment(\.desktop) private var desktop
     @Environment(\.dismiss) private var dismiss
     @State private var report: StoreCustodyReport?
+    @State private var mountedLibraries: [LibraryRootRecord] = []
     @State private var isLoading = false
+    @State private var isShowingAdoptSheet = false
     @State private var rebuildNotice: String?
 
     var body: some View {
@@ -48,6 +51,7 @@ struct StorageCustodyView: View {
             if let report {
                 Form {
                     summarySection(report)
+                    externalLibrariesSection()
                     custodySection(report, custodyClass: .canonicalDurable)
                     custodySection(report, custodyClass: .durableConfiguration)
                     custodySection(report, custodyClass: .rebuildableDisposable)
@@ -81,6 +85,85 @@ struct StorageCustodyView: View {
         }
         .frame(width: 600, height: 540)
         .task { refresh() }
+        .sheet(isPresented: $isShowingAdoptSheet) {
+            LibraryAdoptionSheet(store: storeProvider(), bindingStore: bindingStore) {
+                self.rebuildNotice = "Adopted read-only external library."
+                self.onRebuildCatalogCache?()
+                self.refresh()
+            }
+        }
+    }
+
+    private func externalLibrariesSection() -> some View {
+        Section {
+            if mountedLibraries.isEmpty {
+                LabeledContent {
+                    Button("Adopt Folder…") { isShowingAdoptSheet = true }
+                        .controlSize(.small)
+                } label: {
+                    Text("No external libraries mounted")
+                    Text("Adopt an existing folder tree read-only (zero bytes and zero dotfiles written) to browse and search it alongside your archive.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                ForEach(mountedLibraries) { library in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Label(library.rootDirectory.lastPathComponent, systemImage: "folder.badge.gearshape")
+                                .fontWeight(.medium)
+                            Text("Read-Only")
+                                .font(.caption2)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                            Spacer()
+                            if FileManager.default.fileExists(atPath: library.rootPath) {
+                                Button("Reveal") {
+                                    desktop.revealInFinder([library.rootDirectory])
+                                }
+                                .controlSize(.small)
+                            }
+                            Button("Detach", role: .destructive) {
+                                detachLibrary(library)
+                            }
+                            .controlSize(.small)
+                        }
+                        Text(verbatim: library.rootPath)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        let projectionSummary = library.projections.map(\.scope.displayPath).joined(separator: ", ")
+                        Text("Projections: \(projectionSummary) · Max depth \(library.maxDepth) · Unscoped MCP: \(library.allowUnscopedLocalMCP ? "On" : "Off")")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
+                }
+                HStack {
+                    Spacer()
+                    Button("Adopt Another Folder…") { isShowingAdoptSheet = true }
+                        .controlSize(.small)
+                }
+            }
+        } header: {
+            Text("External Library Folders (Read-Only)")
+        }
+    }
+
+    private func detachLibrary(_ library: LibraryRootRecord) {
+        let store = storeProvider()
+        do {
+            _ = try bindingStore.detachLibrary(bindingID: library.bindingID)
+            store.invalidateMountedRoot(bindingID: library.bindingID)
+            rebuildNotice = "Detached '\(library.rootDirectory.lastPathComponent)' without modifying any files."
+            onRebuildCatalogCache?()
+            refresh()
+        } catch {
+            rebuildNotice = error.localizedDescription
+        }
     }
 
     private func summarySection(_ report: StoreCustodyReport) -> some View {
@@ -214,11 +297,14 @@ struct StorageCustodyView: View {
     private func refresh() {
         let store = storeProvider()
         let settings = self.settings
+        let bindings = self.bindingStore
         isLoading = true
         Task.detached(priority: .userInitiated) {
             let built = StoreCustodyBuilder.build(store: store, settings: settings)
+            let libraries = bindings.libraries(for: store.identity)
             await MainActor.run {
                 self.report = built
+                self.mountedLibraries = libraries
                 self.isLoading = false
             }
         }

@@ -195,7 +195,12 @@ extension ItemStore {
                 unreadableFolders[""] = ItemRepository.reason(error)
             }
         }
-        let entries = itemRepository.readEntries(for: reactions, unreadableFolders: &unreadableFolders)
+        var mountedCoverages: [RootCoverage] = []
+        let entries = itemRepository.readEntries(
+            for: reactions,
+            unreadableFolders: &unreadableFolders,
+            mountedRootCoverages: &mountedCoverages
+        )
         var detector = CanonicalCollisionDetector<Int>()
         for (index, entry) in entries.enumerated() {
             detector.insert(id: entry.item.id, value: index)
@@ -240,7 +245,7 @@ extension ItemStore {
             foldedSearchTextByID: foldedSearchTextByID,
             contentDigests: digestingContent ? itemRepository.contentDigests() : [:],
             unreadableFolders: unreadableFolders,
-            rootCoverages: [primaryCoverage],
+            rootCoverages: [primaryCoverage] + mountedCoverages,
             ambiguousItemIDs: detected.ambiguousIDs,
             bodyStore: self
         )

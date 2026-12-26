@@ -772,7 +772,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = list.reactions.count
                 result = try OutputProjection.success(list)
             case "sessions":
-                let scoped = scopedSnapshot(store.snapshot())
+                let scoped = scopedSnapshot(store.snapshot(), of: store)
                 var list = try sessions(of: scoped, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetSessions(list, maxChars: maxChars)
@@ -780,7 +780,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = list.sessions.count
                 result = try OutputProjection.success(list)
             case "items":
-                let scoped = scopedSnapshot(store.snapshot())
+                let scoped = scopedSnapshot(store.snapshot(), of: store)
                 var list = try items(of: scoped, store: store, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetItems(list, maxChars: maxChars)
@@ -788,7 +788,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = list.items.count
                 result = try OutputProjection.success(list)
             case "related":
-                let scoped = scopedSnapshot(store.snapshot())
+                let scoped = scopedSnapshot(store.snapshot(), of: store)
                 var list = try related(in: scoped, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetRelated(list, maxChars: maxChars)
@@ -878,8 +878,38 @@ package struct ModelContextServer: Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    private func scopedSnapshot(_ snapshot: StoreSnapshot) -> StoreSnapshot {
-        guard let pack = activePack else { return snapshot }
+    private func scopedSnapshot(_ snapshot: StoreSnapshot, of store: ItemStore? = nil) -> StoreSnapshot {
+        let resolvedStore = store ?? (try? resolveStore().store)
+        guard let pack = activePack else {
+            // Unscoped local MCP: mounted external roots require explicit `allowUnscopedLocalMCP` opt-in.
+            guard let resolvedStore, !resolvedStore.mountedBindings().isEmpty else {
+                return snapshot
+            }
+            let allowedBindingIDs = Set(resolvedStore.mountedBindings().filter(\.allowUnscopedLocalMCP).map(\.bindingID))
+            let allowedItems = snapshot.items.filter { item in
+                resolvedStore.allowsUnscopedLocalMCP(for: item.id)
+            }
+            let allowedItemIDs = Set(allowedItems.map(\.id))
+            let scopedCoverages = snapshot.rootCoverages.filter { coverage in
+                guard let bindingID = coverage.bindingID else { return true }
+                return allowedBindingIDs.contains(bindingID)
+            }
+            return StoreSnapshot(
+                reactions: snapshot.reactions,
+                groups: snapshot.groups,
+                items: allowedItems,
+                fileSizes: snapshot.fileSizes.filter { allowedItemIDs.contains($0.key) },
+                modificationDates: snapshot.modificationDates.filter { allowedItemIDs.contains($0.key) },
+                datalessItems: snapshot.datalessItems.intersection(allowedItemIDs),
+                rawSearchTextByID: snapshot.rawSearchTextByID.filter { allowedItemIDs.contains($0.key) },
+                foldedSearchTextByID: snapshot.foldedSearchTextByID.filter { allowedItemIDs.contains($0.key) },
+                contentDigests: snapshot.contentDigests.filter { allowedItemIDs.contains($0.key) },
+                unreadableFolders: snapshot.unreadableFolders,
+                rootCoverages: scopedCoverages,
+                ambiguousItemIDs: snapshot.ambiguousItemIDs.filter { resolvedStore.allowsUnscopedLocalMCP(for: $0) },
+                bodyStore: resolvedStore
+            )
+        }
         let allowedReactions = snapshot.reactions.filter { pack.allows(reactionID: $0.id) }
         let allowedIDs = Set(allowedReactions.map(\.id))
         let allowedGroups = snapshot.groups.compactMap { group -> ReactionGroup? in
@@ -890,6 +920,7 @@ package struct ModelContextServer: Sendable {
         let enrichmentTexts: [ItemID: EnrichmentTexts] = pack.excludeReceiptsAndOrders
             ? capabilities.enrichment.bulkTexts(for: snapshot.items.map(\.id))
             : [:]
+        let mountedGenerations = resolvedStore?.mountedRootGenerations ?? [:]
         let allowedItems = snapshot.items.filter { item in
             let texts = enrichmentTexts[item.id]
             let extraText = pack.excludeReceiptsAndOrders
@@ -899,7 +930,6 @@ package struct ModelContextServer: Sendable {
                     transcriptText: texts?.transcriptText
                 )
                 : nil
-            let mountedGenerations = (try? resolveStore().store.mountedRootGenerations) ?? [:]
             return pack.allows(item, additionalText: extraText, rootBindingGenerations: mountedGenerations)
         }
         let allowedItemIDs = Set(allowedItems.map(\.id))
@@ -1134,8 +1164,8 @@ package struct ModelContextServer: Sendable {
     /// When an active Context Pack is configured, denies all non-allowlisted reactions and computes
     /// item counts strictly over items permitted by the pack.
     func reactions(in store: ItemStore) -> ReactionList {
-        if activePack != nil {
-            let scoped = scopedSnapshot(store.snapshot())
+        if activePack != nil || !store.mountedBindings().isEmpty {
+            let scoped = scopedSnapshot(store.snapshot(), of: store)
             var countsByReaction: [ReactionID: Int] = [:]
             for item in scoped.items {
                 countsByReaction[item.reactionIdentifier, default: 0] += 1
@@ -1527,10 +1557,16 @@ package struct ModelContextServer: Sendable {
             let receiptHint = pack.excludeReceiptsAndOrders
                 ? Self.receiptHintText(ocrText: ocrText, linkText: linkText, transcriptText: transcriptText)
                 : nil
-            guard pack.allows(found.item, additionalText: receiptHint) else {
+            guard pack.allows(
+                found.item,
+                additionalText: receiptHint,
+                rootBindingGenerations: store.mountedRootGenerations
+            ) else {
                 // Return the same error string as a missing item to avoid leaking denied item existence.
                 throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
             }
+        } else if !store.allowsUnscopedLocalMCP(for: found.item.id) {
+            throw ToolFailure("No item has the id \(id); the items tool gives the ids.")
         }
         let effectiveTextLimit = maxChars.map { max(200, $0 / 2) }
         let description = ItemDescription(

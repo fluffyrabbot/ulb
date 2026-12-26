@@ -381,6 +381,7 @@ final class ReactionCatalog {
     /// later with one of their identifiers is shared by a pack.
     private func forget(_ removed: [ReactionID], in store: ItemStore) {
         settings.mutateLoggingFailure { $0.clearBindings(removed, in: store) }
+        try? RootBindingStore.defaultStore().removeProjections(for: removed, in: store.identity)
         forgetFromPacks(removed, in: store)
     }
 

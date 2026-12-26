@@ -18,6 +18,7 @@ final class StoreSession {
     private var coordinator: StoreCoordinator?
     private var reloadRequest: Task<Void, Never>?
     private var watcher: StoreWatcher?
+    private var mountedWatchers: [RootBindingID: StoreWatcher] = [:]
     private var preparation: Task<Void, Never>?
     private var media: MediaArchiveCoordinator?
     private var pauseCount = 0
@@ -68,7 +69,11 @@ final class StoreSession {
                 if changes.artworkMayHaveChanged { onArtworkChange() }
                 if changes.shouldReload { self.requestReload(preparing: true) }
             }
-            if self.pauseCount > 0 { self.watcher?.pause() }
+            self.refreshMountedWatchers()
+            if self.pauseCount > 0 {
+                self.watcher?.pause()
+                for mounted in self.mountedWatchers.values { mounted.pause() }
+            }
             if self.watcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
             if let queue = PendingMediaQueue.defaultQueue(for: store.rootDirectory) {
                 self.media = MediaArchiveCoordinator(
@@ -112,6 +117,7 @@ final class StoreSession {
 
     func requestReload(preparing: Bool = false, confirming reactionID: ReactionID? = nil) {
         guard !isStopped, let coordinator else { return }
+        refreshMountedWatchers()
         if reactionEditCount > 0, reactionID == nil {
             reloadAfterEdit = true
             prepareAfterEdit = prepareAfterEdit || preparing
@@ -119,6 +125,29 @@ final class StoreSession {
         }
         reloadRequest = Task {
             await coordinator.requestReload(preparing: preparing, confirming: reactionID)
+        }
+    }
+
+    /// Synchronizes local FSEvents watchers for active mounted `library` roots (skipping network
+    /// volumes where FSEvents is unreliable or stalls).
+    private func refreshMountedWatchers() {
+        guard !isStopped else { return }
+        let activeBindings = store.mountedBindings()
+        let activeIDs = Set(activeBindings.map(\.bindingID))
+        for (id, existing) in mountedWatchers where !activeIDs.contains(id) {
+            existing.stop()
+            mountedWatchers.removeValue(forKey: id)
+        }
+        for binding in activeBindings where mountedWatchers[binding.bindingID] == nil {
+            let values = try? binding.rootDirectory.resourceValues(forKeys: [.volumeIsLocalKey])
+            guard values?.volumeIsLocal != false else { continue }
+            if let created = StoreWatcher(directory: binding.rootDirectory, latency: 0.6, handler: { [weak self] changes in
+                guard let self, !self.isStopped, changes.shouldReload else { return }
+                self.requestReload(preparing: false)
+            }) {
+                if pauseCount > 0 { created.pause() }
+                mountedWatchers[binding.bindingID] = created
+            }
         }
     }
 
@@ -154,6 +183,7 @@ final class StoreSession {
         pauseCount += 1
         guard pauseCount == 1 else { return }
         watcher?.pause()
+        for mounted in mountedWatchers.values { mounted.pause() }
         enqueueIndexWork { await $0.pause() }
     }
 
@@ -162,6 +192,7 @@ final class StoreSession {
         pauseCount -= 1
         guard pauseCount == 0 else { return }
         watcher?.resume(flushChanges: flushChanges)
+        for mounted in mountedWatchers.values { mounted.resume(flushChanges: flushChanges) }
         enqueueIndexWork { await $0.resume() }
     }
 
@@ -197,6 +228,8 @@ final class StoreSession {
         isStopped = true
         watcher?.stop()
         watcher = nil
+        for mounted in mountedWatchers.values { mounted.stop() }
+        mountedWatchers.removeAll()
         if let media { Task { await media.stop() } }
         media = nil
         let coordinator = self.coordinator

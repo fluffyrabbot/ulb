@@ -26,6 +26,10 @@ package struct PlatformFileMetadata: Sendable, Equatable {
     package let fileSize: Int?
     package let modificationDate: Date?
     package let fallbackDate: Date
+    /// Earliest of creation and modification dates (`min(creationDate, modificationDate)`),
+    /// preferred as the fallback date for adopted external `library` files so copying an
+    /// archive onto a new disk does not reset timestamps to `addedToDirectoryDate`.
+    package let earliestContentDate: Date
 
     init(values: URLResourceValues?, isDataless: Bool = false) {
         let isDirectory = values?.isDirectory ?? false
@@ -41,7 +45,10 @@ package struct PlatformFileMetadata: Sendable, Equatable {
         #endif
         self.fileSize = isDirectory ? nil : values?.fileSize
         self.modificationDate = values?.contentModificationDate
-        self.fallbackDate = added ?? values?.creationDate ?? values?.contentModificationDate ?? Date(timeIntervalSince1970: 0)
+        let fallback = added ?? values?.creationDate ?? values?.contentModificationDate ?? Date(timeIntervalSince1970: 0)
+        self.fallbackDate = fallback
+        let contentDates = [values?.creationDate, values?.contentModificationDate].compactMap { $0 }
+        self.earliestContentDate = contentDates.min() ?? fallback
     }
 
     package static func of(

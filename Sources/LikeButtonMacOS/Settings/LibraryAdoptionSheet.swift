@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import AppKit
+import LikeButtonCore
+import LikeButtonHost
+import SwiftUI
+
+/// Non-destructive Folder Adoption Wizard for mounting an existing external directory tree
+/// (or disjoint logical projections of its subfolders and loose top-level files) as a
+/// read-only `library` root.
+///
+/// Guarantees zero writes and zero dotfiles into the selected folder.
+struct LibraryAdoptionSheet: View {
+    enum Mode: String, CaseIterable, Identifiable {
+        case entireTree = "Entire folder tree"
+        case selectedProjections = "Selected subfolders & top-level files"
+        var id: String { rawValue }
+    }
+
+    enum BucketTarget: Hashable {
+        case existing(ReactionID)
+        case newArchiveBucket
+    }
+
+    let store: ItemStore
+    let bindingStore: RootBindingStore
+    let onAdopted: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedDirectory: URL?
+    @State private var preview: FolderAdoptionPreview?
+    @State private var isScanning = false
+    @State private var mode: Mode = .entireTree
+    @State private var entireTreeTarget: BucketTarget = .newArchiveBucket
+    @State private var includeTopLevelFiles = false
+    @State private var topLevelTarget: BucketTarget = .newArchiveBucket
+    @State private var selectedSubfolders: Set<String> = []
+    @State private var subfolderTargets: [String: BucketTarget] = [:]
+    @State private var maxDepth: Int = DirectoryWalker.defaultMaxDepth
+    @State private var allowUnscopedLocalMCP = false
+    @State private var errorMessage: String?
+
+    private var nonExternalReactions: [Reaction] {
+        store.reactions().filter { !$0.isExternal }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Adopt Existing Folder (Read-Only Library)")
+                        .font(.headline)
+                    Text("Universal Like Button writes zero bytes and zero dotfiles into adopted library folders.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 12)
+
+            Divider()
+
+            Form {
+                Section("Folder to Adopt") {
+                    LabeledContent {
+                        Button("Choose Folder…") { chooseFolder() }
+                    } label: {
+                        Text(selectedDirectory?.lastPathComponent ?? "No folder selected")
+                        if let selectedDirectory {
+                            Text(verbatim: selectedDirectory.path(percentEncoded: false))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Pick an existing archive, NAS share, Obsidian vault, or gallery-dl / yt-dlp folder.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if isScanning {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("Inspecting folder layout (read-only)…")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                if let preview {
+                    Section("Logical Projections") {
+                        Picker("Mount mode", selection: $mode) {
+                            ForEach(Mode.allCases) { option in
+                                Text(option.rawValue).tag(option)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        if mode == .entireTree {
+                            targetPicker(label: "Show items in", selection: $entireTreeTarget)
+                        } else {
+                            if preview.topLevelFileCount > 0 {
+                                HStack {
+                                    Toggle(
+                                        "Top-level files only (\(preview.topLevelFileCount))",
+                                        isOn: $includeTopLevelFiles
+                                    )
+                                    Spacer()
+                                    if includeTopLevelFiles {
+                                        targetMenu(selection: $topLevelTarget)
+                                    }
+                                }
+                            }
+                            if preview.subfolders.isEmpty {
+                                Text("No subfolders found inside this folder.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(preview.subfolders) { sub in
+                                    HStack {
+                                        Toggle(isOn: Binding(
+                                            get: { selectedSubfolders.contains(sub.name) },
+                                            set: { checked in
+                                                if checked {
+                                                    selectedSubfolders.insert(sub.name)
+                                                    if subfolderTargets[sub.name] == nil {
+                                                        subfolderTargets[sub.name] = .newArchiveBucket
+                                                    }
+                                                } else {
+                                                    selectedSubfolders.remove(sub.name)
+                                                }
+                                            }
+                                        )) {
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(sub.name)
+                                                Text(
+                                                    sub.hasNestedSubfolders
+                                                        ? "\(sub.directFileCount) direct files + nested folders"
+                                                        : "\(sub.directFileCount) direct files"
+                                                )
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        Spacer()
+                                        if selectedSubfolders.contains(sub.name) {
+                                            targetMenu(selection: Binding(
+                                                get: { subfolderTargets[sub.name] ?? .newArchiveBucket },
+                                                set: { subfolderTargets[sub.name] = $0 }
+                                            ))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Section("Scanning & Privacy Boundaries") {
+                        Stepper("Maximum folder depth: \(maxDepth)", value: $maxDepth, in: 1...16)
+                        Text("Folders deeper than \(maxDepth) levels are reported as truncated rather than silently skipped.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Toggle("Allow unscoped local MCP (serve-mcp) to read this library", isOn: $allowUnscopedLocalMCP)
+                        Text("Off by default. Existing Context Packs never auto-expand to newly adopted folders.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let errorMessage {
+                    Section {
+                        Label(errorMessage, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                            .font(.callout)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+
+            Divider()
+
+            HStack {
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Adopt Read-Only Library") { adopt() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canAdopt)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 560, height: 520)
+    }
+
+    private var canAdopt: Bool {
+        guard preview != nil, !isScanning else { return false }
+        switch mode {
+        case .entireTree:
+            return true
+        case .selectedProjections:
+            return includeTopLevelFiles || !selectedSubfolders.isEmpty
+        }
+    }
+
+    private func targetPicker(label: String, selection: Binding<BucketTarget>) -> some View {
+        Picker(label, selection: selection) {
+            Text("New Archive-Only Bucket").tag(BucketTarget.newArchiveBucket)
+            Divider()
+            ForEach(nonExternalReactions) { reaction in
+                Text(reaction.title).tag(BucketTarget.existing(reaction.id))
+            }
+        }
+    }
+
+    private func targetMenu(selection: Binding<BucketTarget>) -> some View {
+        Picker("", selection: selection) {
+            Text("New Archive Bucket").tag(BucketTarget.newArchiveBucket)
+            Divider()
+            ForEach(nonExternalReactions) { reaction in
+                Text(reaction.title).tag(BucketTarget.existing(reaction.id))
+            }
+        }
+        .labelsHidden()
+        .frame(width: 170)
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Inspect"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        selectedDirectory = url
+        errorMessage = nil
+        preview = nil
+        isScanning = true
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try RootBindingStore.previewDirectory(url) }
+            await MainActor.run {
+                self.isScanning = false
+                switch result {
+                case .success(let inspected):
+                    self.preview = inspected
+                    self.selectedSubfolders = []
+                    self.subfolderTargets = [:]
+                    self.includeTopLevelFiles = inspected.topLevelFileCount > 0 && inspected.subfolders.isEmpty
+                    self.mode = inspected.subfolders.isEmpty ? .entireTree : .selectedProjections
+                case .failure(let error):
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func adopt() {
+        guard let preview else { return }
+        errorMessage = nil
+        do {
+            try store.establishIdentity()
+            guard let storeID = store.identity else {
+                throw RootBindingError.storeIdentityRequired
+            }
+
+            func resolveReactionID(for target: BucketTarget, suggestedTitle: String) throws -> ReactionID {
+                switch target {
+                case .existing(let reactionID):
+                    return reactionID
+                case .newArchiveBucket:
+                    let existingTitles = Set(store.reactions().map { $0.title.lowercased() })
+                    let base = suggestedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Adopted Library"
+                        : suggestedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    var title = base
+                    var suffix = 2
+                    while existingTitles.contains(title.lowercased()) {
+                        title = "\(base) \(suffix)"
+                        suffix += 1
+                    }
+                    let created = try store.addReaction(
+                        emoji: "🗂️",
+                        title: title,
+                        icon: ReactionIcon(name: "folder", tint: .blue),
+                        archiveOnly: true
+                    )
+                    return created.id
+                }
+            }
+
+            var projections: [LibraryProjection] = []
+            switch mode {
+            case .entireTree:
+                let reactionID = try resolveReactionID(
+                    for: entireTreeTarget,
+                    suggestedTitle: preview.rootDirectory.lastPathComponent
+                )
+                projections.append(LibraryProjection(
+                    scope: .entireTree,
+                    reactionID: reactionID,
+                    label: preview.rootDirectory.lastPathComponent
+                ))
+            case .selectedProjections:
+                if includeTopLevelFiles {
+                    let reactionID = try resolveReactionID(
+                        for: topLevelTarget,
+                        suggestedTitle: "\(preview.rootDirectory.lastPathComponent) Files"
+                    )
+                    projections.append(LibraryProjection(
+                        scope: .topLevelFilesOnly,
+                        reactionID: reactionID,
+                        label: "Top-level files"
+                    ))
+                }
+                for name in selectedSubfolders.sorted() {
+                    let target = subfolderTargets[name] ?? .newArchiveBucket
+                    let reactionID = try resolveReactionID(for: target, suggestedTitle: name)
+                    projections.append(LibraryProjection(
+                        scope: .subdirectory(relativeComponents: [name]),
+                        reactionID: reactionID,
+                        label: name
+                    ))
+                }
+            }
+
+            _ = try bindingStore.attachLibrary(
+                directory: preview.rootDirectory,
+                to: storeID,
+                primaryStoreDirectory: store.rootDirectory,
+                projections: projections,
+                maxDepth: maxDepth,
+                allowUnscopedLocalMCP: allowUnscopedLocalMCP
+            )
+            onAdopted()
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}

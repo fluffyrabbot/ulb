@@ -71,6 +71,10 @@ public struct ItemDescription: Codable, Sendable, Equatable {
     public var transcriptText: String?
     /// Present, and true, when `transcriptText` stops short of the full transcript text.
     public var isTranscriptShortened: Bool?
+    /// Local macOS Finder tag names attached to the item's file, when present.
+    public var finderTags: [String]?
+    /// Strictly attributed read-only sidecar metadata (`gallery-dl` / `yt-dlp`), when present.
+    public var sidecar: ItemSidecarOverlay?
 
     /// Describes an item under one of the store's reactions.
     ///
@@ -152,6 +156,8 @@ public struct ItemDescription: Codable, Sendable, Equatable {
                 self.transcriptText = transcriptText
             }
         }
+        finderTags = item.finderTags.isEmpty ? nil : item.finderTags
+        sidecar = item.sidecar
     }
 
     /// A date as a description gives it: ISO 8601 with milliseconds, in UTC.

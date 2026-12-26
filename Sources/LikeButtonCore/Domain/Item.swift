@@ -179,6 +179,11 @@ public struct Item: Identifiable, Sendable, Equatable {
     public let payload: Payload
     public let provenance: Provenance
     public let captureDate: Date
+    /// Strictly attributed read-only sidecar metadata (`gallery-dl` / `yt-dlp`), when present.
+    /// Never flattened into ULB canonical records and never used for Context Pack admission or withdrawal.
+    public let sidecar: ItemSidecarOverlay?
+    /// Local macOS Finder tag display names (`com.apple.metadata:_kMDItemUserTags`), read without faulting cloud files.
+    public let finderTags: [String]
 
     /// Whether this item has recorded media that could not be fetched (either explicit
     /// URLs or a token-free omitted attachment count such as expired Discord CDN media).
@@ -186,12 +191,22 @@ public struct Item: Identifiable, Sendable, Equatable {
         !(provenance.mediaNotFetched ?? []).isEmpty || (provenance.mediaNotFetchedCount ?? 0) > 0
     }
 
-    public init(id: ItemID, reactionIdentifier: ReactionID, payload: Payload, provenance: Provenance, captureDate: Date) {
+    public init(
+        id: ItemID,
+        reactionIdentifier: ReactionID,
+        payload: Payload,
+        provenance: Provenance,
+        captureDate: Date,
+        sidecar: ItemSidecarOverlay? = nil,
+        finderTags: [String] = []
+    ) {
         self.id = id
         self.reactionIdentifier = reactionIdentifier
         self.payload = payload
         self.provenance = provenance
         self.captureDate = captureDate
+        self.sidecar = sidecar
+        self.finderTags = finderTags
     }
 }
 
@@ -262,6 +277,12 @@ extension Item {
         case .link(let url): parts.append(url.absoluteString)
         case .text(let text): parts.append(text)
         case .image, .file: break
+        }
+        if let sidecarText = sidecar?.searchableText, !sidecarText.isEmpty {
+            parts.append(sidecarText)
+        }
+        if !finderTags.isEmpty {
+            parts.append(finderTags.joined(separator: " "))
         }
         return parts.compactMap { $0 }.joined(separator: "\n")
     }

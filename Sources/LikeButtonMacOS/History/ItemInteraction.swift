@@ -18,10 +18,10 @@ enum HistoryActions {
         history.desktop.revealInFinder(history.stackedItems(of: items).map { history.store.fileURL(of: $0) })
     }
 
-    /// What the command that removes the items is called: it says how many files go when
-    /// that is more than the cells chosen.
+    /// What the command that removes the items is called: it says how many writable files go
+    /// when that is more than the cells chosen.
     static func moveToTrashTitle(of items: [Item], in history: History) -> String {
-        let fileCount = history.stackedItems(of: items).count
+        let fileCount = history.removableItems(for: items).count
         return fileCount > items.count ? "Move \(fileCount) Files to Trash" : "Move to Trash"
     }
 
@@ -241,21 +241,23 @@ struct ItemInteraction: ViewModifier {
             }
         }
         Divider()
-        // A record of a reaction given on a site is copied, and stays on record.
-        Menu(targets.allSatisfy(history.isRecord) ? "Copy To" : "Move To") {
+        // External reaction records and read-only library items are copied, leaving originals untouched.
+        let copyOnly = targets.allSatisfy { history.isRecord($0) || !history.canDelete($0) }
+        Menu(copyOnly ? "Copy To" : "Move To") {
             ForEach(history.reactions) { reaction in
                 Button {
                     HistoryActions.move(targets, to: reaction, in: history)
                 } label: {
                     Label { Text(reaction.title) } icon: { Image(nsImage: history.catalog.image(of: reaction, side: 16)) }
                 }
-                // The reaction every one of them is under already.
-                .disabled(targets.allSatisfy { $0.reactionIdentifier == reaction.id })
+                // The reaction every writable item is already under (read-only library items can always be copied into their reaction's primary folder).
+                .disabled(targets.allSatisfy { history.canDelete($0) && $0.reactionIdentifier == reaction.id })
             }
         }
         Button(HistoryActions.moveToTrashTitle(of: targets, in: history), role: .destructive) {
             HistoryActions.moveToTrash(targets, in: history)
         }
+        .disabled(history.removableItems(for: targets).isEmpty)
     }
 
     /// What dragging the item carries: for another application the file, the address

@@ -51,11 +51,15 @@ public enum SubjectKey: Hashable, Sendable {
             self.init(page: address)
             return
         }
-        for address in [item.provenance.pageURL, item.provenance.sourceURL].compactMap({ $0 }) {
+        for address in [item.provenance.pageURL, item.provenance.sourceURL, item.sidecar?.webpageURL].compactMap({ $0 }) {
             if let named = ExternalSiteDescriptor.subject(at: address, namingOnlyItsOwnPage: true) {
                 self = .named(named.site, key: named.subject.key)
                 return
             }
+        }
+        if let sidecarPage = item.sidecar?.webpageURL {
+            self.init(page: sidecarPage)
+            return
         }
         if let contentDigest {
             self = .content(contentDigest)

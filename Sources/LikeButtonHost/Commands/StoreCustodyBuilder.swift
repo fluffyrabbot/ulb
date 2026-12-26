@@ -108,10 +108,38 @@ package enum StoreCustodyBuilder {
                 note: "Unresolved media retries kept outside OS Caches so cache rebuilds never drop pending downloads."
             ))
         }
+        let coveragesByBinding = Dictionary(
+            snapshot.rootCoverages.compactMap { cov in cov.bindingID.map { ($0, cov) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for binding in store.mountedBindings() {
+            let cov = coveragesByBinding[binding.bindingID]
+            let mountedCount = snapshot.items.count { ItemLocator(itemID: $0.id)?.bindingID == binding.bindingID }
+            let statusNote: String
+            if let cov, !cov.isComplete {
+                statusNote = "Read-only library (\(cov.status.rawValue): \(cov.reason ?? "incomplete")). Zero bytes written by ULB."
+            } else {
+                let projectionDesc = binding.projections.count == 1
+                    ? binding.projections[0].scope.displayPath
+                    : "\(binding.projections.count) disjoint projections"
+                statusNote = "Read-only external library (\(projectionDesc)). Zero bytes and zero dotfiles written by ULB."
+            }
+            locations.append(CustodyLocation(
+                id: "mounted-library-\(binding.bindingID.rawValue)",
+                label: "Library: \(binding.rootDirectory.lastPathComponent)",
+                path: binding.rootDirectory.nativePath,
+                custodyClass: .canonicalDurable,
+                exists: FileManager.default.fileExists(atPath: binding.rootDirectory.nativePath),
+                byteCount: 0,
+                itemCount: mountedCount,
+                note: statusNote
+            ))
+        }
 
         // 2. Durable Local Configuration
         let configItems: [(String, String, URL, String)] = [
             ("config-settings", "Host settings", settings.file, "Shared app and browser settings."),
+            ("config-root-bindings", "External root bindings", RootBindingStore.defaultFile(environment: environment), "Host-local read-only library folder mounts and disjoint projections (never written into archive folders)."),
             ("config-known-stores", "Known store identities", KnownStores.defaultFile(environment: environment), "Tracks StoreID paths so copied stores never inherit bindings."),
             ("config-site-checks", "Site button checks", settings.siteChecksFile.url, "Calendar days only; never stores page addresses."),
             ("config-reaction-rates", "Daily reaction rates", ReactionRateFile.located(in: settings.file.deletingLastPathComponent()).url, "Optional aggregate daily tallies when post counting is enabled."),

@@ -69,7 +69,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         }
     }
 
-    package struct FileFingerprint: Equatable, Codable, Sendable {
+    package struct FileFingerprint: Hashable, Codable, Sendable {
         package let deviceID: Int64
         package let inode: Int64
         package let fileSize: Int64
@@ -191,6 +191,9 @@ package final class SnapshotEntryCache: @unchecked Sendable {
         package let foldedSearchableText: String
         /// The digest of what the file held under `fingerprint`, once one has been taken.
         package let contentDigest: ContentDigest?
+        /// Fingerprints of every probed candidate sidecar filename (including absent higher-priority
+        /// candidates) so adding, editing, or deleting any sibling sidecar invalidates the entry.
+        package let sidecarFingerprints: [SidecarCandidateFingerprint]
 
         package init(
             fingerprint: FileFingerprint,
@@ -200,7 +203,8 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             modificationDate: Date?,
             rawSearchableText: String? = nil,
             foldedSearchableText: String? = nil,
-            contentDigest: ContentDigest? = nil
+            contentDigest: ContentDigest? = nil,
+            sidecarFingerprints: [SidecarCandidateFingerprint] = []
         ) {
             self.fingerprint = fingerprint
             self.isDataless = isDataless
@@ -211,13 +215,15 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             self.rawSearchableText = raw
             self.foldedSearchableText = foldedSearchableText ?? SearchTextFolding.fold(raw)
             self.contentDigest = contentDigest
+            self.sidecarFingerprints = sidecarFingerprints
         }
 
         func with(contentDigest: ContentDigest) -> Entry {
             Entry(
                 fingerprint: fingerprint, isDataless: isDataless, item: item, fileSize: fileSize,
                 modificationDate: modificationDate, rawSearchableText: rawSearchableText,
-                foldedSearchableText: foldedSearchableText, contentDigest: contentDigest
+                foldedSearchableText: foldedSearchableText, contentDigest: contentDigest,
+                sidecarFingerprints: sidecarFingerprints
             )
         }
     }
@@ -347,7 +353,8 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             if changed, cacheDirectory != nil {
                 for (key, entry) in updatedEntries where key.partition == .primary {
                     if let old = entries[key], old.fingerprint == entry.fingerprint,
-                       old.isDataless == entry.isDataless { continue }
+                       old.isDataless == entry.isDataless,
+                       old.sidecarFingerprints == entry.sidecarFingerprints { continue }
                     updateSegmentKeyLocked(key, external: false, present: true)
                 }
                 for key in entries.keys where key.partition == .primary && updatedEntries[key] == nil {
@@ -379,7 +386,8 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             for (key, entry) in updates where key.partition == partition {
                 if let existing = entries[key],
                    existing.fingerprint == entry.fingerprint,
-                   existing.isDataless == entry.isDataless
+                   existing.isDataless == entry.isDataless,
+                   existing.sidecarFingerprints == entry.sidecarFingerprints
                 {
                     continue
                 }

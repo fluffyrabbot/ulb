@@ -424,7 +424,11 @@ final class ArchiveSettingsController {
         )
         do {
             let report = try await Task.detached(priority: .userInitiated) {
-                try StoreLocation.prepareExportDirectory(destination, outside: store.rootDirectory)
+                try StoreLocation.prepareExportDirectory(
+                    destination,
+                    outside: store.rootDirectory,
+                    additionalProtectedRoots: store.mountedBindings().map(\.rootDirectory)
+                )
                 let snapshot = store.snapshot(preparing: false)
                 return try markdownExport.exportVault(
                     snapshot: snapshot,

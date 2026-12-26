@@ -994,25 +994,70 @@ final class History {
         contents.openableURL(of: item)
     }
 
-    /// Moves items to the Trash. The cell of a stack takes every save it stands for:
-    /// what is shown as one thing is removed as one, and Undo brings all of it back.
+    /// Whether `item` resides in a root whose capabilities permit destructive mutations (Trash/Move).
+    func canDelete(_ item: Item) -> Bool {
+        store.capabilities(for: item.id).allowsDestructiveMutation
+    }
+
+    /// Items eligible for a default Move to Trash action on `items`:
+    /// - Never includes items in read-only mounted `library` roots.
+    /// - Pure writable ULB capture stacks remove all saves in the stack together.
+    /// - Mixed stacks containing read-only library items or un-owned hand-placed files
+    ///   restrict default Delete strictly to the selected cover save's writable items
+    ///   so external library items and hand-placed sibling files are never silently swept.
+    func removableItems(for items: [Item]) -> [Item] {
+        let stacks = queryOutput.stacksByCoverID
+        var seen: Set<Item.ID> = []
+        var result: [Item] = []
+        for item in items {
+            let candidates: [Item]
+            if let stack = stacks[item.id] {
+                let isPureOwnedWritableStack = stack.items.allSatisfy { member in
+                    canDelete(member) && member.provenance.method != nil
+                }
+                candidates = isPureOwnedWritableStack
+                    ? stack.items
+                    : stack.coverSave.filter { canDelete($0) }
+            } else {
+                candidates = canDelete(item) ? [item] : []
+            }
+            for candidate in candidates where seen.insert(candidate.id).inserted {
+                result.append(candidate)
+            }
+        }
+        return result
+    }
+
+    /// Moves writable items to the Trash. Pure ULB capture stacks take every save they stand for;
+    /// mixed stacks containing read-only library or hand-placed files target only the selected
+    /// save's writable items.
     func remove(_ items: [Item]) async throws {
-        try await performMutation(stackedItems(of: items).map { .trash($0) })
+        let targets = removableItems(for: items)
+        if targets.isEmpty, let readOnly = items.first(where: { !canDelete($0) }) {
+            throw RootOperationError.readOnlyRoot(
+                bindingID: ItemLocator(itemID: readOnly.id)?.bindingID,
+                operation: "trash items"
+            )
+        }
+        try await performMutation(targets.map { .trash($0) })
     }
 
     func remove(_ item: Item) async throws { try await remove([item]) }
 
     /// Moves items to a reaction. The cell of a stack takes the save it shows, with
     /// every file of that save: the subject's other saves stay under their reactions.
-    /// Records of external reactions are copied when filed under a button reaction.
+    /// Records of external reactions and read-only library items are copied rather than moved.
     func move(_ items: [Item], to reactionIdentifier: ReactionID) async throws {
         let copiesRecords = catalog.reaction(reactionIdentifier)?.isExternal != true
         let stacks = queryOutput.stacksByCoverID
         var seen: Set<Item.ID> = []
         let moved = items.flatMap { stacks[$0.id]?.coverSave ?? [$0] }.filter { seen.insert($0.id).inserted }
         let operations: [HistoryMutationWorker.Operation] = moved.compactMap { item in
-            guard item.reactionIdentifier != reactionIdentifier else { return nil }
-            return copiesRecords && isRecord(item) ? .copy(item, reactionIdentifier) : .move(item, reactionIdentifier)
+            let isReadOnly = !canDelete(item)
+            guard isReadOnly || item.reactionIdentifier != reactionIdentifier else { return nil }
+            return (isReadOnly || (copiesRecords && isRecord(item)))
+                ? .copy(item, reactionIdentifier)
+                : .move(item, reactionIdentifier)
         }
         try await performMutation(operations)
     }
@@ -1567,7 +1612,7 @@ final class History {
             }
             guard !directTargets.isEmpty else { return }
             let trashSet = Set(directTargets.map(\.id))
-            let expanded = self.stackedItems(of: directTargets).filter { item in
+            let expanded = self.removableItems(for: directTargets).filter { item in
                 item.id != keeperID && (trashSet.contains(item.id) || !self.isRecord(item))
             }
             var dedupedSeen: Set<Item.ID> = [keeperID]

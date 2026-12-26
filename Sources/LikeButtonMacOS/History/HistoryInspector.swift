@@ -272,6 +272,12 @@ struct ItemInspectorView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if !history.store.capabilities(for: item.id).allowsWrite {
+                Label("Read-only external library (zero writes)", systemImage: "lock.doc")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("inspector-readonly-library-badge")
+            }
             if history.isOfflineSnapshot(item) {
                 Label("Durable offline Markdown snapshot", systemImage: "doc.richtext")
                     .font(.caption)
@@ -431,6 +437,45 @@ struct ItemInspectorView: View {
                targetURL != item.provenance.pageURL,
                targetURL != item.provenance.sourceURL {
                 linkRow("Address", url: targetURL)
+            }
+            if !item.finderTags.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Finder Tags")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                    Text(item.finderTags.joined(separator: " · "))
+                        .font(.caption)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityIdentifier("inspector-finder-tags")
+            }
+            if let sidecar = item.sidecar {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Sidecar (\(sidecar.format.displayName))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                    Text("Read-only overlay from \(sidecar.sidecarFileName)")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    if let title = sidecar.title { detailRow("Title", title) }
+                    if let author = sidecar.author { detailRow("Author", author) }
+                    if let extractor = sidecar.extractor { detailRow("Source", extractor) }
+                    if let webpage = sidecar.webpageURL { linkRow("Webpage", url: webpage) }
+                    if !sidecar.tags.isEmpty {
+                        detailRow("Tags", sidecar.tags.prefix(12).joined(separator: ", "))
+                    }
+                    if let summary = sidecar.summary, !summary.isEmpty {
+                        Text(String(summary.prefix(400)))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityIdentifier("inspector-sidecar-overlay")
             }
             if let note = ItemFormatter.mediaNotFetchedNote(of: item) {
                 Label(note, systemImage: ItemFormatter.mediaNotFetchedSymbolName)

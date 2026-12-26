@@ -40,6 +40,22 @@ public struct ItemStore: Sendable {
         rootAuthorization.generationsByBindingID
     }
 
+    /// Mounted external root bindings currently active for this store.
+    public func mountedBindings() -> [MountedRootBinding] {
+        rootAuthorization.bindings
+    }
+
+    /// Returns true if `itemID` is allowed in unscoped local `serve-mcp`.
+    public func allowsUnscopedLocalMCP(for itemID: ItemID) -> Bool {
+        rootAuthorization.allowsUnscopedLocalMCP(for: itemID)
+    }
+
+    /// Drops cached entries and retires isolated worker lanes for a detached or re-bound root.
+    public func invalidateMountedRoot(bindingID: RootBindingID) {
+        snapshotCache.invalidatePartition(bindingID: bindingID)
+        RootIOExecutor.shared.retire(bindingID: bindingID)
+    }
+
     /// Resolved capability contract for `itemID` (read-only `.library` roots fail closed against mutations).
     public func capabilities(for itemID: ItemID) -> RootCapabilities {
         rootAuthorization.capabilities(for: itemID)
@@ -48,13 +64,20 @@ public struct ItemStore: Sendable {
     public init(
         rootDirectory: URL,
         moveToTrash: @escaping @Sendable (URL) throws -> URL? = { try Trash.move($0) },
-        enableCatalogCache: Bool = true
+        enableCatalogCache: Bool = true,
+        rootBindingStore: RootBindingStore? = nil
     ) {
+        let comparable = StoreLocation.comparablePath(of: rootDirectory.resolvingSymlinksInPath())
+        let defaultBindings: RootBindingStore? = rootBindingStore
+            ?? (StoreCatalogCache.isTemporaryDirectoryPath(comparable, environment: ProcessInfo.processInfo.environment)
+                ? nil
+                : RootBindingStore.defaultStore())
         self.init(
             rootDirectory: rootDirectory,
             moveToTrash: moveToTrash,
             catalogCacheDirectory: enableCatalogCache ? StoreCatalogCache.defaultCatalogDirectory(for: rootDirectory) : nil,
-            knownStores: KnownStores.default(for: rootDirectory)
+            knownStores: KnownStores.default(for: rootDirectory),
+            rootBindingStore: defaultBindings
         )
     }
 
@@ -75,13 +98,21 @@ public struct ItemStore: Sendable {
         isFileDataless: (@Sendable (URL) -> Bool)? = nil,
         catalogCacheDirectory: URL?,
         knownStores: KnownStores? = nil,
-        mountedRoots: [MountedRootBinding] = []
+        mountedRoots: [MountedRootBinding] = [],
+        rootBindingStore: RootBindingStore? = nil
     ) {
         self.rootDirectory = rootDirectory
         let usesDefaultDatalessCheck = isFileDataless == nil
         let isFileDataless = isFileDataless ?? FileAvailability.isDataless
         let lock = StoreLock(rootDirectory: rootDirectory)
-        let rootAuthorization = RootAuthorization(bindings: mountedRoots)
+        let identityRepository = StoreIdentityRepository(
+            rootDirectory: rootDirectory, lock: lock, isFileDataless: isFileDataless, knownStores: knownStores
+        )
+        let rootAuthorization = RootAuthorization(
+            bindings: mountedRoots,
+            bindingStore: rootBindingStore,
+            storeIdentity: { identityRepository.identity() }
+        )
         let comparableStorePath = StoreLocation.comparablePath(of: rootDirectory.resolvingSymlinksInPath())
         let cacheDirectory = catalogCacheDirectory.flatMap { StoreCatalogCache.validatedDirectory($0, outside: rootDirectory) }
         let snapshotCache = SnapshotEntryCache(
@@ -122,9 +153,7 @@ public struct ItemStore: Sendable {
         self.externalLedger = ledger
         self.relocator = relocator
         self.rootAuthorization = rootAuthorization
-        self.identityRepository = StoreIdentityRepository(
-            rootDirectory: rootDirectory, lock: lock, isFileDataless: isFileDataless, knownStores: knownStores
-        )
+        self.identityRepository = identityRepository
     }
 
     // MARK: - Identity
