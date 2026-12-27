@@ -186,7 +186,32 @@ public final class RootBindingStore: Sendable {
     private struct StorageDocument: Codable, Sendable {
         var version: Int = RootBindingStore.schemaVersion
         var libraries: [LibraryRootRecord] = []
+        var replicas: [ReplicaBindingRecord] = []
         var retiredBindingIDs: [RootBindingID] = []
+
+        init(
+            version: Int = RootBindingStore.schemaVersion,
+            libraries: [LibraryRootRecord] = [],
+            replicas: [ReplicaBindingRecord] = [],
+            retiredBindingIDs: [RootBindingID] = []
+        ) {
+            self.version = version
+            self.libraries = libraries
+            self.replicas = replicas
+            self.retiredBindingIDs = retiredBindingIDs
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case version, libraries, replicas, retiredBindingIDs
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            version = try container.decodeIfPresent(Int.self, forKey: .version) ?? RootBindingStore.schemaVersion
+            libraries = try container.decodeIfPresent([LibraryRootRecord].self, forKey: .libraries) ?? []
+            replicas = try container.decodeIfPresent([ReplicaBindingRecord].self, forKey: .replicas) ?? []
+            retiredBindingIDs = try container.decodeIfPresent([RootBindingID].self, forKey: .retiredBindingIDs) ?? []
+        }
     }
 
     public let file: URL
@@ -222,9 +247,131 @@ public final class RootBindingStore: Sendable {
         libraries(for: storeID).map { $0.toMountedBinding() }
     }
 
-    /// Returns all protected physical library directories across all stores (for export overlap checks).
+    /// Returns all protected physical root directories across all stores (for export overlap checks).
     public func allProtectedRootDirectories() -> [URL] {
-        readDocument().libraries.map(\.rootDirectory)
+        let doc = readDocument()
+        return doc.libraries.map(\.rootDirectory) + doc.replicas.map(\.destinationRootDirectory)
+    }
+
+    /// Returns all active `ReplicaBindingRecord`s bound to `storeID`.
+    public func replicas(for storeID: StoreID?) -> [ReplicaBindingRecord] {
+        guard let storeID else { return [] }
+        return readDocument().replicas.filter { $0.storeID == storeID }
+    }
+
+    /// Attaches a verified external replica destination after actively probing native atomic
+    /// no-replace placement, volume identity, and extended-attribute capability.
+    @discardableResult
+    public func attachReplica(
+        directory: URL,
+        to storeID: StoreID?,
+        reactionID: ReactionID,
+        primaryStoreDirectory: URL,
+        knownStoreDirectories: [URL] = [],
+        additionalProtectedRoots: [URL] = [],
+        scope: ReplicaScope = .default,
+        metadataMode: ReplicaMetadataMode? = nil,
+        activatedAt: Date = Date()
+    ) throws -> (record: ReplicaBindingRecord, capabilities: ReplicaTargetCapabilities) {
+        guard let storeID else { throw RootBindingError.storeIdentityRequired }
+        guard scope.isValid else {
+            throw RootBindingError.invalidProjectionScope(scope.displayDescription)
+        }
+        let capabilities = ReplicaCapabilityProbe.probe(directory: directory)
+        guard capabilities.isEligibleForReplica else {
+            throw ReplicaDeliveryError.capabilityProbeFailed(
+                capabilities.failureReason ?? "Destination failed native atomic no-replace capability probe."
+            )
+        }
+        let chosenMetadataMode = metadataMode ?? capabilities.recommendedMetadataMode
+        if chosenMetadataMode == .nativeXattr && !capabilities.supportsExtendedAttributes {
+            throw ReplicaDeliveryError.companionUnsupportedOnFilesystem
+        }
+
+        let normalizedPath = capabilities.directoryPath
+        let normalizedURL = URL(fileURLWithPath: normalizedPath, isDirectory: true)
+
+        let record = try withLockedDocument { document -> ReplicaBindingRecord in
+            let protected = [primaryStoreDirectory]
+                + knownStoreDirectories
+                + additionalProtectedRoots
+                + document.libraries.map(\.rootDirectory)
+                + document.replicas.map(\.destinationRootDirectory)
+            for existing in protected {
+                if StoreLocation.directoriesOverlap(normalizedURL, existing) {
+                    throw RootBindingError.overlapsProtectedDirectory(normalizedPath)
+                }
+            }
+            let retired = Set(document.retiredBindingIDs)
+            let active = Set(document.libraries.map(\.bindingID) + document.replicas.map(\.bindingID))
+            var candidate = RootBindingID.generate()
+            while retired.contains(candidate) || active.contains(candidate) {
+                candidate = RootBindingID.generate()
+            }
+
+            let created = ReplicaBindingRecord(
+                bindingID: candidate,
+                generation: 1,
+                storeID: storeID,
+                reactionID: reactionID,
+                destinationPath: normalizedPath,
+                scope: scope,
+                metadataMode: chosenMetadataMode,
+                volumeIdentity: capabilities.volumeIdentity,
+                supportsExtendedAttributes: capabilities.supportsExtendedAttributes,
+                supportsReliableTrash: capabilities.supportsReliableTrash,
+                activatedAt: activatedAt,
+                isPaused: false,
+                retiresPrimaryAfterCommit: false
+            )
+            document.replicas.append(created)
+            return created
+        }
+        return (record, capabilities)
+    }
+
+    /// Updates mutable configuration on an existing replica binding, incrementing `generation`.
+    @discardableResult
+    public func updateReplica(
+        bindingID: RootBindingID,
+        isPaused: Bool? = nil,
+        metadataMode: ReplicaMetadataMode? = nil,
+        retiresPrimaryAfterCommit: Bool? = nil,
+        recoveryDirectoryPath: String?? = nil
+    ) throws -> ReplicaBindingRecord {
+        try withLockedDocument { document in
+            guard let index = document.replicas.firstIndex(where: { $0.bindingID == bindingID }) else {
+                throw RootBindingError.bindingNotFound(bindingID)
+            }
+            var updated = document.replicas[index]
+            if let isPaused { updated.isPaused = isPaused }
+            if let metadataMode {
+                if metadataMode == .nativeXattr && !updated.supportsExtendedAttributes {
+                    throw ReplicaDeliveryError.companionUnsupportedOnFilesystem
+                }
+                updated.metadataMode = metadataMode
+            }
+            if let retiresPrimaryAfterCommit { updated.retiresPrimaryAfterCommit = retiresPrimaryAfterCommit }
+            if let recoveryDirectoryPath { updated.recoveryDirectoryPath = recoveryDirectoryPath }
+            updated.generation &+= 1
+            document.replicas[index] = updated
+            return updated
+        }
+    }
+
+    /// Detaches a replica binding, permanently retiring its `RootBindingID` without deleting any files.
+    @discardableResult
+    public func detachReplica(bindingID: RootBindingID) throws -> ReplicaBindingRecord {
+        try withLockedDocument { document in
+            guard let index = document.replicas.firstIndex(where: { $0.bindingID == bindingID }) else {
+                throw RootBindingError.bindingNotFound(bindingID)
+            }
+            let removed = document.replicas.remove(at: index)
+            if !document.retiredBindingIDs.contains(bindingID) {
+                document.retiredBindingIDs.append(bindingID)
+            }
+            return removed
+        }
     }
 
     /// Attaches a new read-only physical `library` root with disjoint logical projections.
@@ -258,6 +405,7 @@ public final class RootBindingStore: Sendable {
                 + knownStoreDirectories
                 + additionalProtectedRoots
                 + document.libraries.map(\.rootDirectory)
+                + document.replicas.map(\.destinationRootDirectory)
             for existing in protected {
                 if StoreLocation.directoriesOverlap(normalizedURL, existing) {
                     throw RootBindingError.overlapsProtectedDirectory(normalizedPath)
@@ -265,7 +413,7 @@ public final class RootBindingStore: Sendable {
             }
 
             let retired = Set(document.retiredBindingIDs)
-            let active = Set(document.libraries.map(\.bindingID))
+            let active = Set(document.libraries.map(\.bindingID) + document.replicas.map(\.bindingID))
             var candidate = RootBindingID.generate()
             while retired.contains(candidate) || active.contains(candidate) {
                 candidate = RootBindingID.generate()

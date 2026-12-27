@@ -135,11 +135,29 @@ package enum StoreCustodyBuilder {
                 note: statusNote
             ))
         }
+        let bindingStore = RootBindingStore.defaultStore(environment: environment)
+        let replicaJournal = ReplicaJournalStore.defaultStore(environment: environment)
+        for replica in bindingStore.replicas(for: store.identity) {
+            let committedCount = replicaJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID).count
+            let modeLabel = replica.retiresPrimaryAfterCommit ? "Opt-in migration" : "Verified replica (primary retained)"
+            let pauseLabel = replica.isPaused ? " · Paused" : ""
+            locations.append(CustodyLocation(
+                id: "replica-\(replica.bindingID.rawValue)",
+                label: "Replica: \(replica.destinationRootDirectory.lastPathComponent)",
+                path: replica.targetDirectory.nativePath,
+                custodyClass: .canonicalDurable,
+                exists: FileManager.default.fileExists(atPath: replica.destinationPath),
+                byteCount: 0,
+                itemCount: committedCount,
+                note: "\(modeLabel) · \(replica.scope.displayDescription)\(pauseLabel)."
+            ))
+        }
 
         // 2. Durable Local Configuration
         let configItems: [(String, String, URL, String)] = [
             ("config-settings", "Host settings", settings.file, "Shared app and browser settings."),
-            ("config-root-bindings", "External root bindings", RootBindingStore.defaultFile(environment: environment), "Host-local read-only library folder mounts and disjoint projections (never written into archive folders)."),
+            ("config-root-bindings", "External root bindings", RootBindingStore.defaultFile(environment: environment), "Host-local read-only library folder mounts and verified replica targets (never written into archive folders)."),
+            ("config-replica-journal", "Replica transaction journal", ReplicaJournalStore.defaultFile(environment: environment), "Durable 6-state transfer journal and committed replica ledger for crash recovery."),
             ("config-known-stores", "Known store identities", KnownStores.defaultFile(environment: environment), "Tracks StoreID paths so copied stores never inherit bindings."),
             ("config-site-checks", "Site button checks", settings.siteChecksFile.url, "Calendar days only; never stores page addresses."),
             ("config-reaction-rates", "Daily reaction rates", ReactionRateFile.located(in: settings.file.deletingLastPathComponent()).url, "Optional aggregate daily tallies when post counting is enabled."),

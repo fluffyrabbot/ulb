@@ -27,6 +27,7 @@ package enum StoreCommand {
     package static let statusName = "status"
     package static let inspectName = "inspect"
     package static let verifyName = "verify"
+    package static let replicateName = "replicate"
 
     static let names = [
         exportName,
@@ -36,6 +37,7 @@ package enum StoreCommand {
         statusName,
         inspectName,
         verifyName,
+        replicateName,
     ]
     static let storeOption = "--store"
 
@@ -79,6 +81,9 @@ package enum StoreCommand {
             Streams raw SHA-256 verification against a manifest. Exits 0 (Verified),
             1 (Changed/corrupt/missing/unexpected), 2 (Incomplete/offline/evicted), or
             3 (Invalid/malformed manifest).
+          \(programName) replicate [--dry-run] [--include-existing] [--json] [--store <folder>]
+            Reconciles interrupted transfers and runs 6-state raw-SHA-256 verified replica
+            delivery to configured external replica targets while retaining primary copies.
           \(programName) serve-mcp [--pack <name>] [--http [--port <port>]] [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
             output (read-only). Add --pack <name> for a deny-by-default Pro v2 Context Pack
@@ -205,6 +210,14 @@ package enum StoreCommand {
                 usage: usage,
                 storeDirectory: storeDirectory,
                 input: input,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case replicateName:
+            return runReplicate(
+                options: options,
+                usage: usage,
+                storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
             )
@@ -462,6 +475,113 @@ package enum StoreCommand {
             return 1
         }
         return report.status.exitCode
+    }
+
+    private static func runReplicate(
+        options: [String],
+        usage: String,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var explicitStore: URL?
+        var dryRun = false
+        var includeExisting = false
+        var asJSON = false
+        var index = 0
+        while index < options.count {
+            let token = options[index]
+            if token == storeOption {
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("Usage:\n\(usage)", to: errorOutput)
+                    return 64
+                }
+                explicitStore = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            } else if token == "--dry-run" {
+                dryRun = true
+                index += 1
+            } else if token == "--include-existing" {
+                includeExisting = true
+                index += 1
+            } else if token == "--json" {
+                asJSON = true
+                index += 1
+            } else {
+                writeError("Usage:\n\(usage)", to: errorOutput)
+                return 64
+            }
+        }
+        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
+        if let dir = explicitStore {
+            location = { HostSettingsStore.explicitStoreLocation(dir) }
+        } else {
+            location = storeDirectory
+        }
+        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+            return 1
+        }
+        let bindingStore = RootBindingStore.defaultStore()
+        let journal = ReplicaJournalStore.defaultStore()
+        let replicas = bindingStore.replicas(for: itemStore.identity)
+        let pendingQueue = PendingMediaQueue.defaultQueue(for: itemStore.rootDirectory)
+        let storePath = NativeMessagingHost.storePath(of: itemStore.rootDirectory)
+        let pendingIDs = Set((pendingQueue?.jobs() ?? []).filter { $0.storePath == storePath }.map(\.placeholderItemIdentifier))
+
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            if dryRun {
+                let plans = replicas.map { binding in
+                    ReplicaDeliveryEngine.planDelivery(
+                        for: itemStore,
+                        binding: binding,
+                        journal: journal,
+                        pendingItemIDs: pendingIDs,
+                        includePreActivationItems: includeExisting
+                    )
+                }
+                if asJSON {
+                    var data = try encoder.encode(plans)
+                    data.append(0x0A)
+                    try output.write(contentsOf: data)
+                } else if plans.isEmpty {
+                    try output.write(contentsOf: Data("No replica destinations configured for this archive.\n".utf8))
+                } else {
+                    let lines = plans.map { plan in
+                        "Replica \(plan.bindingID.rawValue) (\(plan.destinationDirectoryPath)): \(plan.eligibleItemIDs.count) eligible (\(plan.totalBytes) bytes), \(plan.skippedAlreadyReplicatedCount) already replicated, \(plan.skippedPreActivationCount) pre-activation, \(plan.skippedDatalessCount) cloud-evicted, \(plan.skippedIncompleteCount) incomplete."
+                    }
+                    try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+                }
+                return 0
+            }
+
+            let reports = replicas.map { binding in
+                ReplicaDeliveryEngine.deliver(
+                    for: itemStore,
+                    binding: binding,
+                    journal: journal,
+                    pendingItemIDs: pendingIDs,
+                    includePreActivationItems: includeExisting
+                )
+            }
+            if asJSON {
+                var data = try encoder.encode(reports)
+                data.append(0x0A)
+                try output.write(contentsOf: data)
+            } else if reports.isEmpty {
+                try output.write(contentsOf: Data("No replica destinations configured for this archive.\n".utf8))
+            } else {
+                let lines = reports.map { rep in
+                    "Replica \(rep.bindingID.rawValue): \(rep.replicatedCount) replicated, \(rep.alreadyReplicatedCount) already present, \(rep.reconciledInterruptedCount) recovered, \(rep.skippedCount) skipped, \(rep.failedCount) failed."
+                }
+                try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+            }
+            return reports.allSatisfy(\.isHealthy) ? 0 : 1
+        } catch {
+            writeError("Replica delivery failed: \(error.localizedDescription)", to: errorOutput)
+            return 1
+        }
     }
 
     // MARK: - Legacy Commands

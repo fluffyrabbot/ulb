@@ -13,14 +13,18 @@ struct StorageCustodyView: View {
     let storeProvider: () -> ItemStore
     let settings: HostSettingsStore
     var bindingStore: RootBindingStore = .defaultStore()
+    var replicaJournal: ReplicaJournalStore = .defaultStore()
     var onRebuildCatalogCache: (() -> Void)? = nil
 
     @Environment(\.desktop) private var desktop
     @Environment(\.dismiss) private var dismiss
     @State private var report: StoreCustodyReport?
     @State private var mountedLibraries: [LibraryRootRecord] = []
+    @State private var configuredReplicas: [ReplicaBindingRecord] = []
+    @State private var replicaCounts: [RootBindingID: Int] = [:]
     @State private var isLoading = false
     @State private var isShowingAdoptSheet = false
+    @State private var isShowingReplicaSheet = false
     @State private var rebuildNotice: String?
 
     var body: some View {
@@ -52,6 +56,7 @@ struct StorageCustodyView: View {
                 Form {
                     summarySection(report)
                     externalLibrariesSection()
+                    managedReplicasSection()
                     custodySection(report, custodyClass: .canonicalDurable)
                     custodySection(report, custodyClass: .durableConfiguration)
                     custodySection(report, custodyClass: .rebuildableDisposable)
@@ -91,6 +96,104 @@ struct StorageCustodyView: View {
                 self.onRebuildCatalogCache?()
                 self.refresh()
             }
+        }
+        .sheet(isPresented: $isShowingReplicaSheet) {
+            ReplicaSetupSheet(store: storeProvider(), bindingStore: bindingStore) {
+                self.rebuildNotice = "Configured verified replica destination."
+                self.refresh()
+            }
+        }
+    }
+
+    private func managedReplicasSection() -> some View {
+        Section {
+            if configuredReplicas.isEmpty {
+                LabeledContent {
+                    Button("Add Replica…") { isShowingReplicaSheet = true }
+                        .controlSize(.small)
+                } label: {
+                    Text("No replica destinations configured")
+                    Text("Automatically verify and copy finalized captures from a bucket to an external drive or folder while retaining your canonical archive copy.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                ForEach(configuredReplicas) { replica in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Label(replica.destinationRootDirectory.lastPathComponent, systemImage: "externaldrive.badge.checkmark")
+                                .fontWeight(.medium)
+                            Text(replica.retiresPrimaryAfterCommit ? "Migration" : "Replica")
+                                .font(.caption2)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.secondary.opacity(0.15), in: Capsule())
+                            Spacer()
+                            Button("Sync Now") {
+                                syncReplica(replica)
+                            }
+                            .controlSize(.small)
+                            .disabled(replica.isPaused)
+                            Button(replica.isPaused ? "Resume" : "Pause") {
+                                togglePauseReplica(replica)
+                            }
+                            .controlSize(.small)
+                            Button("Detach", role: .destructive) {
+                                detachReplica(replica)
+                            }
+                            .controlSize(.small)
+                        }
+                        Text(verbatim: replica.targetDirectory.nativePath)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        let committed = replicaCounts[replica.bindingID] ?? 0
+                        Text("\(committed) verified \(committed == 1 ? "copy" : "copies") · \(replica.scope.displayDescription) · \(replica.metadataMode.rawValue)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                }
+                HStack {
+                    Spacer()
+                    Button("Add Replica…") { isShowingReplicaSheet = true }
+                        .controlSize(.small)
+                }
+            }
+        } header: {
+            Text("Verified Replica Destinations")
+        }
+    }
+
+    private func syncReplica(_ replica: ReplicaBindingRecord) {
+        let store = storeProvider()
+        let journal = self.replicaJournal
+        Task.detached(priority: .userInitiated) {
+            let result = ReplicaDeliveryEngine.deliver(for: store, binding: replica, journal: journal)
+            await MainActor.run {
+                self.rebuildNotice = "Replica sync: \(result.replicatedCount) copied, \(result.alreadyReplicatedCount) already present, \(result.failedCount) failed."
+                self.refresh()
+            }
+        }
+    }
+
+    private func togglePauseReplica(_ replica: ReplicaBindingRecord) {
+        do {
+            _ = try bindingStore.updateReplica(bindingID: replica.bindingID, isPaused: !replica.isPaused)
+            refresh()
+        } catch {
+            rebuildNotice = error.localizedDescription
+        }
+    }
+
+    private func detachReplica(_ replica: ReplicaBindingRecord) {
+        do {
+            _ = try bindingStore.detachReplica(bindingID: replica.bindingID)
+            rebuildNotice = "Detached replica '\(replica.destinationRootDirectory.lastPathComponent)' without deleting any files."
+            refresh()
+        } catch {
+            rebuildNotice = error.localizedDescription
         }
     }
 
@@ -298,13 +401,21 @@ struct StorageCustodyView: View {
         let store = storeProvider()
         let settings = self.settings
         let bindings = self.bindingStore
+        let journal = self.replicaJournal
         isLoading = true
         Task.detached(priority: .userInitiated) {
             let built = StoreCustodyBuilder.build(store: store, settings: settings)
             let libraries = bindings.libraries(for: store.identity)
+            let replicas = bindings.replicas(for: store.identity)
+            var counts: [RootBindingID: Int] = [:]
+            for replica in replicas {
+                counts[replica.bindingID] = journal.ledgerEntries(for: store.identity, bindingID: replica.bindingID).count
+            }
             await MainActor.run {
                 self.report = built
                 self.mountedLibraries = libraries
+                self.configuredReplicas = replicas
+                self.replicaCounts = counts
                 self.isLoading = false
             }
         }
