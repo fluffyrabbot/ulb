@@ -116,13 +116,82 @@ package struct ItemRepository: Sendable {
             let file = staging.appending(path: "snapshot.md")
             try VerifiedPath.write(payloadData, to: file)
             try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
-            let stem = "\(Self.datePrefix(of: date)) \(Self.fileNameSafe(baseTitle))"
-            let staged = StagedItem(file: file, fileExtension: "md", stem: stem)
+            let titleOnly = Self.fileNameSafe(baseTitle)
+            let stem = "\(Self.datePrefix(of: date)) \(titleOnly)"
+            let staged = StagedItem(
+                file: file,
+                fileExtension: "md",
+                stem: stem,
+                date: date,
+                titleOnly: titleOnly,
+                siteHost: Item.site(of: linkURL),
+                subjectIdentifier: Self.subjectIdentifier(for: [linkURL]),
+                originalFileStem: nil
+            )
             return try lock.withLock {
                 let current = try reactions.currentReaction(item.reactionIdentifier, among: reactions.reactions())
                 return try self.item(at: place(staged, into: current), reaction: current)
             }
         }
+    }
+
+    @discardableResult
+    func saveBoundedHTMLSnapshot(
+        html: Data,
+        sourceURL: URL,
+        title: String? = nil,
+        reaction: Reaction,
+        method: Provenance.Method? = .browserExtension,
+        application: SourceApplication? = nil,
+        date: Date = Date()
+    ) throws -> (item: Item, omittedResourceCount: Int) {
+        let bounded = try InertWebArchiveExtractor.sanitizeBoundedHTML(
+            html,
+            sourceURL: sourceURL,
+            title: title
+        )
+        try lock.ensureNotBeingMoved()
+        let effectiveTitle = bounded.extracted.title
+            ?? title
+            ?? sourceURL.host()
+            ?? "Page Snapshot"
+        let record = StoreCodec.Record(
+            version: StoreCodec.recordVersion,
+            captureDate: date.unixMilliseconds,
+            provenance: Provenance(
+                method: method,
+                externalReaction: nil,
+                application: application,
+                sourceURL: sourceURL,
+                title: effectiveTitle,
+                pageURL: sourceURL,
+                pageTitle: effectiveTitle
+            ),
+            linkURL: sourceURL,
+            itemUUID: UUID()
+        )
+        let saved: Item = try lock.withStagingDirectory { staging in
+            let file = staging.appending(path: "snapshot.html")
+            try VerifiedPath.write(bounded.sanitizedHTML, to: file)
+            try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
+            let safeTitle = Self.fileNameSafe(effectiveTitle)
+            let stem = "\(Self.datePrefix(of: date)) \(safeTitle)"
+            let staged = StagedItem(
+                file: file,
+                fileExtension: "html",
+                stem: stem,
+                date: date,
+                titleOnly: safeTitle,
+                siteHost: Item.site(of: sourceURL),
+                subjectIdentifier: Self.subjectIdentifier(for: [sourceURL]),
+                originalFileStem: nil
+            )
+            return try lock.withLock {
+                let current = try reactions.currentReaction(reaction.id, among: reactions.reactions())
+                return try self.item(at: place(staged, into: current), reaction: current)
+            }
+        }
+        return (saved, bounded.omittedResourceCount)
     }
 
     func existingOfflineSnapshot(for item: Item) -> Item? {
@@ -145,6 +214,11 @@ package struct ItemRepository: Sendable {
         let file: URL
         let fileExtension: String
         let stem: String
+        let date: Date
+        let titleOnly: String
+        let siteHost: String?
+        let subjectIdentifier: String?
+        let originalFileStem: String?
     }
 
     private func stage(
@@ -169,14 +243,102 @@ package struct ItemRepository: Sendable {
         let (file, fileExtension, stagedLinkURL) = try stage(capture.content, record: &record, in: staging)
         record.linkURL = stagedLinkURL
         try StoreCodec.writeMetadata(record: record, on: file, allowLackOfRoom: true)
-        return StagedItem(file: file, fileExtension: fileExtension, stem: "\(Self.datePrefix(of: date)) \(Self.title(of: capture))")
+        let titleOnly = Self.title(of: capture)
+        let urls = [capture.pageURL, capture.sourceURL, stagedLinkURL].compactMap { $0 }
+        let siteHost = urls.lazy.compactMap(Item.site(of:)).first
+        let subjectID = Self.subjectIdentifier(for: urls)
+        let originalStem: String?
+        switch capture.content {
+        case .file(let sourceFile):
+            originalStem = sourceFile.deletingPathExtension().lastPathComponent
+        case .image:
+            originalStem = capture.sourceURL?.deletingPathExtension().lastPathComponent
+        case .link, .text:
+            originalStem = nil
+        }
+        return StagedItem(
+            file: file,
+            fileExtension: fileExtension,
+            stem: "\(Self.datePrefix(of: date)) \(titleOnly)",
+            date: date,
+            titleOnly: titleOnly,
+            siteHost: siteHost,
+            subjectIdentifier: subjectID,
+            originalFileStem: originalStem
+        )
     }
 
     private func place(_ staged: StagedItem, into reaction: Reaction) throws -> URL {
-        try UniqueNameAllocator.place(
-            staged.file, in: reactions.folder(of: reaction), stem: staged.stem, fileExtension: staged.fileExtension,
+        let baseFolder = reactions.folder(of: reaction)
+        let targetDirectory: URL
+        switch reaction.writeLayout {
+        case .flat:
+            targetDirectory = baseFolder
+        case .yearMonth:
+            targetDirectory = baseFolder.appending(
+                path: Self.yearMonthFolderName(of: staged.date),
+                directoryHint: .isDirectory
+            )
+            try VerifiedPath.ensureDirectory(targetDirectory, create: true)
+        case .bySite:
+            targetDirectory = baseFolder.appending(
+                path: Self.siteFolderName(for: staged.siteHost),
+                directoryHint: .isDirectory
+            )
+            try VerifiedPath.ensureDirectory(targetDirectory, create: true)
+        }
+
+        let effectiveStem: String
+        switch reaction.namingPreset {
+        case .standard:
+            effectiveStem = staged.stem
+        case .dateAndSiteID:
+            let datePart = Self.datePrefix(of: staged.date)
+            if let siteHost = staged.siteHost, let subjectID = staged.subjectIdentifier {
+                let safeSite = Self.fileNameSafe(WebURL.canonicalSiteHost(siteHost))
+                let safeID = Self.fileNameSafe(subjectID)
+                effectiveStem = "\(datePart) \(safeSite) \(safeID)"
+            } else if let siteHost = staged.siteHost {
+                let safeSite = Self.fileNameSafe(WebURL.canonicalSiteHost(siteHost))
+                effectiveStem = "\(datePart) \(safeSite) \(staged.titleOnly)"
+            } else {
+                effectiveStem = staged.stem
+            }
+        case .preserveOriginalFileName:
+            if let original = staged.originalFileStem.map(Self.fileNameSafe), !original.isEmpty {
+                effectiveStem = original
+            } else {
+                effectiveStem = staged.stem
+            }
+        }
+
+        return try UniqueNameAllocator.place(
+            staged.file, in: targetDirectory, stem: effectiveStem, fileExtension: staged.fileExtension,
             coordinate: FileAvailability.isUbiquitous(rootDirectory)
         )
+    }
+
+    private static func yearMonthFolderName(of date: Date) -> String {
+        let components = Calendar(identifier: .gregorian).dateComponents(in: .current, from: date)
+        let year = padded(components.year ?? 0, width: 4)
+        let month = padded(components.month ?? 0, width: 2)
+        return "\(year)-\(month)"
+    }
+
+    private static func siteFolderName(for host: String?) -> String {
+        guard let host, !host.isEmpty else { return "Local" }
+        let canonical = WebURL.canonicalSiteHost(host)
+        let safe = fileNameSafe(canonical)
+        return safe.isEmpty ? "Local" : safe
+    }
+
+    private static func subjectIdentifier(for urls: [URL]) -> String? {
+        for url in urls {
+            if let matched = ExternalSiteDescriptor.subject(at: url, namingOnlyItsOwnPage: false) {
+                return matched.subject.key.replacingOccurrences(of: "/", with: "-")
+            }
+        }
+        return nil
     }
 
     func placeholderFingerprint(of item: Item) throws -> ItemStore.PlaceholderFingerprint {
@@ -396,12 +558,13 @@ package struct ItemRepository: Sendable {
     }
 
     /// The items of `reactionList`'s folders (plus any active mounted `library` projections),
-    /// recording unreadable primary folders in `unreadableFolders` and mounted root coverage
-    /// statuses in `mountedRootCoverages`.
+    /// recording unreadable primary folders in `unreadableFolders`, mounted root coverage
+    /// statuses in `mountedRootCoverages`, and nested primary truncation in `primaryTruncatedCount`.
     func readEntries(
         for reactionList: [Reaction],
         unreadableFolders: inout [String: String],
-        mountedRootCoverages: inout [RootCoverage]
+        mountedRootCoverages: inout [RootCoverage],
+        primaryTruncatedCount: inout Int
     ) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
         let (revision, cachedEntries) = snapshotCache.snapshotEntries()
         var updatedPrimaryEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
@@ -421,6 +584,20 @@ package struct ItemRepository: Sendable {
                     folder = try reactions.checkedFolder(of: reaction)
                 } catch {
                     unreadableFolders[reaction.folderName] = Self.reason(error)
+                    continue
+                }
+                if reaction.writeLayout.requiresRecursiveRead {
+                    readRecursivePrimaryReaction(
+                        reaction: reaction,
+                        folder: folder,
+                        cachedEntries: cachedEntries,
+                        remainingSidecarBudget: &remainingSidecarBudget,
+                        unreadableFolders: &unreadableFolders,
+                        primaryTruncatedCount: &primaryTruncatedCount,
+                        didChangePrimary: &didChangePrimary,
+                        updatedPrimaryEntries: &updatedPrimaryEntries,
+                        entries: &entries
+                    )
                     continue
                 }
                 var folderEntries: [(name: String, url: URL, stat: SnapshotEntryCache.FileStat, isDataless: Bool)] = []
@@ -470,6 +647,7 @@ package struct ItemRepository: Sendable {
                     if let metadata = try? PlatformFileMetadata.of(candidate.url, isFileDataless: { _ in candidate.isDataless }),
                        let entry = try? itemEntry(
                            at: candidate.url,
+                           relativeComponents: [candidate.name],
                            metadata: metadata,
                            reaction: reaction,
                            sidecar: overlay,
@@ -484,6 +662,7 @@ package struct ItemRepository: Sendable {
                             item: entry.item,
                             fileSize: entry.fileSize,
                             modificationDate: entry.modificationDate,
+                            rawSearchableText: entry.rawSearchableText,
                             sidecarFingerprints: expectedSidecars
                         )
                         entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
@@ -501,6 +680,7 @@ package struct ItemRepository: Sendable {
                 revision: revision,
                 remainingSidecarBudget: &remainingSidecarBudget,
                 unreadableFolders: &unreadableFolders,
+                primaryTruncatedCount: &primaryTruncatedCount,
                 entries: &entries
             )
         }
@@ -511,6 +691,7 @@ package struct ItemRepository: Sendable {
             revision: revision,
             remainingSidecarBudget: &remainingSidecarBudget,
             unreadableFolders: &unreadableFolders,
+            primaryTruncatedCount: &primaryTruncatedCount,
             entries: &entries
         )
         #endif
@@ -534,10 +715,130 @@ package struct ItemRepository: Sendable {
     }
 
     func readEntries(
+        for reactionList: [Reaction],
+        unreadableFolders: inout [String: String],
+        mountedRootCoverages: inout [RootCoverage]
+    ) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
+        var primaryTruncatedCount = 0
+        return readEntries(
+            for: reactionList,
+            unreadableFolders: &unreadableFolders,
+            mountedRootCoverages: &mountedRootCoverages,
+            primaryTruncatedCount: &primaryTruncatedCount
+        )
+    }
+
+    func readEntries(
         for reactionList: [Reaction], unreadableFolders: inout [String: String]
     ) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
         var coverages: [RootCoverage] = []
-        return readEntries(for: reactionList, unreadableFolders: &unreadableFolders, mountedRootCoverages: &coverages)
+        var primaryTruncatedCount = 0
+        return readEntries(
+            for: reactionList,
+            unreadableFolders: &unreadableFolders,
+            mountedRootCoverages: &coverages,
+            primaryTruncatedCount: &primaryTruncatedCount
+        )
+    }
+
+    private func readRecursivePrimaryReaction(
+        reaction: Reaction,
+        folder: URL,
+        cachedEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry],
+        remainingSidecarBudget: inout Int,
+        unreadableFolders: inout [String: String],
+        primaryTruncatedCount: inout Int,
+        didChangePrimary: inout Bool,
+        updatedPrimaryEntries: inout [SnapshotEntryCache.Key: SnapshotEntryCache.Entry],
+        entries: inout [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)]
+    ) {
+        let datalessChecker: (@Sendable (URL) -> Bool)? = usesDefaultDatalessCheck ? nil : isFileDataless
+        let walked = DirectoryWalker.walk(
+            rootDirectory: folder,
+            relativePrefix: [],
+            bindingID: nil,
+            options: DirectoryWalker.Options(maxDepth: DirectoryWalker.defaultMaxDepth, filesOnly: false),
+            isFileDataless: datalessChecker
+        )
+        if !walked.isComplete {
+            if walked.coverageStatus == .truncated {
+                primaryTruncatedCount += walked.truncatedEntryCount
+            } else {
+                unreadableFolders[reaction.folderName] = walked.errorReason ?? "Folder could not be read."
+                return
+            }
+        }
+        var entriesByParent: [String: [DirectoryWalker.Entry]] = [:]
+        for walkedEntry in walked.entries {
+            let parent = walkedEntry.relativeComponents.dropLast().joined(separator: "/")
+            entriesByParent[parent, default: []].append(walkedEntry)
+        }
+        for parent in entriesByParent.keys.sorted() {
+            guard let group = entriesByParent[parent] else { continue }
+            let sidecarInputs = group.map {
+                (name: $0.relativeComponents.last ?? "", url: $0.url, stat: $0.stat, isDataless: $0.isDataless)
+            }
+            let sidecars = SidecarOverlayReader.resolveDirectory(
+                entries: sidecarInputs,
+                remainingBudgetBytes: &remainingSidecarBudget
+            )
+            let companions = Self.resolveCompanions(in: sidecarInputs)
+            for walkedEntry in group {
+                guard let leafName = walkedEntry.relativeComponents.last,
+                      !sidecars.hiddenSidecarNames.contains(leafName),
+                      !companions.hiddenCompanionNames.contains(leafName)
+                else { continue }
+                let locator = ItemLocator.primary(
+                    reactionFolder: reaction.folderName,
+                    relativeComponents: walkedEntry.relativeComponents
+                )
+                let key = SnapshotEntryCache.Key(
+                    partition: .primary,
+                    reactionID: reaction.id,
+                    folderName: reaction.folderName,
+                    fileName: locator.relativePath
+                )
+                let expectedSidecars = (sidecars.candidateFingerprintsByMediaName[leafName] ?? [])
+                    + (companions.fingerprintsByPayloadName[leafName].map { [$0] } ?? [])
+
+                if let cached = cachedEntries[key],
+                   cached.fingerprint == walkedEntry.stat.fingerprint,
+                   cached.isDataless == walkedEntry.isDataless,
+                   cached.sidecarFingerprints == expectedSidecars
+                {
+                    entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless, cached.rawSearchableText, cached.foldedSearchableText))
+                    updatedPrimaryEntries[key] = cached
+                    continue
+                }
+                let overlay = sidecars.overlaysByMediaName[leafName]
+                let companion = companions.companionsByPayloadName[leafName]
+                let finderTags = walkedEntry.isDataless ? [] : FinderTagStore.readTagNames(of: walkedEntry.url)
+                if let metadata = try? PlatformFileMetadata.of(walkedEntry.url, isFileDataless: { _ in walkedEntry.isDataless }),
+                   let entry = try? itemEntry(
+                       at: walkedEntry.url,
+                       relativeComponents: walkedEntry.relativeComponents,
+                       metadata: metadata,
+                       reaction: reaction,
+                       sidecar: overlay,
+                       finderTags: finderTags,
+                       companion: companion
+                   )
+                {
+                    didChangePrimary = true
+                    let cachedEntry = SnapshotEntryCache.Entry(
+                        fingerprint: walkedEntry.stat.fingerprint,
+                        isDataless: entry.isDataless,
+                        item: entry.item,
+                        fileSize: entry.fileSize,
+                        modificationDate: entry.modificationDate,
+                        rawSearchableText: entry.rawSearchableText,
+                        sidecarFingerprints: expectedSidecars
+                    )
+                    entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
+                    updatedPrimaryEntries[key] = cachedEntry
+                }
+            }
+        }
     }
 
     private func readUbiquitousPrimaryEntries(
@@ -546,16 +847,32 @@ package struct ItemRepository: Sendable {
         revision: UInt64,
         remainingSidecarBudget: inout Int,
         unreadableFolders: inout [String: String],
+        primaryTruncatedCount: inout Int,
         entries: inout [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)]
     ) {
         var updatedPrimaryEntries: [SnapshotEntryCache.Key: SnapshotEntryCache.Entry] = [:]
         updatedPrimaryEntries.reserveCapacity(cachedEntries.count)
         var didChange = false
         for reaction in reactionList {
+            let folder: URL
             do {
-                _ = try reactions.checkedFolder(of: reaction)
+                folder = try reactions.checkedFolder(of: reaction)
             } catch {
                 unreadableFolders[reaction.folderName] = Self.reason(error)
+                continue
+            }
+            if reaction.writeLayout.requiresRecursiveRead {
+                readRecursivePrimaryReaction(
+                    reaction: reaction,
+                    folder: folder,
+                    cachedEntries: cachedEntries,
+                    remainingSidecarBudget: &remainingSidecarBudget,
+                    unreadableFolders: &unreadableFolders,
+                    primaryTruncatedCount: &primaryTruncatedCount,
+                    didChangePrimary: &didChange,
+                    updatedPrimaryEntries: &updatedPrimaryEntries,
+                    entries: &entries
+                )
                 continue
             }
             let visibleItems: [VisibleItemEntry]
@@ -604,6 +921,7 @@ package struct ItemRepository: Sendable {
                 let finderTags = visible.metadata.isDataless ? [] : FinderTagStore.readTagNames(of: visible.url)
                 if let entry = try? itemEntry(
                     at: visible.url,
+                    relativeComponents: [name],
                     metadata: visible.metadata,
                     reaction: reaction,
                     sidecar: overlay,
@@ -611,7 +929,7 @@ package struct ItemRepository: Sendable {
                     companion: companion
                 ) {
                     didChange = true
-                    let raw = entry.item.searchableText
+                    let raw = entry.rawSearchableText
                     let folded = SearchTextFolding.fold(raw)
                     entries.append((entry.item, entry.fileSize, entry.modificationDate, entry.isDataless, raw, folded))
                     if let fingerprint {
@@ -809,6 +1127,7 @@ package struct ItemRepository: Sendable {
                                 item: built.item,
                                 fileSize: built.fileSize,
                                 modificationDate: built.modificationDate,
+                                rawSearchableText: built.rawSearchableText,
                                 sidecarFingerprints: expectedSidecars
                             )
                             entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
@@ -850,7 +1169,16 @@ package struct ItemRepository: Sendable {
     }
 
     func itemFiles(of reaction: Reaction) -> [URL] {
-        FileManager.default.visibleEntries(of: reactions.folder(of: reaction), properties: PlatformFileMetadata.itemResourceKeys)
+        if reaction.writeLayout.requiresRecursiveRead {
+            let walked = DirectoryWalker.walk(
+                rootDirectory: reactions.folder(of: reaction),
+                bindingID: nil,
+                options: DirectoryWalker.Options(maxDepth: DirectoryWalker.defaultMaxDepth, filesOnly: false),
+                isFileDataless: usesDefaultDatalessCheck ? nil : isFileDataless
+            )
+            return walked.entries.map(\.url)
+        }
+        return FileManager.default.visibleEntries(of: reactions.folder(of: reaction), properties: PlatformFileMetadata.itemResourceKeys)
             .filter { !Self.isHiddenItem($0) }
     }
 
@@ -907,16 +1235,31 @@ package struct ItemRepository: Sendable {
     func itemCount(of reaction: Reaction) throws -> Int {
         let folder = try reactions.checkedFolder(of: reaction)
         var primaryCount = 0
-        do {
-            #if canImport(Darwin)
-            try FileManager.default.forEachVisibleEntry(in: folder) { _, _ in primaryCount += 1 }
-            #else
-            primaryCount = try listVisibleItems(of: reaction).count
-            #endif
-        } catch let error as POSIXError where error.code == .ENOENT {
-            primaryCount = 0
-        } catch where VerifiedPath.isMissingFileError(error) {
-            primaryCount = 0
+        if reaction.writeLayout.requiresRecursiveRead {
+            if FileManager.default.fileExists(atPath: folder.nativePath) {
+                let walked = DirectoryWalker.walk(
+                    rootDirectory: folder,
+                    bindingID: nil,
+                    options: DirectoryWalker.Options(maxDepth: DirectoryWalker.defaultMaxDepth, filesOnly: false),
+                    isFileDataless: usesDefaultDatalessCheck ? nil : isFileDataless
+                )
+                if !walked.isComplete, walked.coverageStatus != .truncated {
+                    throw CocoaError(.fileReadNoPermission, userInfo: [NSURLErrorKey: folder])
+                }
+                primaryCount = walked.entries.count
+            }
+        } else {
+            do {
+                #if canImport(Darwin)
+                try FileManager.default.forEachVisibleEntry(in: folder) { _, _ in primaryCount += 1 }
+                #else
+                primaryCount = try listVisibleItems(of: reaction).count
+                #endif
+            } catch let error as POSIXError where error.code == .ENOENT {
+                primaryCount = 0
+            } catch where VerifiedPath.isMissingFileError(error) {
+                primaryCount = 0
+            }
         }
 
         // Include mounted library projections targeting this reaction without faulting cloud files.
@@ -995,6 +1338,7 @@ package struct ItemRepository: Sendable {
                   let metadata = try? PlatformFileMetadata.of(url, isFileDataless: isFileDataless),
                   let entry = try? itemEntry(
                       at: url,
+                      relativeComponents: locator.relativeComponents,
                       metadata: metadata,
                       reaction: reaction,
                       finderTags: metadata.isDataless ? [] : FinderTagStore.readTagNames(of: url)
@@ -1096,15 +1440,52 @@ package struct ItemRepository: Sendable {
         )
     }
 
+    private func relativeComponents(of file: URL, inside reaction: Reaction) -> [String] {
+        let folder = reactions.folder(of: reaction)
+        for (base, target) in [
+            (folder.standardizedFileURL, file.standardizedFileURL),
+            (folder.resolvingSymlinksInPath().standardizedFileURL, file.resolvingSymlinksInPath().standardizedFileURL),
+        ] {
+            let baseParts = base.pathComponents
+            let targetParts = target.pathComponents
+            if targetParts.count > baseParts.count,
+               Array(targetParts.prefix(baseParts.count)) == baseParts
+            {
+                let rel = Array(targetParts.dropFirst(baseParts.count))
+                if !rel.isEmpty, rel.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") }) {
+                    return rel
+                }
+            }
+        }
+        return [file.lastPathComponent]
+    }
+
+    private static func searchableText(
+        for item: Item,
+        file: URL,
+        isDirectory: Bool,
+        isDataless: Bool
+    ) -> String {
+        let base = item.searchableText
+        guard !isDirectory, !isDataless,
+              PreviewSafety.isExcludedFromSystemPreview(url: file),
+              let extracted = InertWebArchiveExtractor.extract(from: file, isFileDataless: { _ in isDataless }),
+              let webText = extracted.searchableText
+        else { return base }
+        return "\(base)\n\(webText)"
+    }
+
     func itemEntry(
         at file: URL,
+        relativeComponents explicitRelativeComponents: [String]? = nil,
         metadata: PlatformFileMetadata,
         reaction: Reaction,
         sidecar: ItemSidecarOverlay? = nil,
         finderTags: [String] = [],
         companion: PortableCompanion? = nil
-    ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool) {
+    ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String) {
         let name = file.lastPathComponent
+        let components = explicitRelativeComponents ?? self.relativeComponents(of: file, inside: reaction)
         let xattrRecord = StoreCodec.readRecord(of: file)
         let embeddedImageRecord: StoreCodec.Record?
         if xattrRecord == nil, !metadata.isDataless, !metadata.isDirectory {
@@ -1144,8 +1525,12 @@ package struct ItemRepository: Sendable {
             ?? linkContents?.captureDate
             ?? sidecar?.sourceDate
             ?? metadata.fallbackDate
+        let itemID = ItemLocator.primary(
+            reactionFolder: reaction.folderName,
+            relativeComponents: components
+        ).itemID
         let item = Item(
-            id: ItemID("\(reaction.folderName)/\(name)"),
+            id: itemID,
             reactionIdentifier: reaction.id,
             payload: Self.payload(
                 of: file,
@@ -1159,7 +1544,13 @@ package struct ItemRepository: Sendable {
             sidecar: sidecar,
             finderTags: finderTags
         )
-        return (item, metadata.fileSize, metadata.modificationDate, metadata.isDataless)
+        let rawSearchableText = Self.searchableText(
+            for: item,
+            file: file,
+            isDirectory: metadata.isDirectory,
+            isDataless: metadata.isDataless
+        )
+        return (item, metadata.fileSize, metadata.modificationDate, metadata.isDataless, rawSearchableText)
     }
 
     /// Reads an item from a read-only mounted external `library` root without writing bytes or xattrs.
@@ -1170,7 +1561,7 @@ package struct ItemRepository: Sendable {
         reaction: Reaction,
         sidecar: ItemSidecarOverlay?,
         finderTags: [String]
-    ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool) {
+    ) throws -> (item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String) {
         let linkContents: LinkFile.Contents?
         if !metadata.isDataless, !metadata.isDirectory, LinkFile.isLink(filenameExtension: file.pathExtension) {
             linkContents = LinkFile.read(from: file)
@@ -1198,7 +1589,13 @@ package struct ItemRepository: Sendable {
             sidecar: sidecar,
             finderTags: finderTags
         )
-        return (item, metadata.fileSize, metadata.modificationDate, metadata.isDataless)
+        let rawSearchableText = Self.searchableText(
+            for: item,
+            file: file,
+            isDirectory: metadata.isDirectory,
+            isDataless: metadata.isDataless
+        )
+        return (item, metadata.fileSize, metadata.modificationDate, metadata.isDataless, rawSearchableText)
     }
 
     static func payload(of file: URL, isDirectory: Bool) -> Item.Payload {
@@ -1446,8 +1843,24 @@ package struct ItemRepository: Sendable {
             guard let locator = ItemLocator(itemID: item.id), !locator.isMounted else {
                 throw CocoaError(.fileReadInvalidFileName)
             }
-            let name = locator.fileName
-            let placed = try move(trashed, of: item, into: reaction, named: name)
+            let placed: URL
+            if locator.relativeComponents.count > 1 {
+                var targetDir = reactions.folder(of: reaction)
+                for component in locator.relativeComponents.dropLast() {
+                    targetDir = targetDir.appending(path: component, directoryHint: .isDirectory)
+                    try VerifiedPath.ensureDirectory(targetDir, create: true)
+                }
+                let name = locator.fileName as NSString
+                placed = try UniqueNameAllocator.place(
+                    trashed,
+                    in: targetDir,
+                    stem: name.deletingPathExtension,
+                    fileExtension: name.pathExtension,
+                    coordinate: FileAvailability.isUbiquitous(rootDirectory)
+                )
+            } else {
+                placed = try move(trashed, of: item, into: reaction, named: locator.fileName)
+            }
             Trash.discardRecord(of: trashed)
             return try self.item(at: placed, reaction: reaction)
         }

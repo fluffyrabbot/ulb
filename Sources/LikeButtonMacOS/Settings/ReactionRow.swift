@@ -194,7 +194,16 @@ struct ReactionRow<Handle: View>: View {
                         .font(.caption)
                         .foregroundStyle(Color.accentColor)
                 } else if reaction.isArchiveOnly {
-                    Label("Archive-only bucket", systemImage: "archivebox")
+                    let layoutSuffix = reaction.writeLayout != .flat ? " · \(reaction.writeLayout.shortLabel)" : ""
+                    Label("Archive-only bucket\(layoutSuffix)", systemImage: "archivebox")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if reaction.writeLayout != .flat || reaction.namingPreset != .standard {
+                    let parts = [
+                        reaction.writeLayout != .flat ? reaction.writeLayout.shortLabel : nil,
+                        reaction.namingPreset != .standard ? reaction.namingPreset.shortLabel : nil,
+                    ].compactMap { $0 }.joined(separator: " · ")
+                    Label("New saves: \(parts)", systemImage: "folder.badge.gearshape")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if isFirst {
@@ -240,6 +249,48 @@ struct ReactionRow<Handle: View>: View {
                 .help(boundDestination.map { "Saves locally and sends to \($0.name)" } ?? "Bind drop-to-send Discord webhook")
                 .accessibilityLabel(boundDestination.map { "Discord destination for \(reaction.title): \($0.name)" } ?? "Bind Discord webhook for \(reaction.title)")
             }
+            Menu {
+                Section("Folder Layout (New Saves)") {
+                    ForEach(BucketWriteLayout.allCases, id: \.self) { layout in
+                        Button {
+                            catalog.setWriteLayout(layout, of: reaction)
+                        } label: {
+                            if reaction.writeLayout == layout {
+                                Label(layout.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(layout.displayName)
+                            }
+                        }
+                    }
+                    if let warning = reaction.writeLayout.mixedVersionWarning {
+                        Text(warning)
+                    }
+                }
+                Section("File Naming (New Saves)") {
+                    ForEach(BucketNamingPreset.allCases, id: \.self) { preset in
+                        Button {
+                            catalog.setNamingPreset(preset, of: reaction)
+                        } label: {
+                            if reaction.namingPreset == preset {
+                                Label(preset.displayName, systemImage: "checkmark")
+                            } else {
+                                Text(preset.displayName)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                Image(systemName: "folder.badge.gearshape")
+                    .foregroundStyle(
+                        (reaction.writeLayout != .flat || reaction.namingPreset != .standard)
+                            ? Color.accentColor
+                            : Color.secondary
+                    )
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Configure folder write layout and naming preset for new saves in \(reaction.title)")
+            .accessibilityLabel("Layout and naming for \(reaction.title)")
             Button {
                 catalog.setArchiveOnly(!reaction.isArchiveOnly, of: reaction)
             } label: {

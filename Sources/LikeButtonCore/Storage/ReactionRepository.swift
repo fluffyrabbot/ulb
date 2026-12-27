@@ -192,17 +192,25 @@ package struct ReactionRepository: Sendable {
             let identifier = record?.id ?? UniqueNameAllocator.reactionIdentifier(title: title, used: &used)
             let isDetachOnly: Bool
             let isArchiveOnly: Bool
+            let writeLayout: BucketWriteLayout
+            let namingPreset: BucketNamingPreset
             switch loadDisplayRecord(of: folder) {
             case .loaded(let display):
                 isDetachOnly = display.detachOnly == true
                 isArchiveOnly = display.archiveOnly == true
+                writeLayout = display.writeLayout ?? .flat
+                namingPreset = display.namingPreset ?? .standard
             case .missing:
                 isDetachOnly = false
                 isArchiveOnly = false
+                writeLayout = .flat
+                namingPreset = .standard
             case .unavailable, .damaged:
                 // Fail closed: an unreadable or cloud-evicted display record never drops protection.
                 isDetachOnly = true
                 isArchiveOnly = false
+                writeLayout = .flat
+                namingPreset = .standard
             }
             reactions.append(Reaction(
                 id: identifier,
@@ -213,7 +221,9 @@ package struct ReactionRepository: Sendable {
                 folderName: name,
                 externalIdentifier: record?.external,
                 isDetachOnly: isDetachOnly,
-                isArchiveOnly: isArchiveOnly
+                isArchiveOnly: isArchiveOnly,
+                writeLayout: writeLayout,
+                namingPreset: namingPreset
             ))
         }
         return (Self.ordered(reactions, by: reactionOrder()), needsRecordWrite)
@@ -443,7 +453,8 @@ package struct ReactionRepository: Sendable {
             var updated = Reaction(
                 id: existing.id, emoji: edited.emoji, title: title, icon: edited.icon,
                 hasImage: existing.hasImage, folderName: existing.folderName, externalIdentifier: existing.externalIdentifier,
-                isDetachOnly: existing.isDetachOnly, isArchiveOnly: existing.isArchiveOnly
+                isDetachOnly: existing.isDetachOnly, isArchiveOnly: existing.isArchiveOnly,
+                writeLayout: existing.writeLayout, namingPreset: existing.namingPreset
             )
             let name = Reaction.folderName(emoji: edited.emoji, title: title)
             if name != existing.folderName {
@@ -513,9 +524,41 @@ package struct ReactionRepository: Sendable {
         }
     }
 
+    func setWriteLayout(_ layout: BucketWriteLayout, of identifier: ReactionID) throws {
+        try lock.ensureNotBeingMoved()
+        try lock.withLock {
+            let reaction = try currentReaction(identifier, among: reactions())
+            let folder = folder(of: reaction)
+            try verifyRecordForMutation(of: folder)
+            var record = try verifyDisplayRecordForMutation(of: folder)
+                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+            record.writeLayout = layout == .flat ? nil : layout
+            try writeOrRemoveDisplayRecord(record, in: folder)
+        }
+    }
+
+    func setNamingPreset(_ preset: BucketNamingPreset, of identifier: ReactionID) throws {
+        try lock.ensureNotBeingMoved()
+        try lock.withLock {
+            let reaction = try currentReaction(identifier, among: reactions())
+            let folder = folder(of: reaction)
+            try verifyRecordForMutation(of: folder)
+            var record = try verifyDisplayRecordForMutation(of: folder)
+                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+            record.namingPreset = preset == .standard ? nil : preset
+            try writeOrRemoveDisplayRecord(record, in: folder)
+        }
+    }
+
     private func writeOrRemoveDisplayRecord(_ record: StoreCodec.ReactionDisplayRecord, in folder: URL) throws {
         let file = reactionDisplayFile(in: folder)
-        if record.detachOnly == nil && record.detached == nil && record.archiveOnly == nil && record.unknownFields.isEmpty {
+        if record.detachOnly == nil
+            && record.detached == nil
+            && record.archiveOnly == nil
+            && record.writeLayout == nil
+            && record.namingPreset == nil
+            && record.unknownFields.isEmpty
+        {
             if FileManager.default.fileExists(atPath: file.nativePath) {
                 try FileManager.default.removeItem(at: file)
             }

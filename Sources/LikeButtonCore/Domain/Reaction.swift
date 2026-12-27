@@ -109,6 +109,66 @@ public struct ReactionIcon: Codable, Hashable, Sendable {
     ]
 }
 
+/// Optional per-bucket folder layout applied strictly to new saves.
+/// Non-flat layouts automatically enable bounded recursive reading for that bucket.
+public enum BucketWriteLayout: String, Codable, Hashable, Sendable, CaseIterable {
+    case flat = "flat"
+    case yearMonth = "year-month"
+    case bySite = "site"
+
+    /// Whether buckets configured with this layout require bounded recursive scanning.
+    public var requiresRecursiveRead: Bool { self != .flat }
+
+    public var displayName: String {
+        switch self {
+        case .flat: "Flat (Default)"
+        case .yearMonth: "Year-Month (YYYY-MM/)"
+        case .bySite: "By Site (Site/)"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .flat: "Flat"
+        case .yearMonth: "YYYY-MM/"
+        case .bySite: "Site/"
+        }
+    }
+
+    /// Warning surfaced when enabling nested layouts on buckets that may be opened by older ULB builds.
+    public var mixedVersionWarning: String? {
+        switch self {
+        case .flat:
+            nil
+        case .yearMonth, .bySite:
+            "Older versions of Universal Like Button only read flat reaction folders and will not display newly nested items."
+        }
+    }
+}
+
+/// Optional per-bucket filename preset applied strictly to new saves.
+public enum BucketNamingPreset: String, Codable, Hashable, Sendable, CaseIterable {
+    case standard = "standard"
+    case dateAndSiteID = "date-site-id"
+    case preserveOriginalFileName = "preserve-original"
+
+    public var displayName: String {
+        switch self {
+        case .standard: "Standard (Date + Title)"
+        case .dateAndSiteID: "Date + Site + ID"
+        case .preserveOriginalFileName: "Preserve Original Filename"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .standard: "Standard"
+        case .dateAndSiteID: "Date + Site + ID"
+        case .preserveOriginalFileName: "Original Filename"
+        }
+    }
+}
+
 /// A kind of reaction a person can attach to a captured item.
 ///
 /// The reaction is also the category under which the item is filed: each reaction is a
@@ -138,6 +198,10 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
     /// Whether this bucket is kept strictly for archive organization (visible in History, Search,
     /// Move menus, CLI, and MCP) without occupying one of the 9 pinned floating-button slots.
     public var isArchiveOnly: Bool
+    /// Optional per-bucket folder write layout for new saves (default `.flat`).
+    public var writeLayout: BucketWriteLayout
+    /// Optional per-bucket filename preset for new saves (default `.standard`).
+    public var namingPreset: BucketNamingPreset
 
     /// Whether the reaction holds the record of an external reaction. Such a reaction
     /// is not on the button, in a menu or in the browser, and nothing is moved into it.
@@ -149,7 +213,8 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
 
     public init(
         id: ReactionID, emoji: String?, title: String, icon: ReactionIcon, hasImage: Bool = false, folderName: String? = nil,
-        externalIdentifier: String? = nil, isDetachOnly: Bool = false, isArchiveOnly: Bool = false
+        externalIdentifier: String? = nil, isDetachOnly: Bool = false, isArchiveOnly: Bool = false,
+        writeLayout: BucketWriteLayout = .flat, namingPreset: BucketNamingPreset = .standard
     ) {
         self.id = id
         self.emoji = emoji
@@ -160,6 +225,29 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
         self.externalIdentifier = externalIdentifier
         self.isDetachOnly = isDetachOnly
         self.isArchiveOnly = isArchiveOnly
+        self.writeLayout = writeLayout
+        self.namingPreset = namingPreset
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, emoji, title, icon, hasImage, folderName, externalIdentifier
+        case isDetachOnly, isArchiveOnly, writeLayout, namingPreset
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(ReactionID.self, forKey: .id)
+        emoji = try container.decodeIfPresent(String.self, forKey: .emoji)
+        title = try container.decode(String.self, forKey: .title)
+        icon = try container.decode(ReactionIcon.self, forKey: .icon)
+        hasImage = try container.decodeIfPresent(Bool.self, forKey: .hasImage) ?? false
+        folderName = try container.decodeIfPresent(String.self, forKey: .folderName)
+            ?? Self.folderName(emoji: emoji, title: title)
+        externalIdentifier = try container.decodeIfPresent(String.self, forKey: .externalIdentifier)
+        isDetachOnly = try container.decodeIfPresent(Bool.self, forKey: .isDetachOnly) ?? false
+        isArchiveOnly = try container.decodeIfPresent(Bool.self, forKey: .isArchiveOnly) ?? false
+        writeLayout = try container.decodeIfPresent(BucketWriteLayout.self, forKey: .writeLayout) ?? .flat
+        namingPreset = try container.decodeIfPresent(BucketNamingPreset.self, forKey: .namingPreset) ?? .standard
     }
 
     /// The folder name a reaction with this emoji and title is given, in the Unicode

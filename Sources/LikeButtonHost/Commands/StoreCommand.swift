@@ -73,8 +73,9 @@ package enum StoreCommand {
         additionalCommands: [AdditionalStoreCommand] = []
     ) -> String {
         let own = """
-          \(programName) export [--manifest [<file>]] [--primary-only] [--store <folder>]
-            Writes every saved item as JSON Lines on standard output, or with --manifest
+          \(programName) export [--manifest [<file>]] [--primary-only] [--incomplete] [--link-only] [--site <host>] [--store <folder>]
+            Writes saved items as JSON Lines on standard output (optionally filtered by
+            --incomplete, --link-only, or canonical --site <host> aliases), or with --manifest
             generates a versioned streaming raw-SHA-256 verification manifest (to <file>
             or standard output). Exits 2 if any folder or root was incomplete.
           \(programName) verify <manifest-file> [--json] [--store <folder>]
@@ -286,6 +287,9 @@ package enum StoreCommand {
         var manifestMode = false
         var manifestOutputPath: String?
         var includeMountedRoots = true
+        var incompleteOnly = false
+        var linkOnly = false
+        var siteFilter: String?
         var index = 0
         while index < options.count {
             let token = options[index]
@@ -310,10 +314,27 @@ package enum StoreCommand {
             } else if token == "--include-mounted" {
                 includeMountedRoots = true
                 index += 1
+            } else if token == "--incomplete" {
+                incompleteOnly = true
+                index += 1
+            } else if token == "--link-only" {
+                linkOnly = true
+                index += 1
+            } else if token == "--site" {
+                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                    writeError("Usage:\n\(usage)", to: errorOutput)
+                    return 64
+                }
+                siteFilter = options[index + 1]
+                index += 2
             } else {
                 writeError("Usage:\n\(usage)", to: errorOutput)
                 return 64
             }
+        }
+        if manifestMode && (incompleteOnly || linkOnly || siteFilter != nil) {
+            writeError("Export filters (--incomplete, --link-only, --site) cannot be combined with --manifest.", to: errorOutput)
+            return 64
         }
         let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
         if let dir = explicitStore {
@@ -356,8 +377,29 @@ package enum StoreCommand {
             }
         }
 
+        var pendingItemIDs: Set<ItemID> = []
+        if incompleteOnly, let pendingQueue = PendingMediaQueue.defaultQueue(for: itemStore.rootDirectory) {
+            let storePath = NativeMessagingHost.storePath(of: itemStore.rootDirectory)
+            pendingItemIDs = Set(
+                pendingQueue.jobs()
+                    .filter { $0.storePath == storePath }
+                    .map(\.placeholderItemIdentifier)
+            )
+        }
+        let filter = ItemExport.Filter(
+            incompleteOnly: incompleteOnly,
+            linkOnly: linkOnly,
+            site: siteFilter,
+            pendingItemIDs: pendingItemIDs
+        )
+
         do {
-            let report = try ItemExport.writeDetailed(itemStore, to: output, enrichment: capabilities.enrichment)
+            let report = try ItemExport.writeDetailed(
+                itemStore,
+                to: output,
+                enrichment: capabilities.enrichment,
+                filter: filter
+            )
             writeError(
                 "Exported \(report.exportedCount) \(report.exportedCount == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).",
                 to: errorOutput

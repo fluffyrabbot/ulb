@@ -252,6 +252,14 @@ public struct ItemStore: Sendable {
         try reactionRepository.setArchiveOnly(archiveOnly, of: identifier)
     }
 
+    public func setWriteLayout(_ layout: BucketWriteLayout, of identifier: ReactionID) throws {
+        try reactionRepository.setWriteLayout(layout, of: identifier)
+    }
+
+    public func setNamingPreset(_ preset: BucketNamingPreset, of identifier: ReactionID) throws {
+        try reactionRepository.setNamingPreset(preset, of: identifier)
+    }
+
     public func reorderReactions(_ identifiers: [ReactionID]) throws {
         try reactionRepository.reorderReactions(identifiers)
     }
@@ -324,6 +332,30 @@ public struct ItemStore: Sendable {
         date: Date = Date()
     ) throws -> Item {
         try itemRepository.saveOfflineSnapshot(markdown: markdown, for: item, date: date)
+    }
+
+    /// Saves a bounded, sanitized inert `.html` snapshot into `reaction` (honoring its
+    /// configured write layout and naming preset) and returns the saved item alongside the
+    /// count of stripped scripts, iframes, embeds, and external assets.
+    @discardableResult
+    public func saveBoundedHTMLSnapshot(
+        html: Data,
+        sourceURL: URL,
+        title: String? = nil,
+        reaction: Reaction,
+        method: Provenance.Method? = .browserExtension,
+        application: SourceApplication? = nil,
+        date: Date = Date()
+    ) throws -> (item: Item, omittedResourceCount: Int) {
+        try itemRepository.saveBoundedHTMLSnapshot(
+            html: html,
+            sourceURL: sourceURL,
+            title: title,
+            reaction: reaction,
+            method: method,
+            application: application,
+            date: date
+        )
     }
 
     /// Returns an existing offline Markdown snapshot for `item` in the same reaction folder, if one already exists.

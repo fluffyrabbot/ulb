@@ -196,10 +196,12 @@ extension ItemStore {
             }
         }
         var mountedCoverages: [RootCoverage] = []
+        var primaryTruncatedCount = 0
         let entries = itemRepository.readEntries(
             for: reactions,
             unreadableFolders: &unreadableFolders,
-            mountedRootCoverages: &mountedCoverages
+            mountedRootCoverages: &mountedCoverages,
+            primaryTruncatedCount: &primaryTruncatedCount
         )
         var detector = CanonicalCollisionDetector<Int>()
         for (index, entry) in entries.enumerated() {
@@ -227,12 +229,25 @@ extension ItemStore {
             rawSearchTextByID[id] = entry.rawSearchableText
             foldedSearchTextByID[id] = entry.foldedSearchableText
         }
+        let primaryStatus: RootCoverageStatus
+        let primaryReason: String?
+        if !unreadableFolders.isEmpty {
+            primaryStatus = .failed
+            primaryReason = unreadableFolders.values.sorted().first
+        } else if primaryTruncatedCount > 0 {
+            primaryStatus = .truncated
+            primaryReason = "Stopped at maximum folder depth (\(DirectoryWalker.defaultMaxDepth)); \(primaryTruncatedCount) deeper subfolder(s) were not scanned."
+        } else {
+            primaryStatus = .current
+            primaryReason = nil
+        }
         let primaryCoverage = RootCoverage(
             bindingID: nil,
             bindingGeneration: 0,
             kind: .primary,
-            status: unreadableFolders.isEmpty ? .current : .failed,
-            reason: unreadableFolders.values.sorted().first
+            status: primaryStatus,
+            reason: primaryReason,
+            truncatedEntryCount: primaryTruncatedCount
         )
         return StoreSnapshot(
             reactions: reactions,

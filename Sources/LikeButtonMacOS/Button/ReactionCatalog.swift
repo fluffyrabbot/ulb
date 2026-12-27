@@ -204,6 +204,16 @@ final class ReactionCatalog {
         edit { try store.setArchiveOnly(archiveOnly, of: reaction.id) }
     }
 
+    /// Configures the optional per-bucket write layout applied strictly to new saves.
+    func setWriteLayout(_ layout: BucketWriteLayout, of reaction: Reaction) {
+        edit { try store.setWriteLayout(layout, of: reaction.id) }
+    }
+
+    /// Configures the optional per-bucket filename preset applied strictly to new saves.
+    func setNamingPreset(_ preset: BucketNamingPreset, of reaction: Reaction) {
+        edit { try store.setNamingPreset(preset, of: reaction.id) }
+    }
+
     /// Gives the store a set of reactions (see `ItemStore.apply(_:)`) and returns what
     /// that changed, or nil if it could not be done.
     @discardableResult

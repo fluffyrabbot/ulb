@@ -4,6 +4,55 @@ import Foundation
 
 /// The whole store written as JSON Lines: one item's description to a line, newest first.
 public enum ItemExport {
+    /// Optional export filter applied to JSONL streaming exports.
+    public struct Filter: Sendable, Equatable {
+        /// Restrict export to items with incomplete media (`hasIncompleteMedia`) or
+        /// pending retry jobs in `pendingItemIDs`.
+        public var incompleteOnly: Bool
+        /// Restrict export to link items (`.link` payload — e.g. `.webloc`/`.url` files
+        /// ready to pipe into external downloaders such as `yt-dlp` or `gallery-dl`).
+        public var linkOnly: Bool
+        /// Restrict export to items matching this site host using canonical host aliases
+        /// (`twitter.com` ≡ `x.com`, `youtu.be` ≡ `youtube.com`, `old.reddit.com` ≡ `reddit.com`).
+        public var site: String?
+        /// Item IDs currently queued for background media completion (honored when `incompleteOnly` is true).
+        public var pendingItemIDs: Set<ItemID>
+
+        public var isEmpty: Bool {
+            !incompleteOnly && !linkOnly && site == nil
+        }
+
+        public init(
+            incompleteOnly: Bool = false,
+            linkOnly: Bool = false,
+            site: String? = nil,
+            pendingItemIDs: Set<ItemID> = []
+        ) {
+            self.incompleteOnly = incompleteOnly
+            self.linkOnly = linkOnly
+            self.site = site?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : site
+            self.pendingItemIDs = pendingItemIDs
+        }
+
+        public func matches(_ item: Item) -> Bool {
+            if incompleteOnly {
+                guard item.hasIncompleteMedia || pendingItemIDs.contains(item.id) else { return false }
+            }
+            if linkOnly {
+                guard case .link = item.payload else { return false }
+            }
+            if let site {
+                let targetCanonical = WebURL.canonicalSiteHost(site)
+                let itemCanonical = item.site.map(WebURL.canonicalSiteHost)
+                let sidecarCanonical = item.sidecar?.webpageURL.flatMap(Item.site(of:)).map(WebURL.canonicalSiteHost)
+                guard itemCanonical == targetCanonical || sidecarCanonical == targetCanonical else {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
     /// Complete accounting of an export pass so scripts and CLI callers never mistake a
     /// partial or unreadable export for a complete one.
     public struct Report: Sendable, Equatable {
@@ -41,26 +90,29 @@ public enum ItemExport {
     public static func write(
         _ store: ItemStore,
         to output: FileHandle,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader()
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        filter: Filter = .init()
     ) throws -> Int {
-        try writeDetailed(store, to: output, enrichment: enrichment).exportedCount
+        try writeDetailed(store, to: output, enrichment: enrichment, filter: filter).exportedCount
     }
 
-    /// Streams a description of every item in the store line-by-line to `output` and
+    /// Streams a description of every matching item in the store line-by-line to `output` and
     /// returns full accounting of exported items, skipped items, unreadable folders, and
     /// incomplete roots.
     @discardableResult
     public static func writeDetailed(
         _ store: ItemStore,
         to output: FileHandle,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader()
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        filter: Filter = .init()
     ) throws -> Report {
         let snapshot = store.snapshot()
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let texts = snapshot.items.isEmpty ? [:] : enrichment.bulkTexts(for: snapshot.items.map(\.id))
+        let matchingItems = filter.isEmpty ? snapshot.items : snapshot.items.filter(filter.matches)
+        let texts = matchingItems.isEmpty ? [:] : enrichment.bulkTexts(for: matchingItems.map(\.id))
         var exportedCount = 0
         var skippedCount = 0
-        for item in snapshot.items {
+        for item in matchingItems {
             guard let reaction = reactions[item.reactionIdentifier],
                   let line = encodedLine(
                       item: item,
@@ -89,11 +141,13 @@ public enum ItemExport {
     public static func lines(
         of snapshot: StoreSnapshot,
         store: ItemStore,
-        enrichment: any EnrichmentReading = NoOpEnrichmentReader()
+        enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
+        filter: Filter = .init()
     ) -> [Data] {
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let texts = snapshot.items.isEmpty ? [:] : enrichment.bulkTexts(for: snapshot.items.map(\.id))
-        return snapshot.items.compactMap { item in
+        let matchingItems = filter.isEmpty ? snapshot.items : snapshot.items.filter(filter.matches)
+        let texts = matchingItems.isEmpty ? [:] : enrichment.bulkTexts(for: matchingItems.map(\.id))
+        return matchingItems.compactMap { item in
             guard let reaction = reactions[item.reactionIdentifier] else { return nil }
             return encodedLine(
                 item: item,

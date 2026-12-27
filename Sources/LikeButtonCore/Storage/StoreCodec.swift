@@ -75,10 +75,12 @@ package enum StoreCodec {
         var detachOnly: Bool?
         var detached: Bool?
         var archiveOnly: Bool?
+        var writeLayout: BucketWriteLayout?
+        var namingPreset: BucketNamingPreset?
         var unknownFields: [String: RawJSONValue] = [:]
 
         private enum CodingKeys: String, CodingKey {
-            case version, detachOnly, detached, archiveOnly
+            case version, detachOnly, detached, archiveOnly, writeLayout, namingPreset
         }
 
         init(
@@ -86,12 +88,16 @@ package enum StoreCodec {
             detachOnly: Bool? = nil,
             detached: Bool? = nil,
             archiveOnly: Bool? = nil,
+            writeLayout: BucketWriteLayout? = nil,
+            namingPreset: BucketNamingPreset? = nil,
             unknownFields: [String: RawJSONValue] = [:]
         ) {
             self.version = version
             self.detachOnly = detachOnly
             self.detached = detached
             self.archiveOnly = archiveOnly
+            self.writeLayout = writeLayout
+            self.namingPreset = namingPreset
             self.unknownFields = unknownFields
         }
 
@@ -102,6 +108,8 @@ package enum StoreCodec {
             detachOnly = try container.decodeIfPresent(Bool.self, forKey: .detachOnly)
             detached = try container.decodeIfPresent(Bool.self, forKey: .detached)
             archiveOnly = try container.decodeIfPresent(Bool.self, forKey: .archiveOnly)
+            writeLayout = try container.decodeIfPresent(BucketWriteLayout.self, forKey: .writeLayout)
+            namingPreset = try container.decodeIfPresent(BucketNamingPreset.self, forKey: .namingPreset)
             unknownFields = raw.filter { CodingKeys(rawValue: $0.key) == nil }
         }
 
@@ -117,6 +125,8 @@ package enum StoreCodec {
             try container.encodeIfPresent(detachOnly, forKey: .detachOnly)
             try container.encodeIfPresent(detached, forKey: .detached)
             try container.encodeIfPresent(archiveOnly, forKey: .archiveOnly)
+            try container.encodeIfPresent(writeLayout, forKey: .writeLayout)
+            try container.encodeIfPresent(namingPreset, forKey: .namingPreset)
         }
     }
 

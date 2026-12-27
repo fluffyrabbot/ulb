@@ -67,6 +67,7 @@ struct ItemInspectorView: View {
     @State private var priceHistory: ProductPriceHistory?
     @State private var related: [ResolvedRelatedItem] = []
     @State private var nearDuplicateCount = 0
+    @State private var inertWebExtraction: InertWebExtraction?
     @State private var isLoading = false
     @State private var isSavingSnapshot = false
 
@@ -131,6 +132,9 @@ struct ItemInspectorView: View {
                                 nearDuplicatesSection(for: item, count: nearDuplicateCount)
                             }
                             metadataSection(for: item)
+                            if isCurrentItemLoaded, let inertWebExtraction {
+                                inertWebPreviewSection(inertWebExtraction)
+                            }
                             if isCurrentItemLoaded, history.features.isEntityExtractionAvailable, item.isProduct {
                                 productPriceHistorySection(for: item, priceHistory: priceHistory)
                             }
@@ -201,6 +205,7 @@ struct ItemInspectorView: View {
                         priceHistory = nil
                         related = []
                         nearDuplicateCount = 0
+                        inertWebExtraction = nil
                         loadedForID = nil
                     }
                     isLoading = true
@@ -216,13 +221,22 @@ struct ItemInspectorView: View {
                     }
                     let itemID = item.id
                     let duplicates = history.nearDuplicateItemIDs(for: itemID).count
+                    let inertTargetURL: URL? = (PreviewSafety.isExcludedFromSystemPreview(item: item) && !history.isDataless(item))
+                        ? history.store.fileURL(of: item)
+                        : nil
                     async let loadedEnrichment = history.loadEnrichment(for: itemID)
                     async let loadedVisual = history.loadVisualMetadata(for: itemID)
                     async let loadedEntities = history.loadEntitySummary(for: itemID)
                     async let loadedPriceHistory = item.isProduct ? history.loadPriceHistory(for: item) : nil
                     async let loadedRelated = history.loadRelatedItems(for: itemID, limit: 10)
-                    let (nextEnrichment, nextVisual, nextEntities, nextPriceHistory, nextRelated) = await (
-                        loadedEnrichment, loadedVisual, loadedEntities, loadedPriceHistory, loadedRelated
+                    async let loadedInertWeb: InertWebExtraction? = {
+                        guard let inertTargetURL else { return nil }
+                        return await Task.detached(priority: .userInitiated) {
+                            InertWebArchiveExtractor.extract(from: inertTargetURL)
+                        }.value
+                    }()
+                    let (nextEnrichment, nextVisual, nextEntities, nextPriceHistory, nextRelated, nextInertWeb) = await (
+                        loadedEnrichment, loadedVisual, loadedEntities, loadedPriceHistory, loadedRelated, loadedInertWeb
                     )
                     guard !Task.isCancelled, history.inspectedItem?.id == itemID else { return }
                     enrichment = nextEnrichment
@@ -231,6 +245,7 @@ struct ItemInspectorView: View {
                     priceHistory = nextPriceHistory
                     related = nextRelated
                     nearDuplicateCount = duplicates
+                    inertWebExtraction = nextInertWeb
                     loadedForID = itemID
                     if let target = history.inspectorScrollTarget {
                         history.inspectorScrollTarget = target
@@ -488,6 +503,64 @@ struct ItemInspectorView: View {
                 }
             }
         }
+    }
+
+    private func inertWebPreviewSection(_ extraction: InertWebExtraction) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Inert Text Preview")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !extraction.plainText.isEmpty {
+                    Button("Copy") {
+                        HistoryActions.copyText(extraction.plainText)
+                    }
+                    .controlSize(.mini)
+                    .accessibilityLabel("Copy Inert Web Text")
+                }
+            }
+            Label("Previewed as inert text — scripts and external assets blocked", systemImage: "shield.lefthalf.filled")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if extraction.omittedResourceCount > 0 {
+                Text("\(extraction.omittedResourceCount) external or active \(extraction.omittedResourceCount == 1 ? "resource" : "resources") omitted")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            if let title = extraction.title, !title.isEmpty {
+                detailRow("Document", title)
+            }
+            if let sourceURL = extraction.sourceURL {
+                linkRow("Archived", url: sourceURL)
+            }
+            if !extraction.plainText.isEmpty {
+                let sanitized = SearchMatchDetail.sanitizeDisplayText(extraction.plainText)
+                let prefixSlice = sanitized.prefix(Self.previewCharacterLimit + 1)
+                let isTrimmed = prefixSlice.count > Self.previewCharacterLimit
+                let previewText = isTrimmed
+                    ? String(sanitized.prefix(Self.previewCharacterLimit)) + "…"
+                    : String(prefixSlice)
+                Text(previewText)
+                    .font(.caption)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                if extraction.wasTruncated || isTrimmed {
+                    Text("Showing bounded inert preview · Copy copies extracted text")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            } else {
+                Text("No readable text content found after stripping active scripts and markup.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .accessibilityIdentifier("inspector-inert-web-preview")
     }
 
     private func productPriceHistorySection(for item: Item, priceHistory: ProductPriceHistory?) -> some View {
