@@ -10,6 +10,24 @@ public enum StoreBookmark: Sendable {
     public static let appGroupIdentifier = "group.com.memorysynchub.universal-like-button"
     public static let defaultFolderName = "Universal Like Button"
     private static let bookmarkKey = "storeFolderBookmark"
+    private static let bookmarkNameKey = "storeFolderBookmarkName"
+
+    public enum StoreBookmarkError: Error, LocalizedError, Sendable, Equatable {
+        case unavailableBookmark(savedName: String?, reason: String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .unavailableBookmark(let savedName, let reason):
+                let target = savedName.map { "“\($0)”" } ?? "your selected folder"
+                return "Could not access \(target): \(reason) Open Universal Like Button to reconnect the folder or switch to the on-device folder."
+            }
+        }
+    }
+
+    public enum StoreResolution: Sendable {
+        case available(ResolvedStore)
+        case unavailableBookmark(savedName: String?, reason: String)
+    }
 
     public struct ResolvedStore: Sendable {
         public let directory: URL
@@ -49,6 +67,13 @@ public enum StoreBookmark: Sendable {
         return container.appending(path: "settings.json")
     }
 
+    /// Durable shared App Group retry queue file written by the iOS Safari Web Extension and
+    /// drained on launch/foreground by the main iOS app.
+    public static func pendingMediaQueueFile() -> URL? {
+        guard let container = appGroupContainerURL() else { return nil }
+        return container.appending(path: "pending-media.json", directoryHint: .notDirectory)
+    }
+
     /// Returns the user's pinned button reactions for manual saving (up to `Reaction.maximumCount`),
     /// falling back to non-external or all reactions when no pinned button reactions exist.
     public static func buttonReactions(from reactions: [Reaction]) -> [Reaction] {
@@ -75,28 +100,43 @@ public enum StoreBookmark: Sendable {
             relativeTo: nil
         )
         defaults.set(bookmark, forKey: bookmarkKey)
+        let name = folderURL.lastPathComponent.isEmpty ? defaultFolderName : folderURL.lastPathComponent
+        defaults.set(name, forKey: bookmarkNameKey)
     }
 
     /// Clears the saved folder bookmark so resolution falls back to the local store directory.
     public static func clearSelection(defaults: UserDefaults = sharedDefaults()) {
         defaults.removeObject(forKey: bookmarkKey)
+        defaults.removeObject(forKey: bookmarkNameKey)
     }
 
-    /// Resolves the active store directory and begins security-scoped access when needed.
-    /// Callers must call `endAccess()` on the returned value when finished.
-    public static func resolveStore(
+    /// Resolves the active store status, failing closed (`.unavailableBookmark`) when a custom
+    /// folder bookmark was saved by the user but can no longer be resolved or accessed instead
+    /// of silently writing into an unrelated local folder.
+    public static func resolveStoreStatus(
         defaults: UserDefaults = sharedDefaults(),
         fallbackDirectory: URL? = nil
-    ) -> ResolvedStore {
+    ) -> StoreResolution {
         if let bookmarkData = defaults.data(forKey: bookmarkKey) {
+            let savedName = defaults.string(forKey: bookmarkNameKey)
             var isStale = false
-            if let resolvedURL = try? URL(
-                resolvingBookmarkData: bookmarkData,
-                options: [],
-                relativeTo: nil,
-                bookmarkDataIsStale: &isStale
-            ) {
+            do {
+                let resolvedURL = try URL(
+                    resolvingBookmarkData: bookmarkData,
+                    options: [],
+                    relativeTo: nil,
+                    bookmarkDataIsStale: &isStale
+                )
                 let accessed = resolvedURL.startAccessingSecurityScopedResource()
+                let standardized = resolvedURL.standardizedFileURL
+                let isReadable = FileManager.default.isReadableFile(atPath: standardized.path(percentEncoded: false))
+                guard accessed || isReadable else {
+                    if accessed { resolvedURL.stopAccessingSecurityScopedResource() }
+                    return .unavailableBookmark(
+                        savedName: savedName ?? (standardized.lastPathComponent.isEmpty ? nil : standardized.lastPathComponent),
+                        reason: "Folder permission expired or the folder is unavailable."
+                    )
+                }
                 if isStale, accessed {
                     if let refreshed = try? resolvedURL.bookmarkData(
                         options: .minimalBookmark,
@@ -106,30 +146,48 @@ public enum StoreBookmark: Sendable {
                         defaults.set(refreshed, forKey: bookmarkKey)
                     }
                 }
-                let standardized = resolvedURL.standardizedFileURL
                 let ubiquitous = FileManager.default.isUbiquitousItem(at: standardized)
                     || standardized.path(percentEncoded: false).contains("/Mobile Documents/")
-                return ResolvedStore(
+                return .available(ResolvedStore(
                     directory: standardized,
                     settingsFile: defaultSettingsFile(),
                     isSecurityScoped: accessed,
                     isCustomFolder: true,
                     isUbiquitous: ubiquitous,
                     displayName: standardized.lastPathComponent.isEmpty ? defaultFolderName : standardized.lastPathComponent
+                ))
+            } catch {
+                return .unavailableBookmark(
+                    savedName: savedName,
+                    reason: error.localizedDescription
                 )
             }
         }
 
         let directory = (fallbackDirectory ?? defaultLocalStoreDirectory()).standardizedFileURL
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return ResolvedStore(
+        return .available(ResolvedStore(
             directory: directory,
             settingsFile: defaultSettingsFile(),
             isSecurityScoped: false,
             isCustomFolder: false,
             isUbiquitous: false,
             displayName: directory.lastPathComponent
-        )
+        ))
+    }
+
+    /// Resolves the active store directory, throwing `StoreBookmarkError.unavailableBookmark`
+    /// if the user's saved custom folder bookmark cannot be resolved or accessed.
+    public static func resolveStore(
+        defaults: UserDefaults = sharedDefaults(),
+        fallbackDirectory: URL? = nil
+    ) throws -> ResolvedStore {
+        switch resolveStoreStatus(defaults: defaults, fallbackDirectory: fallbackDirectory) {
+        case .available(let resolved):
+            return resolved
+        case .unavailableBookmark(let savedName, let reason):
+            throw StoreBookmarkError.unavailableBookmark(savedName: savedName, reason: reason)
+        }
     }
 
     /// Runs a synchronous operation against the active `ItemStore` with balanced security-scoped access.
@@ -138,7 +196,7 @@ public enum StoreBookmark: Sendable {
         fallbackDirectory: URL? = nil,
         _ body: (ItemStore, ResolvedStore) throws -> Result
     ) throws -> Result {
-        let resolved = resolveStore(defaults: defaults, fallbackDirectory: fallbackDirectory)
+        let resolved = try resolveStore(defaults: defaults, fallbackDirectory: fallbackDirectory)
         defer { resolved.endAccess() }
         let store = ItemStore(rootDirectory: resolved.directory)
         return try body(store, resolved)
@@ -150,7 +208,7 @@ public enum StoreBookmark: Sendable {
         fallbackDirectory: URL? = nil,
         _ body: (ItemStore, ResolvedStore) async throws -> Result
     ) async throws -> Result {
-        let resolved = resolveStore(defaults: defaults, fallbackDirectory: fallbackDirectory)
+        let resolved = try resolveStore(defaults: defaults, fallbackDirectory: fallbackDirectory)
         defer { resolved.endAccess() }
         let store = ItemStore(rootDirectory: resolved.directory)
         return try await body(store, resolved)

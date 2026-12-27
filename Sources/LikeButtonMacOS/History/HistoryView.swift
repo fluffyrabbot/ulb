@@ -94,6 +94,7 @@ struct HistoryContent: View {
     /// The item the grid is to scroll to, which a key moved the selection to.
     @State private var revealedItem: Item.ID?
     @State private var isShowingVisualFilters = false
+    @State private var isShowingFilePopover = false
 
     /// How many cells of the given size fit across a grid of the given width.
     static func columnCount(width: CGFloat, itemSize: HistoryItemSize = .standard) -> Int {
@@ -194,6 +195,9 @@ struct HistoryContent: View {
                 HistoryActions.removeReviewedItem(in: history)
             } else if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
+                case "m" where press.modifiers.contains(.shift):
+                    guard history.reviewedItem != nil else { return .ignored }
+                    isShowingFilePopover = true
                 case "d" where press.modifiers.contains(.shift):
                     if !history.beginDiscordSendForReviewedFile() {
                         return .ignored
@@ -202,7 +206,7 @@ struct HistoryContent: View {
                 case "z": HistoryActions.undo(in: history)
                 default: return .ignored
                 }
-            } else if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.reactions) {
+            } else if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.buttonReactions) {
                 HistoryActions.moveReviewedItem(to: reaction, in: history)
             } else {
                 return .ignored
@@ -243,6 +247,31 @@ struct HistoryContent: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
             HistoryLayoutMenu(history: history)
+        }
+        if !history.archiveOnlyReactions.isEmpty || isShowingFilePopover {
+            ToolbarItem(placement: .primaryAction) {
+                let targets = history.isReviewing
+                    ? (history.reviewedItem.map { [$0] } ?? [])
+                    : history.selectedItems
+                Button {
+                    isShowingFilePopover.toggle()
+                } label: {
+                    Label("File…", systemImage: "folder.badge.plus")
+                }
+                .disabled(targets.isEmpty)
+                .help("Move selected items to any reaction or archive bucket (Command-Shift-M)")
+                .accessibilityIdentifier("history-file-to-bucket-button")
+                .popover(isPresented: $isShowingFilePopover, arrowEdge: .bottom) {
+                    FileToBucketPopover(
+                        history: history,
+                        targetItems: targets,
+                        isReviewMode: history.isReviewing
+                    ) {
+                        isShowingFilePopover = false
+                        focus = .grid
+                    }
+                }
+            }
         }
         if history.features.isVisualIntelligenceAvailable {
             ToolbarItem(placement: .primaryAction) {
@@ -357,9 +386,17 @@ struct HistoryContent: View {
     static func searchCoverageNote(
         cloudOnlyItemCount: Int,
         truncatedPDFItemCount: Int = 0,
-        isIndexing: Bool
+        isIndexing: Bool,
+        incompleteExternalRootCount: Int = 0
     ) -> String? {
         var gaps: [String] = []
+        if incompleteExternalRootCount > 0 {
+            gaps.append(
+                incompleteExternalRootCount == 1
+                    ? "1 external library is offline or incomplete"
+                    : "\(incompleteExternalRootCount) external libraries are offline or incomplete"
+            )
+        }
         if cloudOnlyItemCount > 0 {
             gaps.append(
                 cloudOnlyItemCount == 1
@@ -391,12 +428,13 @@ struct HistoryContent: View {
 
     var searchCoverageNote: String? {
         guard history.hasActiveSearchWords else { return nil }
-        let summary = SearchCoverageSummary(
+        let incompleteExternalCount = history.contents.incompleteRootCoverages.filter { $0.bindingID != nil }.count
+        return Self.searchCoverageNote(
             cloudOnlyItemCount: history.contents.cloudOnlyItemCount,
             truncatedPDFItemCount: history.indexStatus.truncatedPDFItemCount,
-            isIndexingInProgress: history.indexStatus.isIndexing
+            isIndexing: history.indexStatus.isIndexing,
+            incompleteExternalRootCount: incompleteExternalCount
         )
-        return Self.searchCoverageNote(for: summary)
     }
 
     var showsUnlicensedSearchNote: Bool {
@@ -512,6 +550,10 @@ struct HistoryContent: View {
                     unreadableFoldersBar(unreadable)
                     Divider()
                 }
+                if !history.contents.incompleteRootCoverages.isEmpty {
+                    incompleteRootsBar(history.contents.incompleteRootCoverages)
+                    Divider()
+                }
                 switch history.displayedLayout {
                 case .grid:
                     VStack(spacing: 0) {
@@ -524,6 +566,52 @@ struct HistoryContent: View {
                 }
             }
         }
+    }
+
+    /// Over the items shown, when one or more mounted external libraries are offline,
+    /// denied, volume-replaced, or truncated by depth limits.
+    private func incompleteRootsBar(_ incomplete: [RootCoverage]) -> some View {
+        let bindingsByID = Dictionary(
+            history.store.mountedBindings().map { ($0.bindingID, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let summary = Self.incompleteRootsSummary(incomplete, bindingsByID: bindingsByID)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(summary)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Refresh") {
+                history.reload()
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .accessibilityIdentifier("history-incomplete-roots-banner")
+    }
+
+    static func incompleteRootsSummary(
+        _ incomplete: [RootCoverage],
+        bindingsByID: [RootBindingID: MountedRootBinding] = [:]
+    ) -> String {
+        let descriptions = incomplete.map { root -> String in
+            let name = root.bindingID.flatMap { bindingsByID[$0]?.rootDirectory.lastPathComponent }
+                ?? (root.bindingID?.rawValue ?? "Archive")
+            switch root.status {
+            case .unavailable: return "\(name) is offline or disconnected"
+            case .denied: return "\(name) cannot be read (permission denied)"
+            case .replaced: return "\(name) is on a different volume than when adopted"
+            case .truncated: return "\(name) reached maximum folder depth (\(root.truncatedEntryCount) deeper folders not scanned)"
+            case .failed: return "\(name) failed to scan"
+            case .stale, .scanning: return "\(name) is still updating"
+            case .current: return name
+            }
+        }
+        return "Some items are not shown: \(descriptions.joined(separator: "; "))."
     }
 
     /// Over the items shown, which folders' items are not, because they could not be read.
@@ -575,6 +663,9 @@ struct HistoryContent: View {
             if press.modifiers.contains(.command) {
                 switch press.characters.lowercased() {
                 case "a": history.selectAll()
+                case "m" where extending:
+                    guard !history.selectedItems.isEmpty else { return .ignored }
+                    isShowingFilePopover = true
                 case "d" where extending:
                     guard history.webhooks != nil, !history.selectedItems.isEmpty else { return .ignored }
                     history.beginDiscordSend(for: history.selectedItems)
@@ -584,8 +675,8 @@ struct HistoryContent: View {
                 }
                 return .handled
             }
-            // A number moves the selection to the reaction in that place on the button.
-            if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.reactions) {
+            // A number moves the selection to the pinned button reaction in that slot (1–9).
+            if press.modifiers.isDisjoint(with: [.control, .option]), let reaction = Self.reaction(numbered: press.characters, among: history.buttonReactions) {
                 HistoryActions.move(history.selectedItems, to: reaction, in: history)
                 return .handled
             }
@@ -596,10 +687,15 @@ struct HistoryContent: View {
         return .handled
     }
 
-    /// The reaction a typed digit names: 1 the first, up to 9; none for anything else.
+    /// The pinned button reaction a typed digit names: 1 the first, up to 9; Archive-Only
+    /// buckets and external reactions never occupy digit shortcuts.
     static func reaction(numbered characters: String, among reactions: [Reaction]) -> Reaction? {
-        guard characters.count == 1, let number = Int(characters), reactions.indices.contains(number - 1) else { return nil }
-        return reactions[number - 1]
+        guard characters.count == 1, let number = Int(characters),
+              (1...Reaction.maximumCount).contains(number)
+        else { return nil }
+        let pinned = Array(reactions.filter(\.isPinnedToButton).prefix(Reaction.maximumCount))
+        guard pinned.indices.contains(number - 1) else { return nil }
+        return pinned[number - 1]
     }
 }
 

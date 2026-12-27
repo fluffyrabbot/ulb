@@ -450,7 +450,12 @@ struct StorageCustodyView: View {
     }
 
     static func sizeDescription(for location: CustodyLocation) -> String {
-        guard location.exists else { return "Not created yet" }
+        guard location.exists else {
+            if location.id.hasPrefix("mounted-library-") || location.id.hasPrefix("replica-") {
+                return "Unavailable (disconnected)"
+            }
+            return "Not created yet"
+        }
         if !location.path.hasPrefix("/") { return "macOS Keychain" }
         var parts = [ByteCountFormatter.string(fromByteCount: location.byteCount, countStyle: .file)]
         if let itemCount = location.itemCount {

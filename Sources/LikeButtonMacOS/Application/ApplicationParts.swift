@@ -256,6 +256,13 @@ final class ApplicationParts {
         session.drainPendingMedia()
     }
 
+    /// Forces one pending media job (or all backed-off jobs of the active store) immediately due
+    /// and starts draining right away.
+    func retryPendingMedia(jobID: String? = nil) {
+        history.reloadPendingMediaIDs()
+        session.retryPendingMedia(jobID: jobID)
+    }
+
     private static func repairRegistration(switchingFrom paths: Set<String> = []) throws -> BrowserIntegration.Installation? {
         guard let executablePath = Bundle.main.executablePath else { throw CocoaError(.fileNoSuchFile) }
         return try BrowserIntegration.refreshStaleRegistration(executablePath: executablePath, switchingFrom: paths)

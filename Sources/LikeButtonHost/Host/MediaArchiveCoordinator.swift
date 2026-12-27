@@ -91,6 +91,13 @@ package actor MediaArchiveCoordinator {
         }
     }
 
+    /// Forces a specific job (or every backed-off job of `storePath`) immediately due, bypassing
+    /// exponential backoff, and starts draining right away.
+    package func retryNow(jobID: String? = nil, storePath: String? = nil) {
+        _ = try? queue.markDueNow(jobID: jobID, storePath: storePath, now: clock())
+        requestDrain(storePath: storePath)
+    }
+
     /// Stops waiting for the next retry; a later `requestDrain` waits again.
     package func stop() {
         wake?.cancel()

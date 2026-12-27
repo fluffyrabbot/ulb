@@ -901,11 +901,29 @@ export function externalReactionRequest(tab, message, media = []) {
   return request;
 }
 
+function pluralizeAttachment(count) {
+  return count === 1 ? "1 attachment" : `${count} attachments`;
+}
+
 export function externalReactionOutcomeTitle(reply, message) {
   if (!reply.ok) return reply.error ?? "Not recorded";
   const reaction = externalReaction(message?.externalReaction);
   if (!message?.given) return reaction?.withdrawn ?? "Withdrawn";
-  return (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
+  const base = (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
+  const summary = reply.captureSummary;
+  if (!summary || !reply.saved) return base;
+  const queued = Number.isInteger(summary.queuedMediaCount) ? summary.queuedMediaCount : 0;
+  const failed = Number.isInteger(summary.failedMediaCount) ? summary.failedMediaCount : 0;
+  if (failed > 0 && queued > 0) {
+    return `${base} (${pluralizeAttachment(failed)} unavailable, ${pluralizeAttachment(queued)} retrying)`;
+  }
+  if (failed > 0) {
+    return `${base} (${pluralizeAttachment(failed)} could not be downloaded)`;
+  }
+  if (queued > 0 || summary.outcome === "queuedMedia") {
+    return `${base} (retrying ${queued > 0 ? pluralizeAttachment(queued) : "media"} in the background)`;
+  }
+  return base;
 }
 
 function diagnosticDetail(error) {
@@ -963,11 +981,52 @@ export function pageNotReadableReply() {
   };
 }
 
+/** Whether a save reply completed cleanly without media fallback, queuing, or partial failure. */
+export function isCompleteCaptureReply(reply, menuName) {
+  if (!reply?.ok) return false;
+  const summary = reply.captureSummary;
+  if (summary && typeof summary === "object") {
+    if (
+      summary.outcome === "partialFailure" ||
+      summary.outcome === "queuedMedia" ||
+      summary.outcome === "linkFallback" ||
+      (Number.isInteger(summary.queuedMediaCount) && summary.queuedMediaCount > 0) ||
+      (Number.isInteger(summary.failedMediaCount) && summary.failedMediaCount > 0)
+    ) {
+      return false;
+    }
+  }
+  const storedAs = saveMenu(menuName)?.storedAs;
+  return storedAs === undefined || reply.saved === storedAs;
+}
+
 /** The toolbar button's title after a save from a menu or pointer capture bar. */
 export function outcomeTitle(reply, menuName) {
   if (!reply.ok) return reply.error ?? "Not saved";
-  if (menuName === "post") return "Post saved";
   const menu = saveMenu(menuName);
+  const summary = reply.captureSummary;
+  if (summary && typeof summary === "object") {
+    const queued = Number.isInteger(summary.queuedMediaCount) ? summary.queuedMediaCount : 0;
+    const failed = Number.isInteger(summary.failedMediaCount) ? summary.failedMediaCount : 0;
+    if (failed > 0 && queued > 0) {
+      return `Partially saved: ${pluralizeAttachment(failed)} unavailable, ${pluralizeAttachment(queued)} retrying`;
+    }
+    if (failed > 0 && summary.outcome === "partialFailure") {
+      return `Partially saved: ${pluralizeAttachment(failed)} could not be downloaded`;
+    }
+    if (queued > 0 || summary.outcome === "queuedMedia") {
+      if (menu?.storedAs && reply.saved !== menu.storedAs) {
+        return `Saved as a link — retrying the ${menu.kind} in the background`;
+      }
+      return `Saved — retrying ${queued > 0 ? pluralizeAttachment(queued) : "media"} in the background`;
+    }
+    if (summary.outcome === "linkFallback") {
+      return menu?.kind
+        ? `Saved as a link: the ${menu.kind} itself could not be fetched`
+        : "Saved as a link: media could not be fetched";
+    }
+  }
+  if (menuName === "post") return "Post saved";
   if (menu?.storedAs && reply.saved !== menu.storedAs) {
     return `Saved as a link: the ${menu.kind} itself could not be fetched`;
   }

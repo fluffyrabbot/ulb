@@ -674,11 +674,14 @@ struct ReviewControls: View {
 
     private func reactionButtons(titled: Bool) -> some View {
         HStack(spacing: titled ? 6 : 4) {
-            ForEach(Array(history.reactions.enumerated()), id: \.element.id) { index, reaction in
+            ForEach(Array(history.buttonReactions.enumerated()), id: \.element.id) { index, reaction in
                 ReviewReactionButton(
                     reaction: reaction, number: index + 1, isTitled: titled,
                     isCurrent: reaction.id == item.reactionIdentifier, history: history
                 )
+            }
+            if !history.archiveOnlyReactions.isEmpty {
+                ReviewArchiveBucketsButton(item: item, history: history, isTitled: titled)
             }
         }
     }
@@ -798,6 +801,52 @@ struct ReviewReactionButton: View {
         .help(isCurrent ? "Keep under \(reaction.title) and go on (\(number))" : "Move to \(reaction.title) and go on (\(number))")
         .accessibilityLabel(isCurrent ? "Keep under \(reaction.title)" : "Move to \(reaction.title)")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+
+/// Compact "More…" trigger beside the 1–9 pinned reaction buttons in Review, opening the
+/// searchable filing popover for Archive-Only buckets (also reachable via `⌘⇧M`).
+private struct ReviewArchiveBucketsButton: View {
+    let item: Item
+    let history: History
+    let isTitled: Bool
+    @State private var isPresented = false
+
+    private var isInArchiveBucket: Bool {
+        history.archiveOnlyReactions.contains { $0.id == item.reactionIdentifier }
+    }
+
+    var body: some View {
+        Button {
+            isPresented.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "archivebox")
+                    .font(.caption)
+                if isTitled {
+                    Text("More…")
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, isTitled ? 8 : 6)
+            .padding(.vertical, 5)
+            .background(isInArchiveBucket ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(isInArchiveBucket ? Color.accentColor : .clear, lineWidth: 1.5))
+            .contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .help("File into an Archive-Only bucket (Command-Shift-M)")
+        .accessibilityLabel("File into Archive-Only bucket")
+        .popover(isPresented: $isPresented, arrowEdge: .top) {
+            FileToBucketPopover(
+                history: history,
+                targetItems: [item],
+                isReviewMode: true
+            ) {
+                isPresented = false
+            }
+        }
     }
 }
 

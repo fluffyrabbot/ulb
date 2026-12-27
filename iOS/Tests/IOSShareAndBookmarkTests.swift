@@ -29,7 +29,7 @@ final class IOSShareAndBookmarkTests: XCTestCase {
 
     func testStoreBookmarkRoundTripAndFallback() throws {
         let fallback = temporaryDirectory.appending(path: "Fallback", directoryHint: .isDirectory)
-        let initial = StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
+        let initial = try StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
         defer { initial.endAccess() }
         XCTAssertFalse(initial.isCustomFolder)
         XCTAssertEqual(initial.directory.standardizedFileURL, fallback.standardizedFileURL)
@@ -38,16 +38,32 @@ final class IOSShareAndBookmarkTests: XCTestCase {
         try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
         try StoreBookmark.saveSelection(chosen, defaults: defaults)
 
-        let resolved = StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
+        let resolved = try StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
         defer { resolved.endAccess() }
         XCTAssertTrue(resolved.isCustomFolder)
         XCTAssertEqual(resolved.directory.resolvingSymlinksInPath(), chosen.resolvingSymlinksInPath())
         XCTAssertEqual(resolved.displayName, "CustomStore")
 
         StoreBookmark.clearSelection(defaults: defaults)
-        let reset = StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
+        let reset = try StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback)
         defer { reset.endAccess() }
         XCTAssertFalse(reset.isCustomFolder)
+    }
+
+    func testLostOrCorruptBookmarkFailsLoudInsteadOfSilentLocalFallback() throws {
+        let fallback = temporaryDirectory.appending(path: "Fallback", directoryHint: .isDirectory)
+        defaults.set(Data("corrupt-bookmark-data".utf8), forKey: "storeFolderBookmark")
+        defaults.set("My iCloud Archive", forKey: "storeFolderBookmarkName")
+
+        switch StoreBookmark.resolveStoreStatus(defaults: defaults, fallbackDirectory: fallback) {
+        case .available:
+            XCTFail("Corrupt saved bookmark must not silently fall back to the on-device folder")
+        case .unavailableBookmark(let savedName, let reason):
+            XCTAssertEqual(savedName, "My iCloud Archive")
+            XCTAssertFalse(reason.isEmpty)
+        }
+
+        XCTAssertThrowsError(try StoreBookmark.resolveStore(defaults: defaults, fallbackDirectory: fallback))
     }
 
     func testShareExtractorExtractsAndSavesCompoundRetailShare() async throws {

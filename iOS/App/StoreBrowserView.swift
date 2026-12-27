@@ -10,6 +10,7 @@ struct StoreBrowserView: View {
     @State private var showingQuickSave = false
     @State private var showingSetupSheet = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -71,29 +72,62 @@ struct StoreBrowserView: View {
             }
             .task {
                 model.reload()
+                model.drainPendingMedia()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    model.drainPendingMedia()
+                }
             }
         }
     }
 
     private var storeStatusSection: some View {
         Section {
-            HStack(spacing: 12) {
-                Image(systemName: model.isUbiquitous ? "icloud" : "folder")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.folderName)
-                        .font(.headline)
-                    Text(folderSubtitle)
-                        .font(.caption)
+            if let reason = model.unavailableBookmarkReason {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(
+                        "Folder “\(model.unavailableBookmarkName ?? StoreBookmark.defaultFolderName)” Needs Reconnection",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    Text("\(reason) Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button("Reconnect Folder…") {
+                            showingFolderPicker = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        Button("Use On-Device Folder", role: .destructive) {
+                            model.resetToLocalFolder()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                 }
-                Spacer()
-                Button("Folder") {
-                    showingFolderPicker = true
+                .padding(.vertical, 4)
+            } else {
+                HStack(spacing: 12) {
+                    Image(systemName: model.isUbiquitous ? "icloud" : "folder")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.folderName)
+                            .font(.headline)
+                        Text(folderSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Folder") {
+                        showingFolderPicker = true
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
             if let errorMessage = model.errorMessage {
                 Text(errorMessage)

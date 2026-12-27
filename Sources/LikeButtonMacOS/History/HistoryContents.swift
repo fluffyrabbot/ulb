@@ -21,6 +21,15 @@ final class HistoryContents {
     @ObservationIgnored private(set) var datalessItems: Set<Item.ID> = []
     /// The folders of the store that could not be read when it was last read, and why.
     private(set) var unreadableFolders: [String: String] = [:]
+    /// Per-root coverage statuses from the latest snapshot (primary + mounted external libraries).
+    private(set) var rootCoverages: [RootCoverage] = []
+    /// Item IDs that collided under canonical filename normalization in the latest snapshot.
+    private(set) var ambiguousItemIDs: Set<ItemID> = []
+
+    /// Mounted or primary roots whose latest scan was offline, denied, replaced, truncated, or failed.
+    var incompleteRootCoverages: [RootCoverage] {
+        rootCoverages.filter { !$0.isComplete }
+    }
 
     init(store: ItemStore, catalog: ReactionCatalog) {
         self.store = store
@@ -65,6 +74,8 @@ final class HistoryContents {
         modificationDates = snapshot.modificationDates
         datalessItems = snapshot.datalessItems
         if unreadableFolders != snapshot.unreadableFolders { unreadableFolders = snapshot.unreadableFolders }
+        if rootCoverages != snapshot.rootCoverages { rootCoverages = snapshot.rootCoverages }
+        if ambiguousItemIDs != snapshot.ambiguousItemIDs { ambiguousItemIDs = snapshot.ambiguousItemIDs }
     }
 
     func applying(

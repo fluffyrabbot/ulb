@@ -45,6 +45,7 @@ import {
   externalReactionOutcomeTitle,
   externalReactionRequest,
   headingMenuId,
+  isCompleteCaptureReply,
   isRecorded,
   recordedSetting,
   recordingSwitches,
@@ -641,6 +642,41 @@ test("the outcome names what was saved, and says when an image could only be sto
   assert.equal(outcomeTitle({ ok: false, error: "The item could not be stored." }, "page"), "The item could not be stored.");
   assert.equal(outcomeTitle({ ok: false }, undefined), "Not saved");
   assert.equal(outcomeTitle({ ok: true }, undefined), "Saved");
+
+  // Additive captureSummary truthfully reports partial failures and background retries.
+  const partialPost = {
+    ok: true,
+    saved: "image",
+    captureSummary: { outcome: "partialFailure", savedCount: 2, queuedMediaCount: 0, failedMediaCount: 1 },
+  };
+  assert.equal(isCompleteCaptureReply(partialPost, "post"), false);
+  assert.match(outcomeTitle(partialPost, "post"), /Partially saved: 1 attachment could not be downloaded/);
+
+  const queuedPost = {
+    ok: true,
+    saved: "text",
+    captureSummary: { outcome: "queuedMedia", savedCount: 1, queuedMediaCount: 2, failedMediaCount: 0 },
+  };
+  assert.equal(isCompleteCaptureReply(queuedPost, "post"), false);
+  assert.match(outcomeTitle(queuedPost, "post"), /retrying 2 attachments in the background/);
+
+  const cleanPost = {
+    ok: true,
+    saved: "image",
+    captureSummary: { outcome: "saved", savedCount: 2, queuedMediaCount: 0, failedMediaCount: 0 },
+  };
+  assert.equal(isCompleteCaptureReply(cleanPost, "post"), true);
+  assert.equal(outcomeTitle(cleanPost, "post"), "Post saved");
+
+  const partialExternal = {
+    ok: true,
+    saved: "image",
+    captureSummary: { outcome: "partialFailure", savedCount: 1, queuedMediaCount: 1, failedMediaCount: 1 },
+  };
+  assert.match(
+    externalReactionOutcomeTitle(partialExternal, { externalReaction: "x-like", given: true }),
+    /Like on X recorded \(1 attachment unavailable, 1 attachment retrying\)/,
+  );
 });
 
 test("a failed page search says nothing was saved", () => {

@@ -100,10 +100,18 @@ final class StoreSession {
         coordinator = StoreCoordinator(store: store, scan: scanner, settledRevision: { [weak self, weak history] in
             await preparation.value
             guard let self, !self.isStopped, let history else { return nil }
-            return await history.settledScanRevision(for: id)
+            guard let mutationRevision = await history.settledScanRevision(for: id) else { return nil }
+            return ScanRevision(
+                mutationRevision: mutationRevision,
+                mountedGenerations: self.store.mountedRootGenerations
+            )
         }, canPublish: { [weak self, weak history] revision in
             guard let self, !self.isStopped, let history else { return false }
-            return history.acceptsScan(sessionID: id, revision: revision)
+            return history.acceptsScan(
+                sessionID: id,
+                revision: revision.mutationRevision,
+                mountedGenerations: revision.mountedGenerations
+            )
         }, onLoad: { [weak self, weak history, weak catalog] result in
             if let catalog, catalog.session === self {
                 catalog.apply(result.snapshot, counts: result.index.countsByReaction)
@@ -193,6 +201,12 @@ final class StoreSession {
         guard let media else { return }
         let path = NativeMessagingHost.storePath(of: store.rootDirectory)
         Task { await media.requestDrain(storePath: path) }
+    }
+
+    func retryPendingMedia(jobID: String? = nil) {
+        guard let media else { return }
+        let path = NativeMessagingHost.storePath(of: store.rootDirectory)
+        Task { await media.retryNow(jobID: jobID, storePath: path) }
     }
 
     func pauseWatcher() {

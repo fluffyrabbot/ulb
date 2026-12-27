@@ -11,6 +11,8 @@ final class StoreViewModel {
     private(set) var folderName = StoreBookmark.defaultFolderName
     private(set) var isCustomFolder = false
     private(set) var isUbiquitous = false
+    private(set) var unavailableBookmarkName: String?
+    private(set) var unavailableBookmarkReason: String?
     private(set) var reactions: [Reaction] = []
     private(set) var reactionCounts: [ReactionID: Int] = [:]
     private(set) var totalItemCount = 0
@@ -23,6 +25,11 @@ final class StoreViewModel {
     var searchText = ""
 
     private var refreshTask: Task<Void, Never>?
+    private var drainTask: Task<Void, Never>?
+
+    var hasUnavailableBookmark: Bool {
+        unavailableBookmarkReason != nil
+    }
 
     var buttonReactions: [Reaction] {
         StoreBookmark.buttonReactions(from: reactions)
@@ -57,33 +64,36 @@ final class StoreViewModel {
         errorMessage = nil
 
         refreshTask = Task {
-            let loaded = await Task.detached(priority: .userInitiated) { () -> Result<LoadedSnapshot, Error> in
-                do {
-                    return try .success(StoreBookmark.withStore { store, resolved in
-                        let snapshot = store.snapshot(preparing: true)
-                        var counts: [ReactionID: Int] = [:]
-                        for item in snapshot.items {
-                            counts[item.reactionIdentifier, default: 0] += 1
-                        }
-                        return LoadedSnapshot(
-                            folderName: resolved.displayName,
-                            isCustomFolder: resolved.isCustomFolder,
-                            isUbiquitous: resolved.isUbiquitous,
-                            reactions: snapshot.reactions,
-                            counts: counts,
-                            totalItemCount: StoreViewModel.listedItemCount(in: snapshot),
-                            snapshot: snapshot
-                        )
-                    })
-                } catch {
-                    return .failure(error)
+            let loaded = await Task.detached(priority: .userInitiated) { () -> LoadOutcome in
+                switch StoreBookmark.resolveStoreStatus() {
+                case .unavailableBookmark(let savedName, let reason):
+                    return .unavailableBookmark(savedName: savedName, reason: reason)
+                case .available(let resolved):
+                    defer { resolved.endAccess() }
+                    let store = ItemStore(rootDirectory: resolved.directory)
+                    let snapshot = store.snapshot(preparing: true)
+                    var counts: [ReactionID: Int] = [:]
+                    for item in snapshot.items {
+                        counts[item.reactionIdentifier, default: 0] += 1
+                    }
+                    return .loaded(LoadedSnapshot(
+                        folderName: resolved.displayName,
+                        isCustomFolder: resolved.isCustomFolder,
+                        isUbiquitous: resolved.isUbiquitous,
+                        reactions: snapshot.reactions,
+                        counts: counts,
+                        totalItemCount: StoreViewModel.listedItemCount(in: snapshot),
+                        snapshot: snapshot
+                    ))
                 }
             }.value
 
             guard !Task.isCancelled else { return }
             isLoading = false
             switch loaded {
-            case .success(let value):
+            case .loaded(let value):
+                unavailableBookmarkName = nil
+                unavailableBookmarkReason = nil
                 folderName = value.folderName
                 isCustomFolder = value.isCustomFolder
                 isUbiquitous = value.isUbiquitous
@@ -96,8 +106,43 @@ final class StoreViewModel {
                 {
                     selectedReactionID = nil
                 }
-            case .failure(let error):
-                errorMessage = error.localizedDescription
+            case .unavailableBookmark(let savedName, let reason):
+                unavailableBookmarkName = savedName
+                unavailableBookmarkReason = reason
+                folderName = savedName ?? StoreBookmark.defaultFolderName
+                isCustomFolder = true
+                reactions = []
+                reactionCounts = [:]
+                totalItemCount = 0
+                snapshot = nil
+                errorMessage = nil
+            }
+        }
+    }
+
+    /// Drains deferred media downloads queued by the Safari Web Extension inside the shared
+    /// App Group container while holding a balanced store security-scoped lease.
+    func drainPendingMedia() {
+        guard drainTask == nil else { return }
+        drainTask = Task {
+            defer { drainTask = nil }
+            let report: PendingMediaDrainBridge.Summary? = await Task.detached(priority: .utility) {
+                guard let queueFile = StoreBookmark.pendingMediaQueueFile() else { return nil }
+                guard case .available(let resolved) = StoreBookmark.resolveStoreStatus() else { return nil }
+                defer { resolved.endAccess() }
+                return await PendingMediaDrainBridge.drain(
+                    queueFile: queueFile,
+                    storeDirectory: resolved.directory
+                )
+            }.value
+            guard !Task.isCancelled, let report else { return }
+            if report.upgradedCount > 0 || report.givenUpCount > 0 {
+                if report.upgradedCount > 0 {
+                    statusMessage = report.upgradedCount == 1
+                        ? "Finished downloading 1 queued media item"
+                        : "Finished downloading \(report.upgradedCount) queued media items"
+                }
+                reload()
             }
         }
     }
@@ -105,9 +150,12 @@ final class StoreViewModel {
     func selectFolder(_ url: URL) {
         do {
             try StoreBookmark.saveSelection(url)
+            unavailableBookmarkName = nil
+            unavailableBookmarkReason = nil
             statusMessage = "Using \(url.lastPathComponent)"
             errorMessage = nil
             reload()
+            drainPendingMedia()
         } catch {
             errorMessage = "Could not open folder: \(error.localizedDescription)"
         }
@@ -115,9 +163,12 @@ final class StoreViewModel {
 
     func resetToLocalFolder() {
         StoreBookmark.clearSelection()
-        statusMessage = "Switched to local folder"
+        unavailableBookmarkName = nil
+        unavailableBookmarkReason = nil
+        statusMessage = "Switched to on-device folder"
         errorMessage = nil
         reload()
+        drainPendingMedia()
     }
 
     func saveQuickCapture(input: String, title: String?, to reaction: Reaction) async -> Bool {
@@ -154,7 +205,11 @@ final class StoreViewModel {
 
         switch result {
         case .success(let outcome) where !outcome.savedItems.isEmpty:
-            statusMessage = "Saved to \(reaction.title)"
+            if outcome.failedCount > 0 {
+                statusMessage = "Saved \(outcome.savedItems.count) item(s) to \(reaction.title); \(outcome.failedCount) failed."
+            } else {
+                statusMessage = "Saved to \(reaction.title)"
+            }
             errorMessage = nil
             reload()
             return true
@@ -188,6 +243,11 @@ final class StoreViewModel {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    private enum LoadOutcome: Sendable {
+        case loaded(LoadedSnapshot)
+        case unavailableBookmark(savedName: String?, reason: String)
     }
 
     private struct LoadedSnapshot: Sendable {

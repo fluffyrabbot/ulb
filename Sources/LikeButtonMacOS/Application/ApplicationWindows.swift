@@ -246,7 +246,7 @@ final class ApplicationWindows {
             captureActivityWindow = CaptureActivityWindow(
                 history: parts.history,
                 desktop: parts.desktop,
-                onRetryNow: { [weak self] in self?.parts.drainPendingMedia() },
+                onRetryNow: { [weak self] jobID in self?.parts.retryPendingMedia(jobID: jobID) },
                 onOpenIncompleteSaves: { [weak self] in self?.showHistory(section: .incomplete) },
                 onRevealInHistory: { [weak self] itemID in
                     self?.showHistory()

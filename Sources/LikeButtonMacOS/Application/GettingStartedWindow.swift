@@ -218,6 +218,8 @@ struct GettingStartedView: View {
     @State private var mcpFormat: MCPSnippetFormat = .cli
     @State private var copiedMCPCommand = false
     @State private var copiedMCPJSON = false
+    @State private var isShowingAdoptSheet = false
+    @State private var adoptedNotice: String?
 
     /// What the window says the application is for, under its name.
     static let summary = "Everything you like, kept as ordinary files you own."
@@ -253,6 +255,15 @@ struct GettingStartedView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginItem.refresh()
             for permission in permissions { permission.refresh() }
+        }
+        .sheet(isPresented: $isShowingAdoptSheet) {
+            LibraryAdoptionSheet(
+                store: catalog.store,
+                bindingStore: .defaultStore()
+            ) {
+                adoptedNotice = "Adopted folder read-only — your files stay untouched."
+                catalog.session.requestReload(preparing: true)
+            }
         }
     }
 
@@ -360,8 +371,40 @@ struct GettingStartedView: View {
                 setupStatus
                 profileGrid
             }
+
+            existingArchiveCard
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var existingArchiveCard: some View {
+        SetupCard(title: "Already have an archive?", systemImage: "folder.badge.gearshape") {
+            Text("Adopt an existing folder read-only (zero bytes written), import bookmarks or likes, or point to a store folder you already keep.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let adoptedNotice {
+                Label(adoptedNotice, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+            }
+            HStack(spacing: 8) {
+                Button("Adopt Existing Folder…") {
+                    isShowingAdoptSheet = true
+                }
+                .accessibilityIdentifier("getting-started-adopt-folder-button")
+                if let showSettings {
+                    Button("Import Bookmarks / Likes…") {
+                        showSettings(.archive)
+                    }
+                    Button("Choose Store Folder…") {
+                        showSettings(.general)
+                    }
+                }
+            }
+            .controlSize(.small)
+            .disabled(state.pendingProfile != nil || storeLocation.isMoving)
+        }
     }
 
     // MARK: - Step 2: Browser & Site Recording

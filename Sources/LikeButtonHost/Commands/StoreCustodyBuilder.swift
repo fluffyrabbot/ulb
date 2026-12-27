@@ -83,6 +83,28 @@ package enum StoreCustodyBuilder {
             )
         }
 
+        // Compute accurate per-root item, dataless, and byte totals so the primary store row
+        // never silently absorbs mounted library bytes and mounted/replica rows never report 0.
+        var primaryItemCount = 0
+        var primaryDatalessCount = 0
+        var primaryBytes: Int64 = 0
+        var mountedItemCounts: [RootBindingID: Int] = [:]
+        var mountedDatalessCounts: [RootBindingID: Int] = [:]
+        var mountedBytes: [RootBindingID: Int64] = [:]
+        for item in snapshot.items {
+            let size = Int64(snapshot.fileSizes[item.id] ?? 0)
+            let isDataless = snapshot.datalessItems.contains(item.id)
+            if let bindingID = ItemLocator(itemID: item.id)?.bindingID {
+                mountedItemCounts[bindingID, default: 0] += 1
+                if isDataless { mountedDatalessCounts[bindingID, default: 0] += 1 }
+                mountedBytes[bindingID, default: 0] += size
+            } else {
+                primaryItemCount += 1
+                if isDataless { primaryDatalessCount += 1 }
+                primaryBytes += size
+            }
+        }
+
         var locations: [CustodyLocation] = []
         // 1. Canonical & Durable
         locations.append(CustodyLocation(
@@ -91,9 +113,9 @@ package enum StoreCustodyBuilder {
             path: store.rootDirectory.nativePath,
             custodyClass: .canonicalDurable,
             exists: FileManager.default.fileExists(atPath: store.rootDirectory.nativePath),
-            byteCount: hygiene.totalBytes,
-            itemCount: hygiene.totalItems,
-            datalessCount: hygiene.datalessItemCount,
+            byteCount: primaryBytes,
+            itemCount: primaryItemCount,
+            datalessCount: primaryDatalessCount,
             note: "Plain user-owned folders and files. Sole canonical source of truth."
         ))
         if let queueFile = resolvedQueue?.file ?? PendingMediaQueue.defaultFile(environment: environment) {
@@ -114,7 +136,9 @@ package enum StoreCustodyBuilder {
         )
         for binding in store.mountedBindings() {
             let cov = coveragesByBinding[binding.bindingID]
-            let mountedCount = snapshot.items.count { ItemLocator(itemID: $0.id)?.bindingID == binding.bindingID }
+            let mountedCount = mountedItemCounts[binding.bindingID] ?? 0
+            let mountedDataless = mountedDatalessCounts[binding.bindingID] ?? 0
+            let mountedByteTotal = mountedBytes[binding.bindingID] ?? 0
             let statusNote: String
             if let cov, !cov.isComplete {
                 statusNote = "Read-only library (\(cov.status.rawValue): \(cov.reason ?? "incomplete")). Zero bytes written by ULB."
@@ -124,21 +148,26 @@ package enum StoreCustodyBuilder {
                     : "\(binding.projections.count) disjoint projections"
                 statusNote = "Read-only external library (\(projectionDesc)). Zero bytes and zero dotfiles written by ULB."
             }
+            let libraryReachable = (cov?.status != .unavailable)
+                && FileManager.default.fileExists(atPath: binding.rootDirectory.nativePath)
             locations.append(CustodyLocation(
                 id: "mounted-library-\(binding.bindingID.rawValue)",
                 label: "Library: \(binding.rootDirectory.lastPathComponent)",
                 path: binding.rootDirectory.nativePath,
                 custodyClass: .canonicalDurable,
-                exists: FileManager.default.fileExists(atPath: binding.rootDirectory.nativePath),
-                byteCount: 0,
+                exists: libraryReachable,
+                byteCount: mountedByteTotal,
                 itemCount: mountedCount,
+                datalessCount: mountedDataless,
                 note: statusNote
             ))
         }
         let bindingStore = RootBindingStore.defaultStore(environment: environment)
         let replicaJournal = ReplicaJournalStore.defaultStore(environment: environment)
         for replica in bindingStore.replicas(for: store.identity) {
-            let committedCount = replicaJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID).count
+            let ledgerEntries = replicaJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID)
+            let committedCount = ledgerEntries.count
+            let committedBytes = ledgerEntries.reduce(Int64(0)) { $0 + $1.byteLength }
             let modeLabel = replica.retiresPrimaryAfterCommit ? "Opt-in migration" : "Verified replica (primary retained)"
             let pauseLabel = replica.isPaused ? " · Paused" : ""
             locations.append(CustodyLocation(
@@ -147,7 +176,7 @@ package enum StoreCustodyBuilder {
                 path: replica.targetDirectory.nativePath,
                 custodyClass: .canonicalDurable,
                 exists: FileManager.default.fileExists(atPath: replica.destinationPath),
-                byteCount: 0,
+                byteCount: committedBytes,
                 itemCount: committedCount,
                 note: "\(modeLabel) · \(replica.scope.displayDescription)\(pauseLabel)."
             ))

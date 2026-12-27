@@ -51,6 +51,7 @@ import {
   externalReactionRequest,
   externalReactionSubjectURL,
   hostActions,
+  isCompleteCaptureReply,
   isCounting,
   isDiscordDirectMessagePage,
   isHostSettingsRequest,
@@ -721,8 +722,7 @@ async function saveFromCaptureBar(message, tab) {
   }
   const reply = await sendToHostAndSyncMenus(request);
   await showOutcome(reply, menuName, tab);
-  const storedAs = saveMenu(menuName)?.storedAs;
-  const complete = reply.ok && (storedAs === undefined || reply.saved === storedAs);
+  const complete = isCompleteCaptureReply(reply, menuName);
   return { ...reply, complete, title: outcomeTitle(reply, menuName) };
 }
 

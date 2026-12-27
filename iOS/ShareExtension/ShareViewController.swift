@@ -47,11 +47,13 @@ private struct ShareSheetView: View {
     let onCancel: () -> Void
 
     @State private var batch: StagedShareBatch?
+    @State private var leasedStore: StoreBookmark.ResolvedStore?
     @State private var reactions: [Reaction] = []
     @State private var folderName = StoreBookmark.defaultFolderName
     @State private var isLoading = true
     @State private var isSaving = false
     @State private var confirmationMessage: String?
+    @State private var partialFailureMessage: String?
     @State private var errorMessage: String?
 
     private let columns = [
@@ -71,6 +73,20 @@ private struct ShareSheetView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 24)
+                } else if let partialFailureMessage {
+                    VStack(spacing: 12) {
+                        Label(partialFailureMessage, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.orange)
+                            .multilineTextAlignment(.center)
+                        Button("Done") {
+                            releaseLease()
+                            onComplete()
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 20)
                 } else if let confirmationMessage {
                     Label(confirmationMessage, systemImage: "checkmark.circle.fill")
                         .font(.headline)
@@ -78,7 +94,7 @@ private struct ShareSheetView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 24)
                 } else if reactions.isEmpty {
-                    Text("No reaction folders were found in \(folderName).")
+                    Text(errorMessage == nil ? "No reaction folders were found in \(folderName)." : "Reconnect your folder in Universal Like Button to save.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
@@ -105,7 +121,7 @@ private struct ShareSheetView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(isSaving || (batch?.payloads.isEmpty ?? true))
+                                .disabled(isSaving || (batch?.payloads.isEmpty ?? true) || leasedStore == nil)
                             }
                         }
                     }
@@ -126,6 +142,7 @@ private struct ShareSheetView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
                         batch?.cleanup()
+                        releaseLease()
                         onCancel()
                     }
                 }
@@ -133,7 +150,15 @@ private struct ShareSheetView: View {
             .task {
                 await prepare()
             }
+            .onDisappear {
+                releaseLease()
+            }
         }
+    }
+
+    private func releaseLease() {
+        leasedStore?.endAccess()
+        leasedStore = nil
     }
 
     @ViewBuilder
@@ -189,12 +214,19 @@ private struct ShareSheetView: View {
     }
 
     private func prepare() async {
-        let storeMetaTask = Task.detached(priority: .userInitiated) { () -> Result<(String, [Reaction]), Error> in
+        // Acquire ONE security-scoped store lease and hold it through save() so the target folder
+        // never shifts or loses access between preview and commit.
+        let storeMetaTask = Task.detached(priority: .userInitiated) { () -> Result<(StoreBookmark.ResolvedStore, [Reaction]), Error> in
             do {
-                return try .success(StoreBookmark.withStore { store, resolved in
+                let resolved = try StoreBookmark.resolveStore()
+                do {
+                    let store = ItemStore(rootDirectory: resolved.directory)
                     let reactions = StoreBookmark.buttonReactions(from: try store.prepareReactions())
-                    return (resolved.displayName, reactions)
-                })
+                    return .success((resolved, reactions))
+                } catch {
+                    resolved.endAccess()
+                    return .failure(error)
+                }
             } catch {
                 return .failure(error)
             }
@@ -203,8 +235,10 @@ private struct ShareSheetView: View {
         let storeMeta = await storeMetaTask.value
         batch = resolvedBatch
         switch storeMeta {
-        case .success(let (name, loadedReactions)):
-            folderName = name
+        case .success(let (resolved, loadedReactions)):
+            releaseLease()
+            leasedStore = resolved
+            folderName = resolved.displayName
             reactions = loadedReactions
         case .failure(let error):
             errorMessage = error.localizedDescription
@@ -216,36 +250,33 @@ private struct ShareSheetView: View {
     }
 
     private func save(to reaction: Reaction) {
-        guard let currentBatch = batch else { return }
+        guard let currentBatch = batch, let activeLease = leasedStore else { return }
         isSaving = true
         errorMessage = nil
+        let targetDirectory = activeLease.directory
 
         Task {
-            let outcome = await Task.detached(priority: .userInitiated) { () -> Result<ShareSaveOutcome, Error> in
-                do {
-                    return try .success(await StoreBookmark.withStoreAsync { store, _ in
-                        await currentBatch.save(to: reaction, in: store)
-                    })
-                } catch {
-                    return .failure(error)
-                }
+            let saved = await Task.detached(priority: .userInitiated) {
+                let store = ItemStore(rootDirectory: targetDirectory)
+                return await currentBatch.save(to: reaction, in: store)
             }.value
 
             isSaving = false
-            switch outcome {
-            case .success(let saved):
-                batch = nil
-                if saved.savedItems.isEmpty {
-                    errorMessage = saved.firstError?.localizedDescription ?? "Could not save the shared item."
-                } else {
-                    confirmationMessage = saved.savedItems.count == 1
-                        ? "Saved to \(reaction.title)"
-                        : "Saved \(saved.savedItems.count) items to \(reaction.title)"
-                    try? await Task.sleep(for: .milliseconds(450))
-                    onComplete()
-                }
-            case .failure(let error):
-                errorMessage = error.localizedDescription
+            batch = nil
+            if saved.savedItems.isEmpty {
+                errorMessage = saved.firstError?.localizedDescription ?? "Could not save the shared item."
+            } else if saved.failedCount > 0 {
+                let total = saved.savedItems.count + saved.failedCount
+                let detail = saved.firstError.map { " (\($0.localizedDescription))" } ?? ""
+                partialFailureMessage = "Saved \(saved.savedItems.count) of \(total) items to \(reaction.title). \(saved.failedCount) could not be saved\(detail)."
+                releaseLease()
+            } else {
+                confirmationMessage = saved.savedItems.count == 1
+                    ? "Saved to \(reaction.title)"
+                    : "Saved \(saved.savedItems.count) items to \(reaction.title)"
+                releaseLease()
+                try? await Task.sleep(for: .milliseconds(450))
+                onComplete()
             }
         }
     }

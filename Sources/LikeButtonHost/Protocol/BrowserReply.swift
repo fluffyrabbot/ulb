@@ -107,6 +107,29 @@ package struct BrowserReaction: Codable, Sendable, Equatable {
     }
 }
 
+/// Additive structured summary of what a capture or external-reaction request actually saved,
+/// queued for background retry, or failed to download, so browser extensions never mask partial
+/// media loss behind a generic "Saved" confirmation.
+package struct CaptureOutcomeSummary: Codable, Sendable, Equatable {
+    /// One of `"saved"`, `"partialFailure"`, `"queuedMedia"`, `"linkFallback"`, `"duplicateSkipped"`, `"superseded"`.
+    package var outcome: String
+    package var savedCount: Int
+    package var queuedMediaCount: Int
+    package var failedMediaCount: Int
+
+    package init(
+        outcome: String,
+        savedCount: Int,
+        queuedMediaCount: Int = 0,
+        failedMediaCount: Int = 0
+    ) {
+        self.outcome = outcome
+        self.savedCount = savedCount
+        self.queuedMediaCount = queuedMediaCount
+        self.failedMediaCount = failedMediaCount
+    }
+}
+
 /// The application's answer to a browser request.
 package struct BrowserReply: Codable, Sendable, Equatable {
     package var ok: Bool
@@ -118,6 +141,8 @@ package struct BrowserReply: Codable, Sendable, Equatable {
     /// In answer to `record-external-reaction` it is what the record kept, in the same
     /// words, or absent when the record already held what the reaction was given to.
     package var saved: String?
+    /// Structured summary of saved, queued, and failed attachments for honest UI feedback.
+    package var captureSummary: CaptureOutcomeSummary?
     /// How many items were moved to the Trash, in answer to `withdraw-external-reaction`.
     package var removed: Int?
     /// Already-archived canonical subject keys, in answer to `list-external-keys`.
@@ -134,6 +159,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         requestId: String? = nil,
         reactions: [BrowserReaction]? = nil,
         saved: String? = nil,
+        captureSummary: CaptureOutcomeSummary? = nil,
         removed: Int? = nil,
         keys: [String]? = nil,
         error: String? = nil,
@@ -144,6 +170,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         self.requestId = requestId
         self.reactions = reactions
         self.saved = saved
+        self.captureSummary = captureSummary
         self.removed = removed
         self.keys = keys
         self.error = error

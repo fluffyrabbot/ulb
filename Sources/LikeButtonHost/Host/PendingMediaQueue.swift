@@ -451,6 +451,40 @@ package struct PendingMediaQueue: Sendable {
         }
     }
 
+    /// Resets `nextAttemptMilliseconds` to `now` for a specific job (or all backed-off jobs of
+    /// `storePath`) so user-initiated Retry bypasses exponential backoff immediately without
+    /// stealing an unexpired in-flight claim lease.
+    @discardableResult
+    package func markDueNow(
+        jobID: String? = nil,
+        storePath: String? = nil,
+        now: Date = Date()
+    ) throws -> Int {
+        let nowMilliseconds = now.unixMilliseconds
+        let normalizedStorePath = storePath.map {
+            NativeMessagingHost.storePath(of: URL(fileURLWithPath: $0, isDirectory: true))
+        }
+        return try mutate(now: now) { entries in
+            var updated = 0
+            for index in entries.jobs.indices {
+                let job = entries.jobs[index]
+                if let jobID, job.id != jobID { continue }
+                if let normalizedStorePath, job.storePath != normalizedStorePath { continue }
+                guard !Self.isExpired(job, nowMilliseconds: nowMilliseconds),
+                      job.attempts < Self.maximumAttempts
+                else { continue }
+                if let claimExpires = job.claimExpiresAtMilliseconds, claimExpires > nowMilliseconds {
+                    continue
+                }
+                if job.nextAttemptMilliseconds > nowMilliseconds {
+                    entries.jobs[index].nextAttemptMilliseconds = nowMilliseconds
+                    updated += 1
+                }
+            }
+            return updated
+        }
+    }
+
     /// Records a failed background attempt for `jobID`. Returns `true` if the job remains queued
     /// for a later retry, or `false` if it exceeded `maximumAttempts` and was given up on.
     @discardableResult

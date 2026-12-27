@@ -435,6 +435,41 @@ public final class RootBindingStore: Sendable {
         }
     }
 
+    /// Pre-validates a planned read-only library attachment (selectable non-UNC directory,
+    /// disjoint projection scopes, and zero overlap with the primary store, known stores,
+    /// existing libraries, or existing replicas) BEFORE any Archive-Only folders are created.
+    public func validateLibraryAttachment(
+        directory: URL,
+        to storeID: StoreID?,
+        primaryStoreDirectory: URL,
+        knownStoreDirectories: [URL] = [],
+        additionalProtectedRoots: [URL] = [],
+        projections: [LibraryProjection]
+    ) throws {
+        guard storeID != nil else { throw RootBindingError.storeIdentityRequired }
+        let rawPath = directory.nativePath
+        if Self.isUNCPath(rawPath) {
+            throw RootBindingError.uncPathNotSupported(rawPath)
+        }
+        guard StoreLocation.isSelectableDirectory(directory) else {
+            throw RootBindingError.invalidDirectory(rawPath)
+        }
+        try Self.validateProjections(projections)
+        let normalizedPath = StoreLocation.comparablePath(of: directory.standardizedFileURL)
+        let normalizedURL = URL(fileURLWithPath: normalizedPath, isDirectory: true)
+        let document = try readDocumentThrowing()
+        let protected = [primaryStoreDirectory]
+            + knownStoreDirectories
+            + additionalProtectedRoots
+            + document.libraries.map(\.rootDirectory)
+            + document.replicas.map(\.destinationRootDirectory)
+        for existing in protected {
+            if StoreLocation.directoriesOverlap(normalizedURL, existing) {
+                throw RootBindingError.overlapsProtectedDirectory(normalizedPath)
+            }
+        }
+    }
+
     /// Attaches a new read-only physical `library` root with disjoint logical projections.
     @discardableResult
     public func attachLibrary(

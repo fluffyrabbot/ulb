@@ -237,10 +237,21 @@ final class History {
         return mutationRevision
     }
 
-    /// Whether a reading of the store read against `revision` may be shown: no change of
-    /// the history's own began since, and the history is still open on `sessionID`.
-    func acceptsScan(sessionID: UUID, revision: UInt64) -> Bool {
-        self.sessionID == sessionID && !isMutating && mutationRevision == revision
+    /// Whether a reading of the store read against `revision` (and optionally `mountedGenerations`)
+    /// may be shown: no change of the history's own began since, mounted-root generations still match,
+    /// and the history is still open on `sessionID`.
+    func acceptsScan(
+        sessionID: UUID,
+        revision: UInt64,
+        mountedGenerations: [RootBindingID: UInt64]? = nil
+    ) -> Bool {
+        guard self.sessionID == sessionID && !isMutating && mutationRevision == revision else {
+            return false
+        }
+        if let mountedGenerations {
+            return store.mountedRootGenerations == mountedGenerations
+        }
+        return true
     }
 
     /// Begins the history's one change under way: a reading of the store asked for
@@ -496,6 +507,8 @@ final class History {
 
     var index: HistoryIndex { contents.index }
     var reactions: [Reaction] { contents.reactions }
+    var buttonReactions: [Reaction] { catalog.buttonReactions }
+    var archiveOnlyReactions: [Reaction] { catalog.archiveOnlyReactions }
     var items: [Item] { contents.items }
     var listedItems: [Item] { contents.listedItems }
     var sites: [HistorySite] { contents.sites }
@@ -1501,7 +1514,10 @@ final class History {
             fileSizes: contents.fileSizes,
             modificationDates: contents.modificationDates,
             datalessItems: contents.datalessItems,
-            contentDigests: contents.index.contentDigestsByID
+            contentDigests: contents.index.contentDigestsByID,
+            unreadableFolders: contents.unreadableFolders,
+            rootCoverages: contents.rootCoverages,
+            ambiguousItemIDs: contents.ambiguousItemIDs
         )
     }
 

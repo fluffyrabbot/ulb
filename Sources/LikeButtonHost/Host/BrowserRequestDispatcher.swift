@@ -798,7 +798,10 @@ package struct BrowserRequestDispatcher: Sendable {
                 ),
                 in: store
             )
-            return BrowserReply(ok: true)
+            return BrowserReply(
+                ok: true,
+                captureSummary: CaptureOutcomeSummary(outcome: CaptureOutcome.superseded.rawValue, savedCount: 0)
+            )
         }
 
         guard let first = items.first else {
@@ -816,8 +819,15 @@ package struct BrowserRequestDispatcher: Sendable {
                     in: store
                 )
             }
-            return BrowserReply(ok: true)
+            return BrowserReply(
+                ok: true,
+                captureSummary: CaptureOutcomeSummary(outcome: CaptureOutcome.duplicateSkipped.rawValue, savedCount: 0)
+            )
         }
+        var summary = CaptureOutcomeSummary(
+            outcome: CaptureOutcome.saved.rawValue,
+            savedCount: items.count
+        )
         if let reaction = store.reaction(holding: event.externalReaction) {
             var enqueuedRetry = false
             if let anchorItem, let anchorFingerprint {
@@ -858,17 +868,25 @@ package struct BrowserRequestDispatcher: Sendable {
                     )
                 }
             }
-            let omittedCount = permanentFailures.count + discordFailedAttachmentCount + retryableDownloads.count
+            let queuedCount = enqueuedRetry ? retryableDownloads.count : 0
+            let failedCount = permanentFailures.count + discordFailedAttachmentCount + (enqueuedRetry ? 0 : retryableDownloads.count)
+            let omittedCount = queuedCount + failedCount
             let receiptOutcome: CaptureReceipt.Outcome
-            if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
+            if failedCount > 0 {
                 receiptOutcome = .partialFailure
-            } else if !retryableDownloads.isEmpty {
-                receiptOutcome = (succeededMediaCount == 0 && enqueuedRetry) ? .queuedMedia : .partialFailure
+            } else if queuedCount > 0 {
+                receiptOutcome = (succeededMediaCount == 0) ? .queuedMedia : .partialFailure
             } else if !downloads.isEmpty && succeededMediaCount == 0 {
                 receiptOutcome = .linkFallback
             } else {
                 receiptOutcome = .saved
             }
+            summary = CaptureOutcomeSummary(
+                outcome: Self.summaryOutcome(for: receiptOutcome),
+                savedCount: items.count,
+                queuedMediaCount: queuedCount,
+                failedMediaCount: failedCount
+            )
             recordReceipt(
                 CaptureReceipt(
                     captureID: captureID,
@@ -886,7 +904,7 @@ package struct BrowserRequestDispatcher: Sendable {
             )
             itemsDidChange(store.rootDirectory, reaction)
         }
-        return BrowserReply(ok: true, saved: Self.stored(first.payload))
+        return BrowserReply(ok: true, saved: Self.stored(first.payload), captureSummary: summary)
     }
 
     private static func preferredAnchor(among items: [Item]) -> Item? {
@@ -1224,7 +1242,9 @@ package struct BrowserRequestDispatcher: Sendable {
                 )
             }
         }
-        let omittedCount = permanentPostFailures.count + discordFailedPostAttachments + failedDownloads.count
+        let queuedCount = enqueuedRetry ? failedDownloads.count : 0
+        let failedCount = permanentPostFailures.count + discordFailedPostAttachments + (enqueuedRetry ? 0 : failedDownloads.count)
+        let omittedCount = queuedCount + failedCount
         let usedDownloadFallback: Bool = {
             if case .download = plan, let outcome = batch.outcomes.first {
                 if case .succeeded = outcome { return false }
@@ -1233,15 +1253,21 @@ package struct BrowserRequestDispatcher: Sendable {
             return false
         }()
         let receiptOutcome: CaptureReceipt.Outcome
-        if !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0 {
+        if failedCount > 0 {
             receiptOutcome = .partialFailure
-        } else if !failedDownloads.isEmpty {
-            receiptOutcome = enqueuedRetry ? .queuedMedia : .partialFailure
+        } else if queuedCount > 0 {
+            receiptOutcome = .queuedMedia
         } else if usedDownloadFallback {
             receiptOutcome = .linkFallback
         } else {
             receiptOutcome = .saved
         }
+        let summary = CaptureOutcomeSummary(
+            outcome: Self.summaryOutcome(for: receiptOutcome),
+            savedCount: savedItems.count,
+            queuedMediaCount: queuedCount,
+            failedMediaCount: failedCount + (usedDownloadFallback && queuedCount == 0 && failedCount == 0 ? 1 : 0)
+        )
         if let first = savedItems.first {
             recordReceipt(
                 CaptureReceipt(
@@ -1259,7 +1285,28 @@ package struct BrowserRequestDispatcher: Sendable {
             )
         }
         itemsDidChange(store.rootDirectory, reaction)
-        return BrowserReply(ok: true, saved: savedItems.first.map { Self.stored($0.payload) })
+        return BrowserReply(
+            ok: true,
+            saved: savedItems.first.map { Self.stored($0.payload) },
+            captureSummary: summary
+        )
+    }
+
+    private static func summaryOutcome(for receiptOutcome: CaptureReceipt.Outcome) -> String {
+        switch receiptOutcome {
+        case .saved, .upgradedFromQueue, .importedSummary, .failed:
+            return CaptureOutcome.saved.rawValue
+        case .duplicateSkipped:
+            return CaptureOutcome.duplicateSkipped.rawValue
+        case .superseded:
+            return CaptureOutcome.superseded.rawValue
+        case .queuedMedia:
+            return CaptureOutcome.queuedMedia.rawValue
+        case .partialFailure:
+            return CaptureOutcome.partialFailure.rawValue
+        case .linkFallback:
+            return CaptureOutcome.linkFallback.rawValue
+        }
     }
 
     private func recordReceipt(_ receipt: CaptureReceipt, in store: ItemStore) {

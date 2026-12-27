@@ -159,6 +159,8 @@ package enum StoreCommand {
         version: String = BuildVersion.stated,
         capabilities: ProCapabilities = .openSource,
         additionalCommands: [AdditionalStoreCommand] = [],
+        rootBindingStore: RootBindingStore? = nil,
+        replicaJournal: ReplicaJournalStore? = nil,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool)
     ) -> Int32 {
         run(
@@ -167,6 +169,8 @@ package enum StoreCommand {
             version: version,
             capabilities: capabilities,
             additionalCommands: additionalCommands,
+            rootBindingStore: rootBindingStore,
+            replicaJournal: replicaJournal,
             storeDirectory: storeDirectory,
             input: .standardInput,
             output: .standardOutput,
@@ -180,6 +184,8 @@ package enum StoreCommand {
         version: String = BuildVersion.stated,
         capabilities: ProCapabilities = .openSource,
         additionalCommands: [AdditionalStoreCommand] = [],
+        rootBindingStore: RootBindingStore? = nil,
+        replicaJournal: ReplicaJournalStore? = nil,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
@@ -196,6 +202,7 @@ package enum StoreCommand {
                 options: options,
                 usage: usage,
                 capabilities: capabilities,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -206,6 +213,7 @@ package enum StoreCommand {
                 options: options,
                 usage: usage,
                 capabilities: capabilities,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -214,6 +222,7 @@ package enum StoreCommand {
             return runVerify(
                 options: options,
                 usage: usage,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 input: input,
                 output: output,
@@ -223,6 +232,8 @@ package enum StoreCommand {
             return runReplicate(
                 options: options,
                 usage: usage,
+                rootBindingStore: rootBindingStore,
+                replicaJournal: replicaJournal,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -233,6 +244,7 @@ package enum StoreCommand {
                 usage: usage,
                 version: version,
                 capabilities: capabilities,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 input: input,
                 output: output,
@@ -243,6 +255,7 @@ package enum StoreCommand {
                 options: options,
                 usage: usage,
                 capabilities: capabilities,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -252,6 +265,7 @@ package enum StoreCommand {
                 detailed: false,
                 options: options,
                 usage: usage,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -261,6 +275,7 @@ package enum StoreCommand {
                 detailed: true,
                 options: options,
                 usage: usage,
+                rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -284,6 +299,7 @@ package enum StoreCommand {
         options: [String],
         usage: String,
         capabilities: ProCapabilities,
+        rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         output: FileHandle,
         errorOutput: FileHandle
@@ -347,7 +363,7 @@ package enum StoreCommand {
         } else {
             location = storeDirectory
         }
-        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
             return 1
         }
 
@@ -367,7 +383,7 @@ package enum StoreCommand {
                     let overlapsStoreLibrary = itemStore.mountedBindings().contains {
                         StoreLocation.directoriesOverlap(targetDir, $0.rootDirectory)
                     }
-                    let defaultBindings = RootBindingStore.defaultStore()
+                    let defaultBindings = rootBindingStore ?? RootBindingStore.defaultStore()
                     let overlapsRegisteredLibrary = FileManager.default.fileExists(atPath: defaultBindings.file.nativePath)
                         && defaultBindings.overlapsReadOnlyLibrary(target)
                     if overlapsStoreLibrary || overlapsRegisteredLibrary {
@@ -451,6 +467,7 @@ package enum StoreCommand {
     private static func runVerify(
         options: [String],
         usage: String,
+        rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
@@ -490,7 +507,7 @@ package enum StoreCommand {
         } else {
             location = storeDirectory
         }
-        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
             return 1
         }
 
@@ -542,6 +559,8 @@ package enum StoreCommand {
     private static func runReplicate(
         options: [String],
         usage: String,
+        rootBindingStore: RootBindingStore?,
+        replicaJournal: ReplicaJournalStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         output: FileHandle,
         errorOutput: FileHandle
@@ -580,11 +599,11 @@ package enum StoreCommand {
         } else {
             location = storeDirectory
         }
-        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
             return 1
         }
-        let bindingStore = RootBindingStore.defaultStore()
-        let journal = ReplicaJournalStore.defaultStore()
+        let bindingStore = rootBindingStore ?? RootBindingStore.defaultStore()
+        let journal = replicaJournal ?? ReplicaJournalStore.defaultStore()
         let replicas = bindingStore.replicas(for: itemStore.identity)
         let pendingQueue = PendingMediaQueue.defaultQueue(for: itemStore.rootDirectory)
         let storePath = NativeMessagingHost.storePath(of: itemStore.rootDirectory)
@@ -653,6 +672,7 @@ package enum StoreCommand {
         options: [String],
         usage: String,
         capabilities: ProCapabilities,
+        rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         output: FileHandle,
         errorOutput: FileHandle
@@ -668,7 +688,7 @@ package enum StoreCommand {
             writeError("Usage:\n\(usage)", to: errorOutput)
             return 64
         }
-        guard let itemStore = openReadyStore(from: location, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
             return 1
         }
         if name == shareStorageName {
@@ -716,6 +736,7 @@ package enum StoreCommand {
         usage: String,
         version: String,
         capabilities: ProCapabilities,
+        rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
@@ -770,7 +791,7 @@ package enum StoreCommand {
             location = storeDirectory
         }
         let cache = StoreCache { directory in
-            ItemStore(rootDirectory: directory)
+            ItemStore(rootDirectory: directory, rootBindingStore: rootBindingStore)
         }
         let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool) = {
             let resolved = try location()
@@ -1025,6 +1046,7 @@ package enum StoreCommand {
         options: [String],
         usage: String,
         capabilities: ProCapabilities,
+        rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         output: FileHandle,
         errorOutput: FileHandle
@@ -1053,12 +1075,29 @@ package enum StoreCommand {
         guard let itemStore = openReadyStore(
             override: parsed.storeOverride,
             defaultDirectory: storeDirectory,
+            rootBindingStore: rootBindingStore,
             errorOutput: errorOutput
         ) else {
             return 1
         }
 
         let snapshot = itemStore.snapshot()
+        let incompleteRoots = snapshot.rootCoverages.filter { !$0.isComplete }
+        if !snapshot.unreadableFolders.isEmpty || !incompleteRoots.isEmpty {
+            var warnings: [String] = []
+            if !snapshot.unreadableFolders.isEmpty {
+                let names = snapshot.unreadableFolders.keys.sorted().joined(separator: ", ")
+                warnings.append("unreadable folders: \(names)")
+            }
+            if !incompleteRoots.isEmpty {
+                let details = incompleteRoots.map { root -> String in
+                    let label = root.bindingID?.rawValue ?? "primary"
+                    return "\(label) (\(root.status.rawValue))"
+                }.joined(separator: ", ")
+                warnings.append("incomplete external roots: \(details)")
+            }
+            writeError("Warning: search results may be incomplete (\(warnings.joined(separator: "; "))).", to: errorOutput)
+        }
         var query = ItemQuery(
             words: parsed.words,
             kind: parsed.kind,
@@ -1156,6 +1195,7 @@ package enum StoreCommand {
         detailed: Bool,
         options: [String],
         usage: String,
+        rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         output: FileHandle,
         errorOutput: FileHandle
@@ -1185,6 +1225,7 @@ package enum StoreCommand {
         guard let itemStore = openReadyStore(
             override: storeOverride,
             defaultDirectory: storeDirectory,
+            rootBindingStore: rootBindingStore,
             errorOutput: errorOutput
         ) else {
             return 1
@@ -1254,7 +1295,10 @@ package enum StoreCommand {
                 guard !matching.isEmpty else { continue }
                 lines.append("  [\(custodyClass.title)]")
                 for location in matching {
-                    let presence = location.exists ? formatBytes(location.byteCount) : "not created yet"
+                    let isExternalRoot = location.id.hasPrefix("mounted-library-") || location.id.hasPrefix("replica-")
+                    let presence = location.exists
+                        ? formatBytes(location.byteCount)
+                        : (isExternalRoot ? "unavailable (disconnected)" : "not created yet")
                     lines.append("    - \(location.label): \(location.path) (\(presence))")
                     if let note = location.note {
                         lines.append("      \(note)")
@@ -1300,6 +1344,7 @@ package enum StoreCommand {
     static func openReadyStore(
         override: URL?,
         defaultDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        rootBindingStore: RootBindingStore? = nil,
         errorOutput: FileHandle
     ) -> ItemStore? {
         let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
@@ -1308,11 +1353,12 @@ package enum StoreCommand {
         } else {
             location = defaultDirectory
         }
-        return openReadyStore(from: location, errorOutput: errorOutput)
+        return openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput)
     }
 
     private static func openReadyStore(
         from location: @Sendable () throws -> (directory: URL, isMissing: Bool),
+        rootBindingStore: RootBindingStore? = nil,
         errorOutput: FileHandle
     ) -> ItemStore? {
         let resolved: (directory: URL, isMissing: Bool)
@@ -1322,7 +1368,7 @@ package enum StoreCommand {
             writeError("The store location could not be read: \(error.localizedDescription)", to: errorOutput)
             return nil
         }
-        let itemStore = ItemStore(rootDirectory: resolved.directory)
+        let itemStore = ItemStore(rootDirectory: resolved.directory, rootBindingStore: rootBindingStore)
         if resolved.isMissing {
             writeError("The folder the items are kept in, \(itemStore.rootDirectory.nativePath), is not there.", to: errorOutput)
             return nil

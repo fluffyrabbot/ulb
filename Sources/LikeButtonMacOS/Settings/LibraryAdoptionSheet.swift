@@ -260,11 +260,62 @@ struct LibraryAdoptionSheet: View {
     private func adopt() {
         guard let preview else { return }
         errorMessage = nil
+        var createdReactionIDs: [ReactionID] = []
         do {
             try store.establishIdentity()
             guard let storeID = store.identity else {
                 throw RootBindingError.storeIdentityRequired
             }
+
+            // Build planned scopes first and validate root/overlap/disjointness BEFORE creating
+            // any new Archive-Only folders so rejected plans never leak empty folders in the store.
+            struct PlannedProjection {
+                let scope: LibraryProjectionScope
+                let target: BucketTarget
+                let suggestedTitle: String
+                let label: String
+            }
+            var planned: [PlannedProjection] = []
+            switch mode {
+            case .entireTree:
+                planned.append(PlannedProjection(
+                    scope: .entireTree,
+                    target: entireTreeTarget,
+                    suggestedTitle: preview.rootDirectory.lastPathComponent,
+                    label: preview.rootDirectory.lastPathComponent
+                ))
+            case .selectedProjections:
+                if includeTopLevelFiles {
+                    planned.append(PlannedProjection(
+                        scope: .topLevelFilesOnly,
+                        target: topLevelTarget,
+                        suggestedTitle: "\(preview.rootDirectory.lastPathComponent) Files",
+                        label: "Top-level files"
+                    ))
+                }
+                for name in selectedSubfolders.sorted() {
+                    planned.append(PlannedProjection(
+                        scope: .subdirectory(relativeComponents: [name]),
+                        target: subfolderTargets[name] ?? .newArchiveBucket,
+                        suggestedTitle: name,
+                        label: name
+                    ))
+                }
+            }
+
+            let validationProjections = planned.enumerated().map { index, plan in
+                let placeholderID: ReactionID = switch plan.target {
+                case .existing(let id): id
+                case .newArchiveBucket: ReactionID("__planned-bucket-\(index)")
+                }
+                return LibraryProjection(scope: plan.scope, reactionID: placeholderID, label: plan.label)
+            }
+            try bindingStore.validateLibraryAttachment(
+                directory: preview.rootDirectory,
+                to: storeID,
+                primaryStoreDirectory: store.rootDirectory,
+                projections: validationProjections
+            )
 
             func resolveReactionID(for target: BucketTarget, suggestedTitle: String) throws -> ReactionID {
                 switch target {
@@ -287,43 +338,19 @@ struct LibraryAdoptionSheet: View {
                         icon: ReactionIcon(name: "folder", tint: .blue),
                         archiveOnly: true
                     )
+                    createdReactionIDs.append(created.id)
                     return created.id
                 }
             }
 
             var projections: [LibraryProjection] = []
-            switch mode {
-            case .entireTree:
-                let reactionID = try resolveReactionID(
-                    for: entireTreeTarget,
-                    suggestedTitle: preview.rootDirectory.lastPathComponent
-                )
+            for plan in planned {
+                let reactionID = try resolveReactionID(for: plan.target, suggestedTitle: plan.suggestedTitle)
                 projections.append(LibraryProjection(
-                    scope: .entireTree,
+                    scope: plan.scope,
                     reactionID: reactionID,
-                    label: preview.rootDirectory.lastPathComponent
+                    label: plan.label
                 ))
-            case .selectedProjections:
-                if includeTopLevelFiles {
-                    let reactionID = try resolveReactionID(
-                        for: topLevelTarget,
-                        suggestedTitle: "\(preview.rootDirectory.lastPathComponent) Files"
-                    )
-                    projections.append(LibraryProjection(
-                        scope: .topLevelFilesOnly,
-                        reactionID: reactionID,
-                        label: "Top-level files"
-                    ))
-                }
-                for name in selectedSubfolders.sorted() {
-                    let target = subfolderTargets[name] ?? .newArchiveBucket
-                    let reactionID = try resolveReactionID(for: target, suggestedTitle: name)
-                    projections.append(LibraryProjection(
-                        scope: .subdirectory(relativeComponents: [name]),
-                        reactionID: reactionID,
-                        label: name
-                    ))
-                }
             }
 
             _ = try bindingStore.attachLibrary(
@@ -337,6 +364,10 @@ struct LibraryAdoptionSheet: View {
             onAdopted()
             dismiss()
         } catch {
+            // Roll back any newly created empty Archive-Only buckets if attachment failed late.
+            for id in createdReactionIDs.reversed() {
+                try? store.removeReaction(id)
+            }
             errorMessage = error.localizedDescription
         }
     }

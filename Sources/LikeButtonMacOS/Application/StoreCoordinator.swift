@@ -3,12 +3,25 @@
 import Foundation
 import LikeButtonCore
 
+/// Token binding a background scan to both the history's local mutation revision and the
+/// store's active mounted-root `(bindingID -> generation)` map so attaching, detaching, or
+/// updating an external library invalidates any stale in-flight scan immediately.
+struct ScanRevision: Equatable, Sendable {
+    let mutationRevision: UInt64
+    let mountedGenerations: [RootBindingID: UInt64]
+
+    init(mutationRevision: UInt64, mountedGenerations: [RootBindingID: UInt64] = [:]) {
+        self.mutationRevision = mutationRevision
+        self.mountedGenerations = mountedGenerations
+    }
+}
+
 /// The snapshot and precomputed history index produced by one off-main scan pass.
 struct StoreLoadResult: Sendable {
     let snapshot: StoreSnapshot
     let index: HistoryIndex
     let confirmedReactionIDs: [ReactionID]
-    let revision: UInt64
+    let revision: ScanRevision
     let pdfItemCount: Int
 }
 
@@ -22,7 +35,7 @@ struct StoreLoadResult: Sendable {
 actor StoreCoordinator {
     typealias Scanner = @Sendable (_ preparing: Bool) async -> (StoreSnapshot, HistoryIndex)
 
-    private let settledRevision: @MainActor @Sendable () async -> UInt64?
+    private let settledRevision: @MainActor @Sendable () async -> ScanRevision?
     private let scan: Scanner
     private let publish: @MainActor @Sendable (StoreLoadResult) -> Bool
 
@@ -40,8 +53,8 @@ actor StoreCoordinator {
     init(
         store: ItemStore,
         scan: Scanner? = nil,
-        settledRevision: @escaping @MainActor @Sendable () async -> UInt64? = { 0 },
-        canPublish: @escaping @MainActor @Sendable (UInt64) -> Bool = { _ in true },
+        settledRevision: @escaping @MainActor @Sendable () async -> ScanRevision? = { ScanRevision(mutationRevision: 0) },
+        canPublish: @escaping @MainActor @Sendable (ScanRevision) -> Bool = { _ in true },
         onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void
     ) {
         self.settledRevision = settledRevision

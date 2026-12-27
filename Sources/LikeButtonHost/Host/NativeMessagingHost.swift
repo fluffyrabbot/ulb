@@ -204,6 +204,7 @@ package struct NativeMessagingHost: Sendable {
         supportsClipboardOrigin: Bool = false,
         application: SourceApplication? = parentApplication(),
         picture: @escaping @Sendable (URL) -> Data? = NativeMessagingHost.storedPicture,
+        pendingMediaQueue: (@Sendable (URL) -> PendingMediaQueue?)? = nil,
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
     ) -> NativeMessagingHost {
         let storeResolver = BrowserRequestDispatcher.storeResolver(
@@ -223,7 +224,7 @@ package struct NativeMessagingHost: Sendable {
             itemsDidChange: { directory, reaction in announceItemChange(reaction, in: directory) },
             browserDidConnect: settings.browserContactRecorder(onChange: browserDidConnectAnnouncement(for: settings.file)),
             picture: picture,
-            pendingMediaQueue: { PendingMediaQueue.defaultQueue(for: $0) },
+            pendingMediaQueue: pendingMediaQueue ?? { PendingMediaQueue.defaultQueue(for: $0) },
             pendingMediaDidChange: pendingMediaAnnouncement(for: settings.file),
             receiptLog: { CaptureReceiptLog.defaultLog(for: $0) },
             generationLedger: { ExternalReactionGenerationLedger.defaultLedger(for: $0) },

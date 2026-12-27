@@ -71,6 +71,12 @@ test("a save request puts one item in the store named by the environment", { ski
       {
         ok: true,
         saved: "text",
+        captureSummary: {
+          outcome: "saved",
+          savedCount: 1,
+          queuedMediaCount: 0,
+          failedMediaCount: 0,
+        },
         state: {
           revision: undefined,
           recordedExternalReactions: EVERY_EXTERNAL_REACTION,

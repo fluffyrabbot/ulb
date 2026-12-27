@@ -1194,10 +1194,11 @@ import Network
 }
 
 extension BrowserReply {
-    /// The reply without its `state` metadata, to compare outcomes cleanly.
+    /// The reply without its `state` and additive `captureSummary` metadata, to compare legacy outcomes cleanly.
     var outcome: BrowserReply {
         var reply = self
         reply.state = nil
+        reply.captureSummary = nil
         return reply
     }
 }

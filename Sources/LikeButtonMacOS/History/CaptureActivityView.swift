@@ -11,7 +11,7 @@ final class CaptureActivityWindow: NSWindow {
     init(
         history: History,
         desktop: Desktop = .live,
-        onRetryNow: @escaping @MainActor () -> Void,
+        onRetryNow: @escaping @MainActor (String?) -> Void,
         onOpenIncompleteSaves: @escaping @MainActor () -> Void,
         onRevealInHistory: @escaping @MainActor (Item.ID) -> Void
     ) {
@@ -55,7 +55,7 @@ enum CaptureReceiptResolution: Equatable {
 /// for the active archive folder.
 struct CaptureActivityView: View {
     @Bindable var history: History
-    var onRetryNow: () -> Void
+    var onRetryNow: (String?) -> Void
     var onOpenIncompleteSaves: () -> Void
     var onRevealInHistory: (Item.ID) -> Void
 
@@ -106,7 +106,7 @@ struct CaptureActivityView: View {
                             Text("Pending Media Retries (\(pendingJobs.count))")
                             Spacer()
                             Button("Retry Now") {
-                                onRetryNow()
+                                onRetryNow(nil)
                                 refresh()
                             }
                             .buttonStyle(.borderless)
@@ -168,7 +168,7 @@ struct CaptureActivityView: View {
             }
             Spacer()
             Button("Retry") {
-                onRetryNow()
+                onRetryNow(job.id)
                 refresh()
             }
             .controlSize(.small)
@@ -278,7 +278,7 @@ struct CaptureActivityView: View {
                 try? queue.giveUp(jobID: job.id)
             }
             await MainActor.run {
-                self.onRetryNow()
+                self.onRetryNow(nil)
                 self.history.reloadPendingMediaIDs()
                 self.refresh()
             }

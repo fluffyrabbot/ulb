@@ -126,7 +126,7 @@ import LikeButtonCore
             settledRevision: {
                 _ = await gate.begin(preparing: false)
                 await gate.finish()
-                return 3
+                return ScanRevision(mutationRevision: 3)
             },
             onLoad: { deliveries.append($0) }
         )

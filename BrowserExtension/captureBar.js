@@ -219,6 +219,7 @@
     }
     .message:empty { display: none; }
     .message[data-kind="error"] { color: #b3261e; }
+    .message[data-kind="warning"] { color: #9a5b00; }
     @media (prefers-color-scheme: dark) {
       .bar { color: #f5f5f7; }
       .context-strip, .reactions, .message { background: rgb(40 40 40 / 0.96); border-color: rgb(255 255 255 / 0.16); }
@@ -229,6 +230,7 @@
       .hide-host, .dismiss-bar { color: rgb(245 245 247 / 0.55); }
       .hide-host:hover, .hide-host:focus-visible, .dismiss-bar:hover, .dismiss-bar:focus-visible { background: rgb(255 255 255 / 0.12); color: #f5f5f7; }
       .message[data-kind="error"] { color: #f2b8b5; }
+      .message[data-kind="warning"] { color: #ffd166; }
     }
   `;
 
@@ -559,7 +561,7 @@
         showMessage(`Saved under ${reaction.title}.`);
         closeLater(SAVED_DELAY);
       } else {
-        showMessage(reply.title ?? "Saved.");
+        showMessage(reply.title ?? "Partially saved.", "warning");
         closeLater(MESSAGE_DELAY);
       }
     };
