@@ -113,11 +113,13 @@ import Testing
         )
 
         // Newer ULB browser capture of the same URL in `like`.
+        // Offset well past APFS's sub-millisecond `addedToDirectoryDate` fallback used for
+        // `hand-placed.webloc` (which `setAttributes([.modificationDate: ...])` leaves untouched).
         let captured = try temporary.store.save(
             Capture(content: .link(url), title: "Article"),
             reaction: like,
             method: .browserExtension,
-            date: Date()
+            date: Date(timeIntervalSinceNow: 60)
         )
 
         let history = History(store: temporary.store)
