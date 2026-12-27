@@ -974,7 +974,9 @@ struct ItemInspectorView: View {
                 loader: history.thumbnails,
                 fills: true,
                 side: ThumbnailView.rowSide,
-                modified: history.modificationDate(of: item)
+                modified: history.modificationDate(of: item),
+                isDataless: history.isDataless(item),
+                bindingID: ItemLocator(itemID: item.id)?.bindingID
             )
             .clipShape(RoundedRectangle(cornerRadius: 4))
         case .file(let fileName):
@@ -983,7 +985,9 @@ struct ItemInspectorView: View {
                 loader: history.thumbnails,
                 fills: History.isVideo(fileName: fileName),
                 side: ThumbnailView.rowSide,
-                modified: history.modificationDate(of: item)
+                modified: history.modificationDate(of: item),
+                isDataless: history.isDataless(item),
+                bindingID: ItemLocator(itemID: item.id)?.bindingID
             )
             .clipShape(RoundedRectangle(cornerRadius: 4))
         case .link, .text:

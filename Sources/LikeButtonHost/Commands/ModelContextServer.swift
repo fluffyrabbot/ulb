@@ -103,6 +103,9 @@ package struct ModelContextServer: Sendable {
     let activePack: MCPContextPack?
     let transportLabel: String
     let clientLabel: String?
+    /// Optional snapshot provider allowing warm HTTP servers to reuse generation-validated
+    /// raw store snapshots across concurrent requests while still enforcing per-request scoping.
+    let provideSnapshot: @Sendable (ItemStore) -> StoreSnapshot
 
     package init(
         resolveStore: @escaping @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool),
@@ -112,7 +115,8 @@ package struct ModelContextServer: Sendable {
         isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless,
         activePack: MCPContextPack? = nil,
         transportLabel: String = "stdio",
-        clientLabel: String? = nil
+        clientLabel: String? = nil,
+        provideSnapshot: @escaping @Sendable (ItemStore) -> StoreSnapshot = { $0.snapshot() }
     ) {
         self.resolveStore = Self.resolver(resolveStore, limitedTo: activePack)
         self.version = version
@@ -122,6 +126,7 @@ package struct ModelContextServer: Sendable {
         self.activePack = activePack
         self.transportLabel = transportLabel
         self.clientLabel = clientLabel
+        self.provideSnapshot = provideSnapshot
     }
 
     package init(
@@ -133,7 +138,8 @@ package struct ModelContextServer: Sendable {
         isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless,
         activePack: MCPContextPack? = nil,
         transportLabel: String = "stdio",
-        clientLabel: String? = nil
+        clientLabel: String? = nil,
+        provideSnapshot: @escaping @Sendable (ItemStore) -> StoreSnapshot = { $0.snapshot() }
     ) {
         self.init(
             resolveStore: { (store, isStoreMissing) },
@@ -143,7 +149,8 @@ package struct ModelContextServer: Sendable {
             isFileDataless: isFileDataless,
             activePack: activePack,
             transportLabel: transportLabel,
-            clientLabel: clientLabel
+            clientLabel: clientLabel,
+            provideSnapshot: provideSnapshot
         )
     }
 
@@ -772,7 +779,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = list.reactions.count
                 result = try OutputProjection.success(list)
             case "sessions":
-                let scoped = scopedSnapshot(store.snapshot(), of: store)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
                 var list = try sessions(of: scoped, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetSessions(list, maxChars: maxChars)
@@ -780,7 +787,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = list.sessions.count
                 result = try OutputProjection.success(list)
             case "items":
-                let scoped = scopedSnapshot(store.snapshot(), of: store)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
                 var list = try items(of: scoped, store: store, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetItems(list, maxChars: maxChars)
@@ -788,7 +795,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = list.items.count
                 result = try OutputProjection.success(list)
             case "related":
-                let scoped = scopedSnapshot(store.snapshot(), of: store)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
                 var list = try related(in: scoped, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetRelated(list, maxChars: maxChars)
@@ -1165,7 +1172,7 @@ package struct ModelContextServer: Sendable {
     /// item counts strictly over items permitted by the pack.
     func reactions(in store: ItemStore) -> ReactionList {
         if activePack != nil || !store.mountedBindings().isEmpty {
-            let scoped = scopedSnapshot(store.snapshot(), of: store)
+            let scoped = scopedSnapshot(provideSnapshot(store), of: store)
             var countsByReaction: [ReactionID: Int] = [:]
             for item in scoped.items {
                 countsByReaction[item.reactionIdentifier, default: 0] += 1
@@ -1696,7 +1703,7 @@ package struct ModelContextServer: Sendable {
                 return .success(ResourcesReadResult(contents: [ResourceContentsItem(uri: uri, mimeType: "application/json", text: text)]))
 
             case "ulb://sessions/recent":
-                let scoped = scopedSnapshot(store.snapshot())
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
                 var list = try sessions(of: scoped, arguments: ["limit": .integer(10)], redactionCount: &redactionCount)
                 list = Self.budgetSessions(list, maxChars: budget)
                 let text = String(decoding: try Self.encoder.encode(list), as: UTF8.self)
@@ -1704,7 +1711,7 @@ package struct ModelContextServer: Sendable {
                 return .success(ResourcesReadResult(contents: [ResourceContentsItem(uri: uri, mimeType: "application/json", text: text)]))
 
             case "ulb://digest/weekly":
-                let scoped = scopedSnapshot(store.snapshot())
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
                 let report = ArchiveDigestGenerator.generate(period: .weekly, snapshot: scoped, enrichment: capabilities.enrichment)
                 var text = redactIfNeeded(Self.neutralizeUntrustedMarkers(report.markdown), count: &redactionCount)
                 if text.count > budget { text = String(text.prefix(budget)) + "\n…(truncated)" }
@@ -1750,7 +1757,7 @@ package struct ModelContextServer: Sendable {
             if store.isBeingMoved() {
                 throw ToolFailure(ItemStore.StoreError.beingMoved.errorDescription ?? "The items are being moved.")
             }
-            let scoped = scopedSnapshot(store.snapshot())
+            let scoped = scopedSnapshot(provideSnapshot(store), of: store)
             var redactionCount = 0
             let budget = activePack?.defaultMaxChars ?? MCPContextPack.defaultMaxCharsLimit
 

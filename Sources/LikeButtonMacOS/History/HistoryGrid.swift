@@ -395,13 +395,17 @@ struct ItemCell: View {
         case .image:
             ThumbnailView(
                 file: history.store.fileURL(of: item), loader: history.thumbnails, fills: true,
-                modified: history.modificationDate(of: item)
+                modified: history.modificationDate(of: item),
+                isDataless: history.isDataless(item),
+                bindingID: ItemLocator(itemID: item.id)?.bindingID
             )
         case .file(let fileName):
             let isVideo = History.isVideo(fileName: fileName)
             ThumbnailView(
                 file: history.store.fileURL(of: item), loader: history.thumbnails, fills: isVideo,
-                modified: history.modificationDate(of: item)
+                modified: history.modificationDate(of: item),
+                isDataless: history.isDataless(item),
+                bindingID: ItemLocator(itemID: item.id)?.bindingID
             )
             .overlay {
                 if isVideo {

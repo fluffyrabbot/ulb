@@ -730,7 +730,8 @@ package struct ItemRepository: Sendable {
         #endif
 
         // Scan mounted external roots on isolated per-binding I/O lanes outside the primary store lock.
-        let mountedBindings = rootAuthorization.bindings
+        let authSnapshot = rootAuthorization.snapshot()
+        let mountedBindings = authSnapshot.bindings
         if !mountedBindings.isEmpty {
             let reactionsByID = Dictionary(reactionList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             readMountedEntries(
@@ -742,6 +743,8 @@ package struct ItemRepository: Sendable {
                 entries: &entries
             )
         }
+        let activeMountedPartitions = Set(mountedBindings.map(\.partitionKey))
+        snapshotCache.pruneOrphanedMountedPartitions(keeping: activeMountedPartitions)
 
         entries.sort { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
         return entries
@@ -1101,73 +1104,96 @@ package struct ItemRepository: Sendable {
                     entriesByParent[parent, default: []].append(walkedEntry)
                 }
 
+                var hitIOFailure = false
                 for parent in entriesByParent.keys.sorted() {
                     guard let group = entriesByParent[parent] else { continue }
-                    let sidecarInputs = group.map {
-                        (name: $0.relativeComponents.last ?? "", url: $0.url, stat: $0.stat, isDataless: $0.isDataless)
-                    }
-                    let sidecars = SidecarOverlayReader.resolveDirectory(
-                        entries: sidecarInputs,
-                        remainingBudgetBytes: &remainingSidecarBudget
+                    let currentBudget = remainingSidecarBudget
+                    let directoryOutcome: (
+                        entries: [(SnapshotEntryCache.Key, SnapshotEntryCache.Entry)],
+                        remainingBudget: Int
                     )
-                    let companions = Self.resolveCompanions(in: sidecarInputs)
-
-                    for walkedEntry in group {
-                        guard let leafName = walkedEntry.relativeComponents.last,
-                              !sidecars.hiddenSidecarNames.contains(leafName),
-                              !companions.hiddenCompanionNames.contains(leafName)
-                        else { continue }
-
-                        let locator = ItemLocator.mounted(
-                            reactionFolder: reaction.folderName,
-                            bindingID: binding.bindingID,
-                            relativeComponents: walkedEntry.relativeComponents
-                        )
-                        let key = SnapshotEntryCache.Key(
-                            partition: binding.partitionKey,
-                            reactionID: reaction.id,
-                            folderName: reaction.folderName,
-                            fileName: locator.relativePath
-                        )
-                        let expectedSidecars = (sidecars.candidateFingerprintsByMediaName[leafName] ?? [])
-                            + (companions.fingerprintsByPayloadName[leafName].map { [$0] } ?? [])
-
-                        if let cached = cachedEntries[key],
-                           cached.fingerprint == walkedEntry.stat.fingerprint,
-                           cached.isDataless == walkedEntry.isDataless,
-                           cached.sidecarFingerprints == expectedSidecars
-                        {
-                            entries.append((cached.item, cached.fileSize, cached.modificationDate, cached.isDataless, cached.rawSearchableText, cached.foldedSearchableText))
-                            partitionUpdates[key] = cached
-                            continue
-                        }
-
-                        let overlay = sidecars.overlaysByMediaName[leafName]
-                        let finderTags = walkedEntry.isDataless ? [] : FinderTagStore.readTagNames(of: walkedEntry.url)
-                        if let metadata = try? PlatformFileMetadata.of(walkedEntry.url, isFileDataless: { _ in walkedEntry.isDataless }),
-                           let built = try? mountedItemEntry(
-                               at: walkedEntry.url,
-                               locator: locator,
-                               metadata: metadata,
-                               reaction: reaction,
-                               sidecar: overlay,
-                               finderTags: finderTags
-                           )
-                        {
-                            let cachedEntry = SnapshotEntryCache.Entry(
-                                fingerprint: walkedEntry.stat.fingerprint,
-                                isDataless: built.isDataless,
-                                item: built.item,
-                                fileSize: built.fileSize,
-                                modificationDate: built.modificationDate,
-                                rawSearchableText: built.rawSearchableText,
-                                sidecarFingerprints: expectedSidecars
+                    do {
+                        directoryOutcome = try RootIOExecutor.shared.perform(for: binding.bindingID) {
+                            var localBudget = currentBudget
+                            let sidecarInputs = group.map {
+                                (name: $0.relativeComponents.last ?? "", url: $0.url, stat: $0.stat, isDataless: $0.isDataless)
+                            }
+                            let sidecars = SidecarOverlayReader.resolveDirectory(
+                                entries: sidecarInputs,
+                                remainingBudgetBytes: &localBudget
                             )
-                            entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
-                            partitionUpdates[key] = cachedEntry
+                            let companions = Self.resolveCompanions(in: sidecarInputs)
+                            var builtForDirectory: [(SnapshotEntryCache.Key, SnapshotEntryCache.Entry)] = []
+                            builtForDirectory.reserveCapacity(group.count)
+
+                            for walkedEntry in group {
+                                guard let leafName = walkedEntry.relativeComponents.last,
+                                      !sidecars.hiddenSidecarNames.contains(leafName),
+                                      !companions.hiddenCompanionNames.contains(leafName)
+                                else { continue }
+
+                                let locator = ItemLocator.mounted(
+                                    reactionFolder: reaction.folderName,
+                                    bindingID: binding.bindingID,
+                                    relativeComponents: walkedEntry.relativeComponents
+                                )
+                                let key = SnapshotEntryCache.Key(
+                                    partition: binding.partitionKey,
+                                    reactionID: reaction.id,
+                                    folderName: reaction.folderName,
+                                    fileName: locator.relativePath
+                                )
+                                let expectedSidecars = (sidecars.candidateFingerprintsByMediaName[leafName] ?? [])
+                                    + (companions.fingerprintsByPayloadName[leafName].map { [$0] } ?? [])
+
+                                if let cached = cachedEntries[key],
+                                   cached.fingerprint == walkedEntry.stat.fingerprint,
+                                   cached.isDataless == walkedEntry.isDataless,
+                                   cached.sidecarFingerprints == expectedSidecars
+                                {
+                                    builtForDirectory.append((key, cached))
+                                    continue
+                                }
+
+                                let overlay = sidecars.overlaysByMediaName[leafName]
+                                let finderTags = walkedEntry.isDataless ? [] : FinderTagStore.readTagNames(of: walkedEntry.url)
+                                if let metadata = try? PlatformFileMetadata.of(walkedEntry.url, isFileDataless: { _ in walkedEntry.isDataless }),
+                                   let built = try? mountedItemEntry(
+                                       at: walkedEntry.url,
+                                       locator: locator,
+                                       metadata: metadata,
+                                       reaction: reaction,
+                                       sidecar: overlay,
+                                       finderTags: finderTags
+                                   )
+                                {
+                                    let cachedEntry = SnapshotEntryCache.Entry(
+                                        fingerprint: walkedEntry.stat.fingerprint,
+                                        isDataless: built.isDataless,
+                                        item: built.item,
+                                        fileSize: built.fileSize,
+                                        modificationDate: built.modificationDate,
+                                        rawSearchableText: built.rawSearchableText,
+                                        sidecarFingerprints: expectedSidecars
+                                    )
+                                    builtForDirectory.append((key, cachedEntry))
+                                }
+                            }
+                            return (builtForDirectory, localBudget)
                         }
+                    } catch {
+                        bindingStatus = .unavailable
+                        bindingReason = error.localizedDescription
+                        hitIOFailure = true
+                        break
+                    }
+                    remainingSidecarBudget = directoryOutcome.remainingBudget
+                    for (key, cachedEntry) in directoryOutcome.entries {
+                        entries.append((cachedEntry.item, cachedEntry.fileSize, cachedEntry.modificationDate, cachedEntry.isDataless, cachedEntry.rawSearchableText, cachedEntry.foldedSearchableText))
+                        partitionUpdates[key] = cachedEntry
                     }
                 }
+                if hitIOFailure { break }
             }
 
             snapshotCache.reconcilePartition(
@@ -1340,7 +1366,7 @@ package struct ItemRepository: Sendable {
         }
 
         // Include mounted library projections targeting this reaction without faulting cloud files.
-        let bindings = rootAuthorization.bindings
+        let bindings = rootAuthorization.snapshot().bindings
         guard !bindings.isEmpty else { return primaryCount }
         var mountedCount = 0
         let datalessChecker: (@Sendable (URL) -> Bool)? = usesDefaultDatalessCheck ? nil : isFileDataless
@@ -1385,8 +1411,9 @@ package struct ItemRepository: Sendable {
         return try itemEntry(at: file, metadata: metadata, reaction: reaction).item
     }
 
-    /// The item of an identifier (`.primary` or `.mounted`), found via `ItemLocator` without
-    /// following symlinks or walking unrelated folders.
+    /// The item of an identifier (`.primary` or `.mounted`), found via `ItemLocator` with
+    /// exact parity against snapshot enumeration rules (projection scope, depth, package
+    /// boundaries, volume identity, and isolated mounted-root I/O) without following symlinks.
     func item(id: ItemID) -> (item: Item, reaction: Reaction, fileSize: Int?)? {
         let composedID = PortableFileName.composed(id.rawValue)
         guard let locator = ItemLocator(itemID: ItemID(composedID)),
@@ -1397,54 +1424,191 @@ package struct ItemRepository: Sendable {
 
         switch locator {
         case .primary(_, let relativeComponents) where relativeComponents.count == 1:
+            if let directURL = try? locator.resolveURL(primaryRoot: rootDirectory, mountedRoot: { _ in nil }),
+               let stat = SnapshotEntryCache.FileStat.of(directURL),
+               !reaction.readsRecursively || !stat.isDirectory || Self.isPackageDirectory(directURL),
+               let metadata = try? PlatformFileMetadata.of(directURL, isFileDataless: isFileDataless)
+            {
+                let finderTags = metadata.isDataless ? [] : FinderTagStore.readTagNames(of: directURL)
+                let sidecar = Self.readDirectSidecar(
+                    for: directURL,
+                    in: directURL.deletingLastPathComponent(),
+                    isDataless: metadata.isDataless
+                )
+                if let entry = try? itemEntry(
+                    at: directURL,
+                    relativeComponents: relativeComponents,
+                    metadata: metadata,
+                    reaction: reaction,
+                    sidecar: sidecar,
+                    finderTags: finderTags
+                ),
+                   PortableFileName.composed(entry.item.id.rawValue) == composedID
+                {
+                    return (entry.item, reaction, entry.fileSize)
+                }
+            }
+            // Fallback for Unicode NFC/NFD composition differences on byte-exact filesystems.
             guard let listed = (try? listVisibleItems(of: reaction))?.first(where: {
                 PortableFileName.composed($0.url.lastPathComponent) == PortableFileName.composed(relativeComponents[0])
             }),
+                  !reaction.readsRecursively || !listed.metadata.isDirectory || Self.isPackageDirectory(listed.url),
                   let entry = try? itemEntry(
                       at: listed.url,
                       metadata: listed.metadata,
                       reaction: reaction,
+                      sidecar: Self.readDirectSidecar(
+                          for: listed.url,
+                          in: listed.url.deletingLastPathComponent(),
+                          isDataless: listed.metadata.isDataless
+                      ),
                       finderTags: listed.metadata.isDataless ? [] : FinderTagStore.readTagNames(of: listed.url)
                   ),
                   PortableFileName.composed(entry.item.id.rawValue) == composedID
             else { return nil }
             return (entry.item, reaction, entry.fileSize)
 
-        case .primary:
-            guard let url = try? locator.resolveURL(primaryRoot: rootDirectory, mountedRoot: { _ in nil }),
-                  let metadata = try? PlatformFileMetadata.of(url, isFileDataless: isFileDataless),
-                  let entry = try? itemEntry(
-                      at: url,
-                      relativeComponents: locator.relativeComponents,
-                      metadata: metadata,
-                      reaction: reaction,
-                      finderTags: metadata.isDataless ? [] : FinderTagStore.readTagNames(of: url)
-                  )
-            else { return nil }
-            return (entry.item, reaction, entry.fileSize)
-
-        case .mounted(_, let bindingID, _):
-            guard let binding = rootAuthorization.binding(for: bindingID),
-                  binding.projections.contains(where: { $0.reactionID == reaction.id }),
-                  let url = try? locator.resolveURL(
-                      primaryRoot: rootDirectory,
-                      mountedRoot: rootAuthorization.rootDirectory(for:)
-                  ),
+        case .primary(_, let relativeComponents):
+            guard reaction.readsRecursively,
+                  relativeComponents.count - 1 <= DirectoryWalker.defaultMaxDepth,
+                  let reactionFolder = try? reactions.checkedFolder(of: reaction),
+                  !Self.hasPackageAncestor(relativeComponents: relativeComponents, inside: reactionFolder),
+                  let url = try? locator.resolveURL(primaryRoot: rootDirectory, mountedRoot: { _ in nil }),
+                  let stat = SnapshotEntryCache.FileStat.of(url),
+                  !stat.isDirectory || Self.isPackageDirectory(url),
                   let metadata = try? PlatformFileMetadata.of(url, isFileDataless: isFileDataless)
             else { return nil }
             let finderTags = metadata.isDataless ? [] : FinderTagStore.readTagNames(of: url)
-            let parentDir = url.deletingLastPathComponent()
-            let siblingSidecar = Self.readDirectSidecar(for: url, in: parentDir, isDataless: metadata.isDataless)
-            guard let built = try? mountedItemEntry(
+            let sidecar = Self.readDirectSidecar(
+                for: url,
+                in: url.deletingLastPathComponent(),
+                isDataless: metadata.isDataless
+            )
+            guard let entry = try? itemEntry(
                 at: url,
-                locator: locator,
+                relativeComponents: relativeComponents,
                 metadata: metadata,
                 reaction: reaction,
-                sidecar: siblingSidecar,
+                sidecar: sidecar,
                 finderTags: finderTags
-            ) else { return nil }
-            return (built.item, reaction, built.fileSize)
+            ),
+                  PortableFileName.composed(entry.item.id.rawValue) == composedID
+            else { return nil }
+            return (entry.item, reaction, entry.fileSize)
+
+        case .mounted(_, let bindingID, let relativeComponents):
+            guard let binding = rootAuthorization.binding(for: bindingID),
+                  let matchedProjection = Self.matchingProjection(
+                      for: relativeComponents,
+                      reactionID: reaction.id,
+                      in: binding
+                  )
+            else { return nil }
+            let ancestorStartIndex: Int
+            switch matchedProjection.scope {
+            case .entireTree, .topLevelFilesOnly:
+                ancestorStartIndex = 0
+            case .subdirectory(let prefix):
+                ancestorStartIndex = prefix.count
+            }
+            return try? RootIOExecutor.shared.perform(for: binding.bindingID) {
+                if let expectedVolume = binding.expectedVolumeIdentity,
+                   let currentVolume = PhysicalVolumeIdentity.of(binding.rootDirectory),
+                   currentVolume != expectedVolume
+                {
+                    return nil
+                }
+                let walkBase: URL
+                let walkRelative: [String]
+                if ancestorStartIndex > 0 {
+                    var base = binding.rootDirectory
+                    for component in relativeComponents.prefix(ancestorStartIndex) {
+                        base = base.appending(path: component, directoryHint: .isDirectory)
+                    }
+                    walkBase = base
+                    walkRelative = Array(relativeComponents.dropFirst(ancestorStartIndex))
+                } else {
+                    walkBase = binding.rootDirectory
+                    walkRelative = relativeComponents
+                }
+                guard !Self.hasPackageAncestor(relativeComponents: walkRelative, inside: walkBase),
+                      let url = try? locator.resolveURL(
+                          primaryRoot: rootDirectory,
+                          mountedRoot: { id in id == binding.bindingID ? binding.rootDirectory : nil }
+                      ),
+                      let stat = SnapshotEntryCache.FileStat.of(url),
+                      !stat.isDirectory || Self.isPackageDirectory(url),
+                      let metadata = try? PlatformFileMetadata.of(url, isFileDataless: isFileDataless)
+                else { return nil }
+                let finderTags = metadata.isDataless ? [] : FinderTagStore.readTagNames(of: url)
+                let parentDir = url.deletingLastPathComponent()
+                let siblingSidecar = Self.readDirectSidecar(for: url, in: parentDir, isDataless: metadata.isDataless)
+                guard let built = try? mountedItemEntry(
+                    at: url,
+                    locator: locator,
+                    metadata: metadata,
+                    reaction: reaction,
+                    sidecar: siblingSidecar,
+                    finderTags: finderTags
+                ),
+                      PortableFileName.composed(built.item.id.rawValue) == composedID
+                else { return nil }
+                return (built.item, reaction, built.fileSize)
+            }
         }
+    }
+
+    private static func matchingProjection(
+        for relativeComponents: [String],
+        reactionID: ReactionID,
+        in binding: MountedRootBinding
+    ) -> LibraryProjection? {
+        for projection in binding.projections where projection.reactionID == reactionID {
+            switch projection.scope {
+            case .entireTree:
+                if relativeComponents.count - 1 <= binding.maxDepth {
+                    return projection
+                }
+            case .topLevelFilesOnly:
+                if relativeComponents.count == 1 {
+                    return projection
+                }
+            case .subdirectory(let prefix):
+                guard relativeComponents.count > prefix.count else { continue }
+                let matchesPrefix = zip(prefix, relativeComponents).allSatisfy {
+                    PortableFileName.composed($0) == PortableFileName.composed($1)
+                }
+                if matchesPrefix, (relativeComponents.count - prefix.count - 1) <= binding.maxDepth {
+                    return projection
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func isPackageDirectory(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if !ext.isEmpty, DirectoryWalker.defaultPackageExtensions.contains(ext) {
+            return true
+        }
+        #if canImport(Darwin)
+        if let values = try? url.resourceValues(forKeys: [.isPackageKey]), values.isPackage == true {
+            return true
+        }
+        #endif
+        return false
+    }
+
+    private static func hasPackageAncestor(relativeComponents: [String], inside baseDirectory: URL) -> Bool {
+        guard relativeComponents.count > 1 else { return false }
+        var current = baseDirectory
+        for component in relativeComponents.dropLast() {
+            current = current.appending(path: component, directoryHint: .isDirectory)
+            if isPackageDirectory(current) {
+                return true
+            }
+        }
+        return false
     }
 
     private static func readDirectSidecar(for file: URL, in directory: URL, isDataless: Bool) -> ItemSidecarOverlay? {

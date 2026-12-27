@@ -172,12 +172,13 @@ extension ItemRepository {
         }
         _ = readEntries(for: reactionList)
         _ = contentDigests()
+        let authSnapshot = rootAuthorization.snapshot()
         let (_, cached) = snapshotCache.snapshotEntries()
         var keysByContent: [VolumeContentAndSize: [SnapshotEntryCache.Key]] = [:]
         for (key, entry) in cached {
             guard let digest = entry.contentDigest,
                   !entry.isDataless,
-                  rootAuthorization.capabilities(for: entry.item.id).allowsStorageSharing
+                  authSnapshot.capabilities(for: entry.item.id).allowsStorageSharing
             else { continue }
             let bucket = VolumeContentAndSize(
                 deviceID: entry.fingerprint.deviceID,
@@ -188,52 +189,63 @@ extension ItemRepository {
         }
         return try lock.withStagingDirectory { staging in
             for (content, keys) in keysByContent where keys.count > 1 {
-                // A picture's digest leaves out its embedded record, so files of one digest
-                // may differ: each is compared with every different file found before it.
-                var originals: [URL] = []
+                // Pre-bucket by raw file SHA-256 OUTSIDE the store lock so pictures with identical
+                // logical pixel digests but distinct embedded records never trigger O(K^2) locked
+                // pairwise byte comparisons.
+                var keysByRawDigest: [ContentDigest: [SnapshotEntryCache.Key]] = [:]
                 for key in keys.sorted(by: { ($0.folderName, $0.fileName) < ($1.folderName, $1.fileName) }) {
                     let file = fileURL(of: key)
-                    var isDuplicate = false
-                    var index = 0
-                    while index < originals.count {
-                        let original = originals[index]
-                        let outcome: StorageSharing.Outcome
-                        do {
-                            outcome = try lock.withLock {
-                                try StorageSharing.share(file, with: original, staging: staging)
+                    guard !FileAvailability.isDataless(file),
+                          let rawDigest = try? ContentDigest.ofFile(file, isPicture: false)
+                    else { continue }
+                    keysByRawDigest[rawDigest, default: []].append(key)
+                }
+                for groupKeys in keysByRawDigest.values where groupKeys.count > 1 {
+                    var originals: [URL] = []
+                    for key in groupKeys {
+                        let file = fileURL(of: key)
+                        var isDuplicate = false
+                        var index = 0
+                        while index < originals.count {
+                            let original = originals[index]
+                            let outcome: StorageSharing.Outcome
+                            do {
+                                outcome = try lock.withLock {
+                                    try StorageSharing.share(file, with: original, staging: staging)
+                                }
+                            } catch where Self.isTransientSharingError(error) {
+                                if !FileManager.default.fileExists(atPath: original.nativePath)
+                                    || FileAvailability.isDataless(original)
+                                {
+                                    originals.remove(at: index)
+                                    continue
+                                }
+                                isDuplicate = true
+                                break
                             }
-                        } catch where Self.isTransientSharingError(error) {
-                            if !FileManager.default.fileExists(atPath: original.nativePath)
-                                || FileAvailability.isDataless(original)
-                            {
-                                originals.remove(at: index)
+                            switch outcome {
+                            case .shared:
+                                report.sharedFileCount += 1
+                                report.sharedByteCount += content.byteCount
+                                isDuplicate = true
+                            case .alreadyShared:
+                                report.alreadySharedFileCount += 1
+                                isDuplicate = true
+                            case .notDuplicates:
+                                index += 1
                                 continue
+                            case .unsupported:
+                                report.isSupported = false
+                                return report
                             }
-                            isDuplicate = true
                             break
                         }
-                        switch outcome {
-                        case .shared:
-                            report.sharedFileCount += 1
-                            report.sharedByteCount += content.byteCount
-                            isDuplicate = true
-                        case .alreadyShared:
-                            report.alreadySharedFileCount += 1
-                            isDuplicate = true
-                        case .notDuplicates:
-                            index += 1
-                            continue
-                        case .unsupported:
-                            report.isSupported = false
-                            return report
+                        if !isDuplicate,
+                           FileManager.default.fileExists(atPath: file.nativePath),
+                           !FileAvailability.isDataless(file)
+                        {
+                            originals.append(file)
                         }
-                        break
-                    }
-                    if !isDuplicate,
-                       FileManager.default.fileExists(atPath: file.nativePath),
-                       !FileAvailability.isDataless(file)
-                    {
-                        originals.append(file)
                     }
                 }
             }
@@ -250,10 +262,11 @@ extension ItemRepository {
             report.isSupported = false
             return report
         }
+        let authSnapshot = rootAuthorization.snapshot()
         var seen: Set<ItemID> = []
         let candidates: [(item: Item, file: URL, deviceID: Int64, byteCount: Int64)] = items.compactMap { item in
             guard seen.insert(item.id).inserted,
-                  rootAuthorization.capabilities(for: item.id).allowsStorageSharing,
+                  authSnapshot.capabilities(for: item.id).allowsStorageSharing,
                   let file = try? validatedFileURL(of: item)
             else { return nil }
             guard !FileAvailability.isDataless(file),
@@ -270,49 +283,56 @@ extension ItemRepository {
         return try lock.withStagingDirectory { staging in
             for (bucket, group) in byVolumeAndSize where group.count > 1 {
                 let byteCount = bucket.byteCount
-                var originals: [URL] = []
+                var byRawDigest: [ContentDigest: [(item: Item, file: URL)]] = [:]
                 for entry in group.sorted(by: { $0.item.id.rawValue < $1.item.id.rawValue }) {
-                    var isDuplicate = false
-                    var index = 0
-                    while index < originals.count {
-                        let original = originals[index]
-                        let outcome: StorageSharing.Outcome
-                        do {
-                            outcome = try lock.withLock {
-                                try StorageSharing.share(entry.file, with: original, staging: staging)
+                    guard let rawDigest = try? ContentDigest.ofFile(entry.file, isPicture: false) else { continue }
+                    byRawDigest[rawDigest, default: []].append(entry)
+                }
+                for digestGroup in byRawDigest.values where digestGroup.count > 1 {
+                    var originals: [URL] = []
+                    for entry in digestGroup {
+                        var isDuplicate = false
+                        var index = 0
+                        while index < originals.count {
+                            let original = originals[index]
+                            let outcome: StorageSharing.Outcome
+                            do {
+                                outcome = try lock.withLock {
+                                    try StorageSharing.share(entry.file, with: original, staging: staging)
+                                }
+                            } catch where Self.isTransientSharingError(error) {
+                                if !FileManager.default.fileExists(atPath: original.nativePath)
+                                    || FileAvailability.isDataless(original)
+                                {
+                                    originals.remove(at: index)
+                                    continue
+                                }
+                                isDuplicate = true
+                                break
                             }
-                        } catch where Self.isTransientSharingError(error) {
-                            if !FileManager.default.fileExists(atPath: original.nativePath)
-                                || FileAvailability.isDataless(original)
-                            {
-                                originals.remove(at: index)
+                            switch outcome {
+                            case .shared:
+                                report.sharedFileCount += 1
+                                report.sharedByteCount += byteCount
+                                isDuplicate = true
+                            case .alreadyShared:
+                                report.alreadySharedFileCount += 1
+                                isDuplicate = true
+                            case .notDuplicates:
+                                index += 1
                                 continue
+                            case .unsupported:
+                                report.isSupported = false
+                                return report
                             }
-                            isDuplicate = true
                             break
                         }
-                        switch outcome {
-                        case .shared:
-                            report.sharedFileCount += 1
-                            report.sharedByteCount += byteCount
-                            isDuplicate = true
-                        case .alreadyShared:
-                            report.alreadySharedFileCount += 1
-                            isDuplicate = true
-                        case .notDuplicates:
-                            index += 1
-                            continue
-                        case .unsupported:
-                            report.isSupported = false
-                            return report
+                        if !isDuplicate,
+                           FileManager.default.fileExists(atPath: entry.file.nativePath),
+                           !FileAvailability.isDataless(entry.file)
+                        {
+                            originals.append(entry.file)
                         }
-                        break
-                    }
-                    if !isDuplicate,
-                       FileManager.default.fileExists(atPath: entry.file.nativePath),
-                       !FileAvailability.isDataless(entry.file)
-                    {
-                        originals.append(entry.file)
                     }
                 }
             }

@@ -34,7 +34,7 @@ import LikeButtonCore
         pasteboard.setString(text, forType: .string)
     }
 
-    @Test func theSameClipboardIsSavedOnceUnderAReaction() throws {
+    @Test func theSameClipboardIsSavedOnceUnderAReaction() async throws {
         let temporary = try TemporaryStore()
         let controller = CaptureController(store: temporary.store)
         let pasteboard = temporaryPasteboard([(.string, Data("a note".utf8))])
@@ -43,6 +43,7 @@ import LikeButtonCore
         // The two clicks of a double-click.
         #expect(controller.saveClipboard(pasteboard, under: reactions[3]) == .saved)
         #expect(controller.saveClipboard(pasteboard, under: reactions[3]) == .alreadySaved)
+        await controller.waitForPendingSaves()
 
         let items = try temporary.store.items()
         #expect(items.count == 1)
@@ -50,7 +51,7 @@ import LikeButtonCore
         #expect(items.first?.reactionIdentifier == reactions[3].id)
     }
 
-    @Test func aClipboardSavedUnderOneReactionCanBeSavedUnderAnother() throws {
+    @Test func aClipboardSavedUnderOneReactionCanBeSavedUnderAnother() async throws {
         let temporary = try TemporaryStore()
         let controller = CaptureController(store: temporary.store)
         let pasteboard = temporaryPasteboard([(.string, Data("a note".utf8))])
@@ -59,10 +60,11 @@ import LikeButtonCore
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
         #expect(controller.saveClipboard(pasteboard, under: reactions[1]) == .saved)
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .alreadySaved)
+        await controller.waitForPendingSaves()
         #expect(try temporary.store.items().map(\.reactionIdentifier).sorted() == [reactions[1].id, reactions[0].id].sorted())
     }
 
-    @Test func copyingAgainMakesTheClipboardNew() throws {
+    @Test func copyingAgainMakesTheClipboardNew() async throws {
         let temporary = try TemporaryStore()
         let controller = CaptureController(store: temporary.store)
         let pasteboard = temporaryPasteboard([(.string, Data("first".utf8))])
@@ -74,10 +76,11 @@ import LikeButtonCore
         // The same text copied again is a new copy, and is saved again.
         copy("second", to: pasteboard)
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        await controller.waitForPendingSaves()
         #expect(try temporary.store.items().count == 3)
     }
 
-    @Test func pasteboardsAreToldApartEvenWithEqualChangeCounts() throws {
+    @Test func pasteboardsAreToldApartEvenWithEqualChangeCounts() async throws {
         let temporary = try TemporaryStore()
         let controller = CaptureController(store: temporary.store)
         let first = temporaryPasteboard([(.string, Data("first".utf8))])
@@ -90,10 +93,11 @@ import LikeButtonCore
 
         #expect(controller.saveClipboard(first, under: reactions[0]) == .saved)
         #expect(controller.saveClipboard(second, under: reactions[0]) == .saved)
+        await controller.waitForPendingSaves()
         #expect(try temporary.store.items().count == 2)
     }
 
-    @Test func aClipboardWithNothingToSaveIsReportedAndCanBeSavedOnceItHoldsSomething() throws {
+    @Test func aClipboardWithNothingToSaveIsReportedAndCanBeSavedOnceItHoldsSomething() async throws {
         let temporary = try TemporaryStore()
         let controller = CaptureController(store: temporary.store)
         let pasteboard = temporaryPasteboard([(.html, Data("<b>bold</b>".utf8))])
@@ -104,6 +108,8 @@ import LikeButtonCore
         #expect(try temporary.store.items().isEmpty)
         copy("a note", to: pasteboard)
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        await controller.waitForPendingSaves()
+        #expect(try temporary.store.items().count == 1)
     }
 
     @Test func aSaveThatStoredNothingCanBeTriedAgain() async throws {
@@ -117,11 +123,13 @@ import LikeButtonCore
         defer { pasteboard.releaseGlobally() }
 
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
-        for _ in 0..<50 { await Task.yield() }
+        await controller.waitForPendingSaves()
+        for _ in 0..<20 { await Task.yield() }
         try FileManager.default.removeItem(at: temporary.store.rootDirectory)
         try FileManager.default.moveItem(at: aside, to: temporary.store.rootDirectory)
 
         #expect(controller.saveClipboard(pasteboard, under: reactions[0]) == .saved)
+        await controller.waitForPendingSaves()
         #expect(try temporary.store.items().count == 1)
     }
 
@@ -228,6 +236,7 @@ import LikeButtonCore
         // The same clipboard can be saved once the store takes things again.
         try FileManager.default.removeItem(at: marker)
         #expect(controller.saveClipboard(pasteboard, under: reactions[1]) == .saved)
+        await controller.waitForPendingSaves()
         #expect(try temporary.store.items().count == 1)
         #expect(failures.count == 1)
     }
@@ -266,6 +275,7 @@ import LikeButtonCore
 
         _ = view.draggingEntered(drag)
         #expect(view.performDragOperation(drag))
+        await controller.waitForPendingSaves()
         #expect(view.confirmedIndex == nil)
         #expect(failures.count == 1)
 
@@ -273,6 +283,7 @@ import LikeButtonCore
         try FileManager.default.removeItem(at: marker)
         _ = view.draggingEntered(drag)
         #expect(view.performDragOperation(drag))
+        await controller.waitForPendingSaves()
         #expect(view.confirmedIndex == 1)
         #expect(failures.count == 1)
         #expect(try temporary.store.items().count == 1)

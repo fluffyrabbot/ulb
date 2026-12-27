@@ -110,6 +110,41 @@ package struct ExternalReactionLedger: Sendable {
         captureID: UUID = UUID(),
         reactionGeneration: UInt64? = nil
     ) throws -> [Item] {
+        try recordAtomically(
+            external,
+            givenTo: subject,
+            title: title,
+            pageURL: pageURL,
+            pageTitle: pageTitle,
+            copies: copies,
+            application: application,
+            method: method,
+            date: date,
+            captureID: captureID,
+            reactionGeneration: reactionGeneration,
+            shouldPublishUnderLock: { true },
+            afterPublishUnderLock: { _ in () }
+        ).items
+    }
+
+    /// Stages all captures outside the primary store lock, then performs the cross-process
+    /// supersession check, duplicate check, atomic publish, lifecycle registration, and post-publish
+    /// anchor inspection inside one critical section.
+    func recordAtomically<Outcome>(
+        _ external: ExternalReaction,
+        givenTo subject: ExternalReaction.Subject,
+        title: String? = nil,
+        pageURL: URL? = nil,
+        pageTitle: String? = nil,
+        copies: [ExternalReaction.Copy] = [],
+        application: SourceApplication? = nil,
+        method: Provenance.Method = .externalReaction,
+        date: Date = Date(),
+        captureID: UUID = UUID(),
+        reactionGeneration: UInt64? = nil,
+        shouldPublishUnderLock: () throws -> Bool,
+        afterPublishUnderLock: ([Item]) throws -> Outcome
+    ) throws -> (items: [Item], outcome: Outcome?, wasSuperseded: Bool) {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
         let captures = Self.captures(givenTo: subject, title: title, pageURL: pageURL, pageTitle: pageTitle, copies: copies)
@@ -117,14 +152,19 @@ package struct ExternalReactionLedger: Sendable {
             captures, method: method, externalReaction: external, application: application, date: date
         ) { staged in
             try lock.withLock {
+                guard try shouldPublishUnderLock() else {
+                    return ([], nil, true)
+                }
                 let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
                 // An active migrated capture still counts as on record even when its external drive is offline.
                 if lifecycle.hasActiveMigratedExternalRecord(external: external, subject: subject) {
-                    return []
+                    return ([], try afterPublishUnderLock([]), false)
                 }
                 try? lifecycle.supersedePendingWithdrawals(external: external, subject: subject)
                 let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
-                guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
+                guard files(under: reaction, recording: subject, of: external).isEmpty else {
+                    return ([], try afterPublishUnderLock([]), false)
+                }
                 let saved = try publish(staged, in: reaction, subject: subject, isOwnedRecord: method != .archiveImport)
                 if method != .archiveImport {
                     for item in saved {
@@ -141,7 +181,8 @@ package struct ExternalReactionLedger: Sendable {
                         )
                     }
                 }
-                return saved
+                let outcome = try afterPublishUnderLock(saved)
+                return (saved, outcome, false)
             }
         }
     }

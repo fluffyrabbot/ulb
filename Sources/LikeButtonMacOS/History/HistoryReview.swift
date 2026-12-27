@@ -295,7 +295,9 @@ struct ReviewPreview: View {
     private var thumbnail: some View {
         ThumbnailView(
             file: history.store.fileURL(of: item), loader: history.thumbnails, fills: false,
-            side: ThumbnailView.reviewSide, modified: history.modificationDate(of: item)
+            side: ThumbnailView.reviewSide, modified: history.modificationDate(of: item),
+            isDataless: history.isDataless(item),
+            bindingID: ItemLocator(itemID: item.id)?.bindingID
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
@@ -374,7 +376,9 @@ private struct ReviewMediaPlayerView: View {
                                 loader: history.thumbnails,
                                 fills: false,
                                 side: ThumbnailView.reviewSide,
-                                modified: history.modificationDate(of: item)
+                                modified: history.modificationDate(of: item),
+                                isDataless: history.isDataless(item),
+                                bindingID: ItemLocator(itemID: item.id)?.bindingID
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             VideoPlayBadge(size: 56, shadowRadius: 3)

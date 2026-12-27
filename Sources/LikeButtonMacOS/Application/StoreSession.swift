@@ -128,8 +128,11 @@ final class StoreSession {
         }
     }
 
-    /// Synchronizes local FSEvents watchers for active mounted `library` roots (skipping network
-    /// volumes where FSEvents is unreliable or stalls).
+    private var probingMountedWatcherIDs: Set<RootBindingID> = []
+
+    /// Synchronizes local FSEvents watchers for active mounted `library` roots (probing volume
+    /// locality off `MainActor` on each binding's isolated `RootIOExecutor` lane so a hung NAS
+    /// mount can never block the UI thread).
     private func refreshMountedWatchers() {
         guard !isStopped else { return }
         let activeBindings = store.mountedBindings()
@@ -138,15 +141,29 @@ final class StoreSession {
             existing.stop()
             mountedWatchers.removeValue(forKey: id)
         }
-        for binding in activeBindings where mountedWatchers[binding.bindingID] == nil {
-            let values = try? binding.rootDirectory.resourceValues(forKeys: [.volumeIsLocalKey])
-            guard values?.volumeIsLocal != false else { continue }
-            if let created = StoreWatcher(directory: binding.rootDirectory, latency: 0.6, handler: { [weak self] changes in
-                guard let self, !self.isStopped, changes.shouldReload else { return }
-                self.requestReload(preparing: false)
-            }) {
-                if pauseCount > 0 { created.pause() }
-                mountedWatchers[binding.bindingID] = created
+        probingMountedWatcherIDs.formIntersection(activeIDs)
+        for binding in activeBindings where mountedWatchers[binding.bindingID] == nil && !probingMountedWatcherIDs.contains(binding.bindingID) {
+            probingMountedWatcherIDs.insert(binding.bindingID)
+            let bindingID = binding.bindingID
+            let rootDirectory = binding.rootDirectory
+            Task.detached(priority: .utility) { [weak self] in
+                let isLocal: Bool = (try? RootIOExecutor.shared.perform(for: bindingID) {
+                    (try? rootDirectory.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal != false
+                }) ?? false
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isStopped else { return }
+                    self.probingMountedWatcherIDs.remove(bindingID)
+                    guard isLocal, self.mountedWatchers[bindingID] == nil,
+                          self.store.mountedBindings().contains(where: { $0.bindingID == bindingID })
+                    else { return }
+                    if let created = StoreWatcher(directory: rootDirectory, latency: 0.6, handler: { [weak self] changes in
+                        guard let self, !self.isStopped, changes.shouldReload else { return }
+                        self.requestReload(preparing: false)
+                    }) {
+                        if self.pauseCount > 0 { created.pause() }
+                        self.mountedWatchers[bindingID] = created
+                    }
+                }
             }
         }
     }

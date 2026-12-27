@@ -47,6 +47,38 @@ public struct MountedRootBinding: Equatable, Sendable {
 /// Centralized Core capability lookup and enforcement gate shared across `ItemRepository`,
 /// `ArchiveDiagnostics`, `ContentDigesting`, `FinderTagStore`, and `ItemStore`.
 package struct RootAuthorization: Sendable {
+    /// Immutable per-operation snapshot of resolved mounted root bindings so hot loops
+    /// checking thousands of items never repeatedly re-read and decode `root-bindings.json`.
+    package struct Snapshot: Sendable {
+        package let bindingsByID: [RootBindingID: MountedRootBinding]
+
+        package var bindings: [MountedRootBinding] {
+            Array(bindingsByID.values).sorted { $0.bindingID.rawValue < $1.bindingID.rawValue }
+        }
+
+        package func binding(for id: RootBindingID) -> MountedRootBinding? {
+            bindingsByID[id]
+        }
+
+        package func capabilities(for itemID: ItemID) -> RootCapabilities {
+            guard let locator = ItemLocator(itemID: itemID) else { return .readOnlyLibrary }
+            switch locator {
+            case .primary: return .primaryStore
+            case .mounted(_, let bindingID, _):
+                return bindingsByID[bindingID]?.capabilities ?? .readOnlyLibrary
+            }
+        }
+
+        package func allowsUnscopedLocalMCP(for itemID: ItemID) -> Bool {
+            guard let locator = ItemLocator(itemID: itemID) else { return false }
+            switch locator {
+            case .primary: return true
+            case .mounted(_, let bindingID, _):
+                return bindingsByID[bindingID]?.allowUnscopedLocalMCP == true
+            }
+        }
+    }
+
     private let staticBindings: [MountedRootBinding]
     private let bindingStore: RootBindingStore?
     private let storeIdentity: @Sendable () -> StoreID?
@@ -61,6 +93,11 @@ package struct RootAuthorization: Sendable {
         self.staticBindings = bindings
         self.bindingStore = bindingStore
         self.storeIdentity = storeIdentity
+    }
+
+    /// Resolves and freezes the current binding map once for an entire scan, export, or digest pass.
+    package func snapshot() -> Snapshot {
+        Snapshot(bindingsByID: resolvedBindingsByID())
     }
 
     private func resolvedBindingsByID() -> [RootBindingID: MountedRootBinding] {

@@ -48,12 +48,37 @@ package final class LocalhostMCPServer: @unchecked Sendable {
 
     private static let maximumHeaderBytes = 16 * 1024
     private static let maximumBodyBytes = 2 * 1024 * 1024
+    private static let maximumConcurrentConnections = 8
+    private static let workerPermitWaitSeconds = 0.25
+    private static let maximumRequestDurationSeconds: TimeInterval = 10.0
+    private static let snapshotCacheTTL: Duration = .milliseconds(1500)
+
+    private struct CachedSnapshotKey: Equatable {
+        let storeRootPath: String
+        let storeIdentity: StoreID?
+        let mountedGenerations: [RootBindingID: UInt64]
+        let directoryFingerprints: [String: SnapshotEntryCache.FileFingerprint]
+    }
+
+    private struct CachedSnapshotEntry {
+        let key: CachedSnapshotKey
+        let snapshot: StoreSnapshot
+        let expiresAt: ContinuousClock.Instant
+    }
 
     private let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool)
     private let version: String
     private let capabilities: ProCapabilities
     private let requestedPort: UInt16
     private let lock = NSLock()
+    private let snapshotLock = NSLock()
+    private let workerQueue = DispatchQueue(
+        label: "com.memorysynchub.ulb.localhost-mcp.workers",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+    private let connectionSlots = DispatchSemaphore(value: LocalhostMCPServer.maximumConcurrentConnections)
+    private var cachedSnapshot: CachedSnapshotEntry?
     private var listenFD: Int32 = -1
     private var isStopped = false
     private var acceptThread: Thread?
@@ -164,7 +189,57 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             _ = shutdown(fdToClose, Int32(SHUT_RDWR))
             close(fdToClose)
         }
+        snapshotLock.withLock { cachedSnapshot = nil }
         #endif
+    }
+
+    /// Returns a generation- and directory-fingerprint-validated raw `StoreSnapshot` reused
+    /// briefly across concurrent warm HTTP requests. Per-request Context Pack scoping is
+    /// still applied independently by `ModelContextServer` on every request.
+    private func sharedSnapshot(for store: ItemStore) -> StoreSnapshot {
+        let key = Self.snapshotCacheKey(for: store)
+        let now = ContinuousClock.now
+        if let hit = snapshotLock.withLock({ () -> StoreSnapshot? in
+            guard let cached = cachedSnapshot, cached.key == key, cached.expiresAt > now else {
+                return nil
+            }
+            return cached.snapshot
+        }) {
+            return hit
+        }
+        let fresh = store.snapshot()
+        let refreshedKey = Self.snapshotCacheKey(for: store)
+        let expiresAt = ContinuousClock.now + Self.snapshotCacheTTL
+        snapshotLock.withLock {
+            cachedSnapshot = CachedSnapshotEntry(key: refreshedKey, snapshot: fresh, expiresAt: expiresAt)
+        }
+        return fresh
+    }
+
+    private static func snapshotCacheKey(for store: ItemStore) -> CachedSnapshotKey {
+        let rootPath = StoreLocation.comparablePath(of: store.rootDirectory.resolvingSymlinksInPath())
+        var fingerprints: [String: SnapshotEntryCache.FileFingerprint] = [:]
+        if let rootFP = SnapshotEntryCache.FileStat.of(store.rootDirectory)?.fingerprint {
+            fingerprints["."] = rootFP
+        }
+        for reaction in store.reactions() {
+            let folder = store.folder(of: reaction)
+            if let fp = SnapshotEntryCache.FileStat.of(folder)?.fingerprint {
+                fingerprints["r:\(reaction.folderName)"] = fp
+            }
+        }
+        let mountedGenerations = store.mountedRootGenerations
+        for binding in store.mountedBindings() {
+            if let fp = SnapshotEntryCache.FileStat.of(binding.rootDirectory)?.fingerprint {
+                fingerprints["m:\(binding.bindingID.rawValue)"] = fp
+            }
+        }
+        return CachedSnapshotKey(
+            storeRootPath: rootPath,
+            storeIdentity: store.identity,
+            mountedGenerations: mountedGenerations,
+            directoryFingerprints: fingerprints
+        )
     }
 
     /// Blocks the current thread until `stop()` is called (used by CLI `serve-mcp --http`).
@@ -191,7 +266,32 @@ package final class LocalhostMCPServer: @unchecked Sendable {
                 if lock.withLock({ isStopped || listenFD < 0 }) { break }
                 continue
             }
-            handleConnection(clientFD)
+            let acquired = connectionSlots.wait(timeout: .now() + Self.workerPermitWaitSeconds)
+            guard acquired == .success else {
+                var shortTimeout = timeval(tv_sec: 1, tv_usec: 0)
+                setsockopt(clientFD, SOL_SOCKET, SO_SNDTIMEO, &shortTimeout, socklen_t(MemoryLayout<timeval>.size))
+                #if canImport(Darwin)
+                var noSigPipe: Int32 = 1
+                setsockopt(clientFD, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
+                #endif
+                writeResponse(
+                    clientFD,
+                    status: 503,
+                    reason: "Service Unavailable",
+                    extraHeaders: ["Retry-After": "1"],
+                    body: #"{"error":"Localhost MCP server is busy; retry shortly."}"#
+                )
+                close(clientFD)
+                continue
+            }
+            workerQueue.async { [weak self] in
+                guard let self else {
+                    close(clientFD)
+                    return
+                }
+                defer { self.connectionSlots.signal() }
+                self.handleConnection(clientFD)
+            }
         }
     }
 
@@ -299,7 +399,10 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             capabilities: capabilities,
             activePack: pack,
             transportLabel: "http-localhost",
-            clientLabel: verified.clientLabel
+            clientLabel: verified.clientLabel,
+            provideSnapshot: { [weak self] store in
+                self?.sharedSnapshot(for: store) ?? store.snapshot()
+            }
         )
         if let reply = server.reply(to: request.body) {
             writeResponseData(clientFD, status: 200, reason: "OK", body: reply)
@@ -352,12 +455,37 @@ package final class LocalhostMCPServer: @unchecked Sendable {
     }
 
     private func readHTTPRequest(from fd: Int32) -> ParsedHTTPRequest? {
+        let deadline = ContinuousClock.now + .milliseconds(Int(Self.maximumRequestDurationSeconds * 1000))
+
+        func waitReadable() -> Bool {
+            let remaining = deadline - ContinuousClock.now
+            let components = remaining.components
+            let remainingMs = components.seconds * 1000 + components.attoseconds / 1_000_000_000_000_000
+            guard remainingMs > 0 else { return false }
+            var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let clampedMs = Int32(min(Int64(Int32.max), remainingMs))
+            while true {
+                let rc = poll(&pfd, 1, clampedMs)
+                if rc > 0 { return (pfd.revents & Int16(POLLIN | POLLHUP | POLLERR)) != 0 }
+                if rc == 0 { return false }
+                if errno == EINTR {
+                    let retryRemaining = deadline - ContinuousClock.now
+                    let retryMs = retryRemaining.components.seconds * 1000
+                        + retryRemaining.components.attoseconds / 1_000_000_000_000_000
+                    if retryMs <= 0 { return false }
+                    continue
+                }
+                return false
+            }
+        }
+
         var buffer = Data()
         var chunk = [UInt8](repeating: 0, count: 4096)
         let separator = Data([0x0D, 0x0A, 0x0D, 0x0A])
         var headerEndRange: Range<Data.Index>?
 
         while headerEndRange == nil {
+            guard waitReadable() else { return nil }
             let n = recv(fd, &chunk, chunk.count, 0)
             if n <= 0 { return nil }
             buffer.append(contentsOf: chunk[0..<n])
@@ -401,6 +529,7 @@ package final class LocalhostMCPServer: @unchecked Sendable {
 
         var body = Data(buffer[headerEnd.upperBound...])
         while body.count < contentLength {
+            guard waitReadable() else { return nil }
             let remaining = contentLength - body.count
             let toRead = min(remaining, chunk.count)
             let n = recv(fd, &chunk, toRead, 0)

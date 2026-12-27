@@ -188,8 +188,9 @@ final class ThumbnailLoader {
 
     private let cache: BoundedLRUCache
     private let gate: ConcurrencyGate
-    private let generate: Generator
+    private let generate: @MainActor (_ file: URL, _ side: CGFloat, _ scale: CGFloat, _ bindingID: RootBindingID?) async -> LoadedThumbnail?
     private let isDataless: @MainActor (URL) -> Bool
+    private let usesCustomDatalessCheck: Bool
     private var generation: UInt64 = 0
     private var inFlight: [String: InFlightLoad] = [:]
 
@@ -204,13 +205,20 @@ final class ThumbnailLoader {
         maxConcurrentLoads: Int = 5,
         maximumEntryCount: Int = 500,
         maximumByteCost: Int = 128 * 1024 * 1024,
-        isDataless: @escaping @MainActor (URL) -> Bool = FileAvailability.isDataless,
+        isDataless: (@MainActor (URL) -> Bool)? = nil,
         generate: Generator? = nil
     ) {
-        self.isDataless = isDataless
+        self.usesCustomDatalessCheck = isDataless != nil
+        self.isDataless = isDataless ?? FileAvailability.isDataless
         self.gate = ConcurrencyGate(limit: maxConcurrentLoads)
-        self.generate = generate ?? { file, side, scale in
-            await Self.defaultGenerate(of: file, side: side, scale: scale)
+        if let generate {
+            self.generate = { file, side, scale, _ in
+                await generate(file, side, scale)
+            }
+        } else {
+            self.generate = { file, side, scale, bindingID in
+                await Self.defaultGenerate(of: file, side: side, scale: scale, bindingID: bindingID)
+            }
         }
         // Cap cached bitmaps by entry count and approximate pixel-byte budget (default 128 MB)
         // so rapid grid scrolling over large libraries stays bounded on memory.
@@ -256,8 +264,49 @@ final class ThumbnailLoader {
         return isDataless(file) || FileAvailability.hasCloudPlaceholder(for: file)
     }
 
-    /// Derive the task identity and display state from the same availability check.
-    func lookup(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) -> (version: String, state: CachedState) {
+    private nonisolated static func checkOffMainUnavailable(_ file: URL, bindingID: RootBindingID?) async -> Bool {
+        if PreviewSafety.isExcludedFromSystemPreview(url: file) {
+            return true
+        }
+        return await Task.detached(priority: .utility) {
+            let probe: @Sendable () -> Bool = {
+                guard let metadata = SnapshotEntryCache.FileStat.of(file),
+                      !metadata.isDirectory,
+                      !metadata.hasDatalessFlag
+                else {
+                    return true
+                }
+                return FileAvailability.isDataless(file) || FileAvailability.hasCloudPlaceholder(for: file)
+            }
+            if let bindingID {
+                return (try? RootIOExecutor.shared.perform(for: bindingID, probe)) ?? true
+            }
+            return probe()
+        }.value
+    }
+
+    /// Derive the task identity and display state without blocking `MainActor` on filesystem
+    /// `stat()` syscalls when snapshot metadata (`modified` and `isDataless`) is already known.
+    func lookup(
+        of file: URL,
+        side: CGFloat,
+        scale: CGFloat,
+        modified: Date? = nil,
+        isDataless knownDataless: Bool? = nil
+    ) -> (version: String, state: CachedState) {
+        if PreviewSafety.isExcludedFromSystemPreview(url: file) {
+            let key = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: true)
+            return (key, .unavailable)
+        }
+        if knownDataless == true {
+            let key = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: true)
+            return (key, .unavailable)
+        }
+        if !usesCustomDatalessCheck, knownDataless == false, let modified {
+            let key = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: false)
+            guard let hit = cache.value(forKey: key) else { return (key, .miss) }
+            return (key, hit.map(CachedState.hit) ?? .unavailable)
+        }
         let unavailable = isUnavailable(file)
         let key = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: unavailable)
         guard !unavailable else { return (key, .unavailable) }
@@ -267,13 +316,31 @@ final class ThumbnailLoader {
 
     /// A thumbnail of a file fitting a square of `side` points, or nil when Quick Look
     /// can draw none.
-    func thumbnail(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) async -> NSImage? {
-        await load(of: file, side: side, scale: scale, modified: modified)?.image
+    func thumbnail(
+        of file: URL,
+        side: CGFloat,
+        scale: CGFloat,
+        modified: Date? = nil,
+        isDataless knownDataless: Bool? = nil,
+        bindingID: RootBindingID? = nil
+    ) async -> NSImage? {
+        await load(of: file, side: side, scale: scale, modified: modified, isDataless: knownDataless, bindingID: bindingID)?.image
     }
 
     /// Loads a thumbnail together with its precomputed picture ink (off the main actor).
-    func load(of file: URL, side: CGFloat, scale: CGFloat, modified: Date? = nil) async -> LoadedThumbnail? {
-        guard !isUnavailable(file) else { return nil }
+    func load(
+        of file: URL,
+        side: CGFloat,
+        scale: CGFloat,
+        modified: Date? = nil,
+        isDataless knownDataless: Bool? = nil,
+        bindingID: RootBindingID? = nil
+    ) async -> LoadedThumbnail? {
+        guard !PreviewSafety.isExcludedFromSystemPreview(url: file), knownDataless != true else { return nil }
+        let deferAvailabilityOffMain = !usesCustomDatalessCheck && knownDataless == false && modified != nil
+        if !deferAvailabilityOffMain {
+            guard !isUnavailable(file) else { return nil }
+        }
         let keyString = requestKey(of: file, side: side, scale: scale, modified: modified, unavailable: false)
         if let hit = cache.value(forKey: keyString) {
             return hit
@@ -297,11 +364,25 @@ final class ThumbnailLoader {
                     self.completeLoad(key: keyString, entry: created, result: nil, cancelled: true)
                     return
                 }
-                let loaded: LoadedThumbnail? = (Task.isCancelled || created.isCancelled)
+                let unavailableBefore: Bool
+                if deferAvailabilityOffMain {
+                    unavailableBefore = await Self.checkOffMainUnavailable(file, bindingID: bindingID)
+                } else {
+                    unavailableBefore = false
+                }
+                let loaded: LoadedThumbnail? = (Task.isCancelled || created.isCancelled || unavailableBefore)
                     ? nil
-                    : await self.generate(file, side, scale)
+                    : await self.generate(file, side, scale, bindingID)
                 await self.gate.release()
-                let cancelled = Task.isCancelled || created.isCancelled || self.isUnavailable(file)
+                let unavailableAfter: Bool
+                if unavailableBefore {
+                    unavailableAfter = true
+                } else if deferAvailabilityOffMain {
+                    unavailableAfter = await Self.checkOffMainUnavailable(file, bindingID: bindingID)
+                } else {
+                    unavailableAfter = self.isUnavailable(file)
+                }
+                let cancelled = Task.isCancelled || created.isCancelled || unavailableAfter
                 self.completeLoad(key: keyString, entry: created, result: cancelled ? nil : loaded, cancelled: cancelled)
             }
             entry = created
@@ -361,27 +442,39 @@ final class ThumbnailLoader {
         }
     }
 
-    private static func defaultGenerate(of file: URL, side: CGFloat, scale: CGFloat) async -> LoadedThumbnail? {
+    private static func defaultGenerate(
+        of file: URL,
+        side: CGFloat,
+        scale: CGFloat,
+        bindingID: RootBindingID? = nil
+    ) async -> LoadedThumbnail? {
         guard !PreviewSafety.isExcludedFromSystemPreview(url: file) else { return nil }
         let isPicture = isPictureFile(file)
-        if isPicture, let scaled = await scaledCGImage(of: file, pixels: Int(side * scale)) {
+        if isPicture, let scaled = await scaledCGImage(of: file, pixels: Int(side * scale), bindingID: bindingID) {
             return Task.isCancelled ? nil : LoadedThumbnail(image: NSImage(cgImage: scaled.cgImage, size: .zero), ink: scaled.ink)
         }
         guard !Task.isCancelled else { return nil }
 
-        // Quick Look may reopen its input in another process. Give it only a private local copy.
+        // Quick Look may reopen its input in another process. Give it only a private local copy,
+        // routing mounted-root reads through that binding's isolated worker lane.
         let directory = FileManager.default.temporaryDirectory.appending(component: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let localFile = await Task.detached(priority: .utility) {
-            try? VerifiedPath.withLocalFileAccess {
-                guard !FileAvailability.isDataless(file), !FileAvailability.hasCloudPlaceholder(for: file) else {
-                    throw LocalFileReadError.datalessCloudFile
+            let stage: @Sendable () throws -> URL = {
+                try VerifiedPath.withLocalFileAccess {
+                    guard !FileAvailability.isDataless(file), !FileAvailability.hasCloudPlaceholder(for: file) else {
+                        throw LocalFileReadError.datalessCloudFile
+                    }
+                    return try VerifiedPath.stageRegularFile(
+                        file, into: directory, fileName: file.lastPathComponent, maximumBytes: 250 * 1024 * 1024,
+                        preserveMetadata: false
+                    ).url
                 }
-                return try VerifiedPath.stageRegularFile(
-                    file, into: directory, fileName: file.lastPathComponent, maximumBytes: 250 * 1024 * 1024,
-                    preserveMetadata: false
-                ).url
             }
+            if let bindingID {
+                return try? RootIOExecutor.shared.perform(for: bindingID, stage)
+            }
+            return try? stage()
         }.value
         guard let localFile, !Task.isCancelled else { return nil }
         let request = QLThumbnailGenerator.Request(
@@ -401,11 +494,25 @@ final class ThumbnailLoader {
     }
 
     /// An image file scaled down so its longer side is at most `pixels`, read away from
-    /// the main thread; nil for a file that is not an image ImageIO can read.
-    private nonisolated static func scaledCGImage(of file: URL, pixels: Int) async -> (cgImage: CGImage, ink: PictureInk?)? {
+    /// the main thread (and on the binding's isolated worker when mounted); nil for a file
+    /// that is not an image ImageIO can read.
+    private nonisolated static func scaledCGImage(
+        of file: URL,
+        pixels: Int,
+        bindingID: RootBindingID? = nil
+    ) async -> (cgImage: CGImage, ink: PictureInk?)? {
         let decode = Task.detached(priority: .utility) { () -> (cgImage: CGImage, ink: PictureInk?)? in
-            guard !Task.isCancelled, let data = try? VerifiedPath.localData(file, limit: 50 * 1024 * 1024),
-                  !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            guard !Task.isCancelled else { return nil }
+            let data: Data?
+            if let bindingID {
+                data = try? RootIOExecutor.shared.perform(for: bindingID) {
+                    try VerifiedPath.localData(file, limit: 50 * 1024 * 1024)
+                }
+            } else {
+                data = try? VerifiedPath.localData(file, limit: 50 * 1024 * 1024)
+            }
+            guard let data, !Task.isCancelled,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,

@@ -392,7 +392,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                     continue
                 }
                 entries[key] = entry
-                if partition == .primary, cacheDirectory != nil {
+                if cacheDirectory != nil {
                     updateSegmentKeyLocked(key, external: false, present: true)
                 }
                 changed = true
@@ -401,13 +401,13 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                 let staleKeys = entries.keys.filter { $0.partition == partition && updates[$0] == nil }
                 for key in staleKeys {
                     entries.removeValue(forKey: key)
-                    if partition == .primary, cacheDirectory != nil {
+                    if cacheDirectory != nil {
                         updateSegmentKeyLocked(key, external: false, present: false)
                     }
                     changed = true
                 }
             }
-            if changed, partition == .primary, cacheDirectory != nil {
+            if changed, cacheDirectory != nil {
                 schedulePersistLocked()
             }
         }
@@ -421,6 +421,33 @@ package final class SnapshotEntryCache: @unchecked Sendable {
             revision &+= 1
             for key in matching {
                 entries.removeValue(forKey: key)
+                if cacheDirectory != nil {
+                    updateSegmentKeyLocked(key, external: false, present: false)
+                }
+            }
+            if cacheDirectory != nil {
+                schedulePersistLocked()
+            }
+        }
+    }
+
+    /// Prunes persisted or in-memory mounted partition entries whose `(bindingID, generation)` is
+    /// no longer in the store's active mounted binding set (e.g. after detach or generation bump).
+    package func pruneOrphanedMountedPartitions(keeping activePartitions: Set<RootPartitionKey>) {
+        lock.withLock {
+            let staleKeys = entries.keys.filter { key in
+                key.partition != .primary && !activePartitions.contains(key.partition)
+            }
+            guard !staleKeys.isEmpty else { return }
+            revision &+= 1
+            for key in staleKeys {
+                entries.removeValue(forKey: key)
+                if cacheDirectory != nil {
+                    updateSegmentKeyLocked(key, external: false, present: false)
+                }
+            }
+            if cacheDirectory != nil {
+                schedulePersistLocked()
             }
         }
     }
@@ -436,7 +463,7 @@ package final class SnapshotEntryCache: @unchecked Sendable {
                       entry.contentDigest != taken.digest
                 else { continue }
                 entries[key] = entry.with(contentDigest: taken.digest)
-                if key.partition == .primary, cacheDirectory != nil {
+                if cacheDirectory != nil {
                     updateSegmentKeyLocked(key, external: false, present: true)
                 }
                 didChange = true

@@ -311,6 +311,7 @@ import Testing
         clipPasteboard.clearContents()
         clipPasteboard.setString("Local clipboard note", forType: .string)
         #expect(parts.captureController.saveClipboard(clipPasteboard, under: like) == .saved)
+        await parts.captureController.waitForPendingSaves()
         try await Task.sleep(for: .milliseconds(100))
         #expect(sent.items.isEmpty)
 

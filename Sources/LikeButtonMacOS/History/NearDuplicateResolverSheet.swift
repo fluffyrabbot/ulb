@@ -287,7 +287,9 @@ struct NearDuplicateResolverSheet: View {
                     loader: history.thumbnails,
                     fills: false,
                     side: 200,
-                    modified: history.modificationDate(of: item)
+                    modified: history.modificationDate(of: item),
+                    isDataless: history.isDataless(item),
+                    bindingID: ItemLocator(itemID: item.id)?.bindingID
                 )
                 .frame(width: 210, height: 150)
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))

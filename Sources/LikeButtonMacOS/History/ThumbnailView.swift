@@ -15,6 +15,10 @@ struct ThumbnailView: View {
     let side: CGFloat
     /// The file's modification date from the store snapshot, avoiding synchronous `stat()` in view rendering.
     let modified: Date?
+    /// Snapshot-provided cloud-evicted state so scrolling never performs synchronous `stat()` on `MainActor`.
+    let isDataless: Bool?
+    /// Mounted root binding identifier so mounted thumbnail reads stay on that root's isolated I/O lane.
+    let bindingID: RootBindingID?
     /// The side a cell's thumbnail is made at, the side a review's is, and the side of
     /// the one on a row of the list.
     static let side: CGFloat = 240
@@ -25,12 +29,22 @@ struct ThumbnailView: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
 
-    init(file: URL, loader: ThumbnailLoader, fills: Bool, side: CGFloat = ThumbnailView.side, modified: Date? = nil) {
+    init(
+        file: URL,
+        loader: ThumbnailLoader,
+        fills: Bool,
+        side: CGFloat = ThumbnailView.side,
+        modified: Date? = nil,
+        isDataless: Bool? = nil,
+        bindingID: RootBindingID? = nil
+    ) {
         self.file = file
         self.loader = loader
         self.fills = fills
         self.side = side
         self.modified = modified
+        self.isDataless = isDataless
+        self.bindingID = bindingID
     }
 
     /// What there is to see of a file's thumbnail, if the file is a picture.
@@ -45,7 +59,13 @@ struct ThumbnailView: View {
     }
 
     var body: some View {
-        let (version, cached) = loader.lookup(of: file, side: side, scale: displayScale, modified: modified)
+        let (version, cached) = loader.lookup(
+            of: file,
+            side: side,
+            scale: displayScale,
+            modified: modified,
+            isDataless: isDataless
+        )
         // Keep a visible cell's result if it is evicted from the shared cache.
         let state: ThumbnailLoader.CachedState = if case .miss = cached, let loaded, loaded.version == version {
             loaded.state
@@ -79,7 +99,14 @@ struct ThumbnailView: View {
         .task(id: version) {
             guard !Task.isCancelled else { return }
             if loaded?.version != version { loaded = nil }
-            let result = await loader.load(of: file, side: side, scale: displayScale, modified: modified)
+            let result = await loader.load(
+                of: file,
+                side: side,
+                scale: displayScale,
+                modified: modified,
+                isDataless: isDataless,
+                bindingID: bindingID
+            )
             guard !Task.isCancelled else { return }
             loaded = (version, result.map(ThumbnailLoader.CachedState.hit) ?? .unavailable)
         }

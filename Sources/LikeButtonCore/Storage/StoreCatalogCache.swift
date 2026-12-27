@@ -14,7 +14,7 @@ public enum StoreCatalogCache: Sendable {
     public static let disableEnvironmentKey = "LIKE_BUTTON_DISABLE_CATALOG_CACHE"
 
     static let magic: [UInt8] = [0x55, 0x4C, 0x42, 0x43, 0x41, 0x54, 0x00, 0x01] // "ULBCAT\0\1"
-    static let schemaVersion: UInt32 = 6
+    static let schemaVersion: UInt32 = 7
     static let maximumSegmentBytes = 2 * 1024 * 1024
     private static let checksumLength = MemoryLayout<UInt64>.size
     private static let hashSeed: UInt64 = 0xcbf2_9ce4_8422_2325
@@ -27,9 +27,28 @@ public enum StoreCatalogCache: Sendable {
     }
 
     static func segment(for key: SnapshotEntryCache.Key, external: Bool = false) -> Int {
-        let seed = fnv1a64(bytes: key.folderName.precomposedStringWithCanonicalMapping.utf8, seed: hashSeed)
+        var seed = hashSeed
+        switch key.partition {
+        case .primary:
+            seed = fnv1a64(bytes: [0], seed: seed)
+        case .mounted(let bindingID, let generation):
+            seed = fnv1a64(bytes: [1], seed: seed)
+            seed = fnv1a64(bytes: bindingID.rawValue.utf8, seed: seed)
+            var leGen = generation.littleEndian
+            seed = withUnsafeBytes(of: &leGen) { fnv1a64(bytes: $0, seed: seed) }
+        }
+        seed = fnv1a64(bytes: key.folderName.precomposedStringWithCanonicalMapping.utf8, seed: seed)
         let hash = fnv1a64(bytes: key.fileName.precomposedStringWithCanonicalMapping.utf8, seed: seed)
         return Int((hash ^ (hash >> 32)) % UInt64(itemSegmentCount)) + (external ? itemSegmentCount : 0)
+    }
+
+    private static func partitionSortKey(_ partition: RootPartitionKey) -> (Int, String, UInt64) {
+        switch partition {
+        case .primary:
+            return (0, "", 0)
+        case .mounted(let bindingID, let generation):
+            return (1, bindingID.rawValue, generation)
+        }
     }
 
     static func segmentFile(_ number: Int, in directory: URL) -> URL {
@@ -440,6 +459,20 @@ public enum StoreCatalogCache: Sendable {
         entries.reserveCapacity(entryCount)
 
         for _ in 0..<entryCount {
+            guard let partitionTag = reader.readUInt8() else { return nil }
+            let partition: RootPartitionKey
+            switch partitionTag {
+            case 0:
+                partition = .primary
+            case 1:
+                guard let bindingIDRaw = reader.readString(),
+                      let bindingID = RootBindingID(rawValue: bindingIDRaw),
+                      let generation = reader.readUInt64()
+                else { return nil }
+                partition = .mounted(bindingID: bindingID, generation: generation)
+            default:
+                return nil
+            }
             guard let reactionIDRaw = reader.readString(),
                   let folderName = reader.readString(),
                   let fileName = reader.readString(),
@@ -636,6 +669,7 @@ public enum StoreCatalogCache: Sendable {
             )
             let folded = localeMatches ? storedFoldedText : SearchTextFolding.fold(rawSearchableText)
             let key = SnapshotEntryCache.Key(
+                partition: partition,
                 reactionID: reactionID,
                 folderName: folderName,
                 fileName: fileName
@@ -699,8 +733,28 @@ public enum StoreCatalogCache: Sendable {
         guard !writer.exceededBudget else { return }
 
         var entryCount: UInt32 = 0
-        for (key, entry) in segment.entries {
+        let sortedEntries = segment.entries.sorted { lhs, rhs in
+            let leftPart = partitionSortKey(lhs.key.partition)
+            let rightPart = partitionSortKey(rhs.key.partition)
+            if leftPart != rightPart { return leftPart < rightPart }
+            if lhs.key.reactionID.rawValue != rhs.key.reactionID.rawValue {
+                return lhs.key.reactionID.rawValue < rhs.key.reactionID.rawValue
+            }
+            if lhs.key.folderName != rhs.key.folderName {
+                return lhs.key.folderName < rhs.key.folderName
+            }
+            return lhs.key.fileName < rhs.key.fileName
+        }
+        for (key, entry) in sortedEntries {
             let start = writer.bytes.count
+            switch key.partition {
+            case .primary:
+                writer.writeUInt8(0)
+            case .mounted(let bindingID, let generation):
+                writer.writeUInt8(1)
+                writer.writeString(bindingID.rawValue)
+                writer.writeUInt64(generation)
+            }
             writer.writeString(key.reactionID.rawValue)
             writer.writeString(key.folderName)
             writer.writeString(key.fileName)
@@ -810,8 +864,14 @@ public enum StoreCatalogCache: Sendable {
         writer.setUInt32(entryCount, at: entryCountOffset)
 
         var externalCount: UInt32 = 0
-        for (folderKey, byFileName) in segment.externalEntries {
-            for (fileName, entry) in byFileName {
+        let sortedExternalFolders = segment.externalEntries.sorted { lhs, rhs in
+            if lhs.key.reactionID.rawValue != rhs.key.reactionID.rawValue {
+                return lhs.key.reactionID.rawValue < rhs.key.reactionID.rawValue
+            }
+            return lhs.key.folderName < rhs.key.folderName
+        }
+        for (folderKey, byFileName) in sortedExternalFolders {
+            for (fileName, entry) in byFileName.sorted(by: { $0.key < $1.key }) {
                 let start = writer.bytes.count
                 writer.writeString(folderKey.reactionID.rawValue)
                 writer.writeString(folderKey.folderName)

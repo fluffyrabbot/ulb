@@ -95,12 +95,13 @@ import LikeButtonCore
         #expect(try fixture.temporaryStore.store.items().isEmpty)
     }
 
-    @Test func whenChosenADoubleClickSavesTheClipboardOnce() throws {
+    @Test func whenChosenADoubleClickSavesTheClipboardOnce() async throws {
         let fixture = try Fixture()
         fixture.controller.preferences.clickAction = .saveClipboard
 
         fixture.controller.click(on: reactions[3])
         fixture.controller.click(on: reactions[3])
+        await fixture.controller.captureController.waitForPendingSaves()
 
         #expect(fixture.outcomes == [.saved, .alreadySaved])
         #expect(fixture.reactionsShownInHistory.isEmpty)
@@ -111,13 +112,14 @@ import LikeButtonCore
         #expect(items.first?.provenance.method == .clipboard)
     }
 
-    @Test func theSettingIsReadAtEachClick() throws {
+    @Test func theSettingIsReadAtEachClick() async throws {
         let fixture = try Fixture()
         fixture.controller.click(on: reactions[0])
         fixture.controller.preferences.clickAction = .saveClipboard
         fixture.controller.click(on: reactions[0])
         fixture.controller.preferences.clickAction = .showHistory
         fixture.controller.click(on: reactions[2])
+        await fixture.controller.captureController.waitForPendingSaves()
 
         #expect(fixture.reactionsShownInHistory == [reactions[0], reactions[2]])
         #expect(fixture.outcomes == [.saved])

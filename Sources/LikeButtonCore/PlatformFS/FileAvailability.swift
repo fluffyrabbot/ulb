@@ -188,16 +188,22 @@ final class LocalFileWorker: @unchecked Sendable {
         deadline + Double(max(0, byteCount)) / 4_000_000
     }
 
+    static let maximumPendingJobs = 128
+
     let maximumThreadCount: Int
     private let condition = NSCondition()
     private var pending: [Job] = []
     private var threadCount = 0
     private var idleCount = 0
+    private var isShutDown = false
 
     /// A waiting read, as a thread sees it: whether to begin it, and the read.
     private struct Job {
+        let id: UUID
+        let isAbandoned: @Sendable () -> Bool
         let begin: @Sendable () -> Bool
         let run: @Sendable (Bool) -> Void
+        let cancel: @Sendable () -> Void
     }
 
     /// One read and what became of it, which the caller and a thread settle under `lock`.
@@ -213,9 +219,22 @@ final class LocalFileWorker: @unchecked Sendable {
         self.maximumThreadCount = max(1, maximumThreadCount)
     }
 
+    /// Signals all idle threads to terminate cleanly and abandons any unstarted queued jobs.
+    func shutdown() {
+        condition.lock()
+        isShutDown = true
+        let cancelled = pending
+        pending.removeAll()
+        condition.broadcast()
+        condition.unlock()
+        for job in cancelled {
+            job.cancel()
+        }
+    }
+
     /// Starts a thread when every one there is is busy and there may be another; under `condition`.
     private func startThreadIfNeededLocked() {
-        guard idleCount == 0, threadCount < maximumThreadCount else { return }
+        guard !isShutDown, idleCount == 0, threadCount < maximumThreadCount else { return }
         threadCount += 1
         let thread = Thread { [self] in
             let policyInstalled = setiopolicy_np(
@@ -224,11 +243,19 @@ final class LocalFileWorker: @unchecked Sendable {
                 IOPOL_MATERIALIZE_DATALESS_FILES_OFF
             ) == 0
             Thread.current.threadDictionary[Self.workerThreadKey] = policyInstalled
+            defer {
+                Thread.current.threadDictionary.removeObject(forKey: Self.workerThreadKey)
+            }
             while true {
                 condition.lock()
                 idleCount += 1
-                while pending.isEmpty { condition.wait() }
+                while pending.isEmpty && !isShutDown { condition.wait() }
                 idleCount -= 1
+                if pending.isEmpty && isShutDown {
+                    threadCount -= 1
+                    condition.unlock()
+                    return
+                }
                 let job = pending.removeFirst()
                 condition.unlock()
                 if job.begin() { autoreleasepool { job.run(policyInstalled) } }
@@ -250,7 +277,12 @@ final class LocalFileWorker: @unchecked Sendable {
             return try body()
         }
         let completion = Completion<Value>()
+        let jobID = UUID()
         let job = Job(
+            id: jobID,
+            isAbandoned: {
+                completion.lock.withLock { completion.state == .abandoned }
+            },
             begin: {
                 completion.lock.withLock {
                     guard completion.state == .waiting else { return false }
@@ -272,9 +304,26 @@ final class LocalFileWorker: @unchecked Sendable {
                     return true
                 }
                 if isAwaited { completion.ready.signal() }
+            },
+            cancel: {
+                let shouldSignal = completion.lock.withLock {
+                    guard completion.state == .waiting else { return false }
+                    completion.result = .failure(LocalFileReadError.timedOut)
+                    completion.state = .finished
+                    return true
+                }
+                if shouldSignal { completion.ready.signal() }
             }
         )
         condition.lock()
+        // Prune any already-abandoned timed-out jobs before checking admission bounds.
+        if pending.count >= Self.maximumPendingJobs {
+            pending.removeAll(where: { $0.isAbandoned() })
+        }
+        guard !isShutDown, pending.count < Self.maximumPendingJobs else {
+            condition.unlock()
+            throw LocalFileReadError.timedOut
+        }
         pending.append(job)
         startThreadIfNeededLocked()
         condition.signal()
@@ -285,7 +334,13 @@ final class LocalFileWorker: @unchecked Sendable {
                 completion.state = .abandoned
                 return false
             }
-            guard isFinished else { throw LocalFileReadError.timedOut }
+            if !isFinished {
+                // Remove abandoned job immediately if it has not been dequeued yet.
+                condition.lock()
+                pending.removeAll { $0.id == jobID }
+                condition.unlock()
+                throw LocalFileReadError.timedOut
+            }
             completion.ready.wait()
         }
         guard let result = completion.lock.withLock({ completion.result }) else {
@@ -400,12 +455,23 @@ package final class RootIOExecutor: @unchecked Sendable {
         #endif
     }
 
-    /// Drops the isolated worker reference when a mounted root is detached.
+    /// Shuts down and drops the isolated worker pool when a mounted root is detached,
+    /// waking idle threads so repeated attach/detach cycles never leak OS threads.
     package func retire(bindingID: RootBindingID) {
         #if canImport(Darwin)
-        lock.withLock {
-            _ = workersByBinding.removeValue(forKey: bindingID)
+        let removed: LocalFileWorker? = lock.withLock {
+            workersByBinding.removeValue(forKey: bindingID)
         }
+        removed?.shutdown()
+        #endif
+    }
+
+    /// Number of active binding-scoped worker pools (for diagnostics and leak tests).
+    package var activeIsolatedWorkerCount: Int {
+        #if canImport(Darwin)
+        lock.withLock { workersByBinding.count }
+        #else
+        0
         #endif
     }
 

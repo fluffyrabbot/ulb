@@ -389,6 +389,89 @@ import Glibc
         #expect(denials.count == 3)
     }
 
+    @Test func localhostMCPServerHandlesConcurrentRequestsWithoutAcceptLoopBlocking() throws {
+        let temporary = try TemporaryStore()
+        let like = Reaction.standard[0]
+        _ = try temporary.store.save(
+            Capture(content: .text("Concurrent MCP item"), title: "Concurrent"),
+            reaction: like, method: .clipboard
+        )
+        let storeID = try #require(try temporary.store.establishIdentity())
+        let pack = MCPContextPack(name: "concurrent", title: "Concurrent", allowedReactionIDs: [like.id], storeID: storeID)
+        let token = "ulb_mcp_concurrent_token_1234567890"
+        let provider = StubContextPackProvider(
+            packs: [pack],
+            tokensBySecret: [
+                token: VerifiedMCPClientToken(
+                    tokenID: UUID(), clientLabel: "ConcurrentClient", packName: "concurrent",
+                    packID: pack.id, storeID: storeID
+                ),
+            ]
+        )
+        let store = temporary.store
+        let server = LocalhostMCPServer(
+            resolveStore: { (store, false) },
+            version: "2.0.0",
+            capabilities: ProCapabilities(contextPacks: provider),
+            port: 0
+        )
+        try server.start()
+        defer { server.stop() }
+        let port = server.boundPort
+
+        // Open a stalled TCP connection sending only a partial header and holding the socket open.
+        let stalledFD = socket(AF_INET, streamSocketType, 0)
+        #expect(stalledFD >= 0)
+        defer { close(stalledFD) }
+        var addr = sockaddr_in()
+        #if canImport(Darwin)
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        addr.sin_addr = in_addr(s_addr: UInt32(INADDR_LOOPBACK).bigEndian)
+        let stalledConnected = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                connect(stalledFD, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        #expect(stalledConnected == 0)
+        let partial = Data("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n".utf8)
+        partial.withUnsafeBytes { raw in
+            if let base = raw.baseAddress { _ = send(stalledFD, base, raw.count, 0) }
+        }
+
+        // Dispatch 4 concurrent valid requests while the stalled client stays open: all must finish promptly!
+        let rpc = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"items","arguments":{}}}"#
+        let rawRequest = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nAuthorization: Bearer \(token)\r\nContent-Length: \(rpc.utf8.count)\r\n\r\n\(rpc)"
+
+        final class StatusCollector: @unchecked Sendable {
+            private let lock = NSLock()
+            private var values: [String] = []
+            func append(_ status: String) { lock.withLock { values.append(status) } }
+            var all: [String] { lock.withLock { values } }
+        }
+        let group = DispatchGroup()
+        let collector = StatusCollector()
+        let clock = ContinuousClock()
+        let start = clock.now
+        for _ in 0..<4 {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { group.leave() }
+                if let resp = try? self.sendRawHTTP(port: port, rawRequest: rawRequest) {
+                    collector.append(resp.statusLine)
+                }
+            }
+        }
+        #expect(group.wait(timeout: .now() + 2.0) == .success)
+        let elapsed = clock.now - start
+        let statuses = collector.all
+        #expect(statuses.count == 4)
+        #expect(statuses.allSatisfy { $0.contains("200 OK") })
+        #expect(elapsed < .seconds(2))
+    }
+
     private func sendRawHTTP(port: UInt16, rawRequest: String) throws -> (statusLine: String, body: String) {
         let fd = socket(AF_INET, streamSocketType, 0)
         #expect(fd >= 0)

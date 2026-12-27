@@ -53,8 +53,9 @@ import LikeButtonCore
             controller.applicationDidActivate(application)
         }
 
-        func savedClipboard() throws -> Item {
+        func savedClipboard() async throws -> Item {
             #expect(captureController.saveClipboard(pasteboard, under: Reaction.standard[0]) == .saved)
+            await captureController.waitForPendingSaves()
             return try #require(try temporaryStore.store.items().first)
         }
 
@@ -64,7 +65,7 @@ import LikeButtonCore
         }
     }
 
-    @Test func nothingIsNotedUntilThePersonTurnsItOn() throws {
+    @Test func nothingIsNotedUntilThePersonTurnsItOn() async throws {
         let fixture = try Fixture(isNoting: false)
         defer { fixture.finish() }
         #expect(!fixture.controller.isNoting)
@@ -72,17 +73,17 @@ import LikeButtonCore
         fixture.controller.lookAtClipboard()
         #expect(fixture.controller.origin(of: fixture.pasteboard) == nil)
 
-        let item = try fixture.savedClipboard()
+        let item = try await fixture.savedClipboard()
         #expect(item.provenance.method == .clipboard)
         #expect(item.provenance.application == nil)
         #expect(HistoryGrouping.application(of: item) == "Clipboard")
     }
 
-    @Test func aSavedClipboardSaysWhichApplicationItWasCopiedIn() throws {
+    @Test func aSavedClipboardSaysWhichApplicationItWasCopiedIn() async throws {
         let fixture = try Fixture()
         defer { fixture.finish() }
         fixture.copy("a note")
-        let item = try fixture.savedClipboard()
+        let item = try await fixture.savedClipboard()
         #expect(item.payload == .text("a note"))
         #expect(item.provenance.method == .clipboard)
         #expect(item.provenance.application == Self.notes)
@@ -90,11 +91,11 @@ import LikeButtonCore
         #expect(HistoryGrouping.application(of: item) == "Notes")
     }
 
-    @Test func whatWasOnTheClipboardBeforeNotingBeganHasNoOriginOnRecord() throws {
+    @Test func whatWasOnTheClipboardBeforeNotingBeganHasNoOriginOnRecord() async throws {
         let fixture = try Fixture()
         defer { fixture.finish() }
         #expect(fixture.controller.origin(of: fixture.pasteboard) == nil)
-        #expect(try fixture.savedClipboard().provenance.application == nil)
+        #expect(try await fixture.savedClipboard().provenance.application == nil)
     }
 
     @Test func aCopyIsNotedWithTheApplicationThatWasInFrontWhenItWasMade() throws {
@@ -111,7 +112,7 @@ import LikeButtonCore
         #expect(fixture.controller.origin(of: fixture.pasteboard)?.application == Self.chrome)
     }
 
-    @Test func aCopyReportedByTheBrowserGivesTheSavedTextItsPageAndPassage() throws {
+    @Test func aCopyReportedByTheBrowserGivesTheSavedTextItsPageAndPassage() async throws {
         let fixture = try Fixture()
         defer { fixture.finish() }
         fixture.activate(Self.chrome)
@@ -120,7 +121,7 @@ import LikeButtonCore
             PageCopy(pageURL: Self.page, pageTitle: "An Essay", date: fixture.time.addingTimeInterval(-0.3), application: Self.chrome)
         )
 
-        let item = try fixture.savedClipboard()
+        let item = try await fixture.savedClipboard()
         #expect(item.provenance.application == Self.chrome)
         #expect(item.provenance.pageURL == Self.page)
         #expect(item.provenance.pageTitle == "An Essay")
@@ -128,7 +129,7 @@ import LikeButtonCore
         #expect(HistoryGrouping.site(of: item) == "example.com")
     }
 
-    @Test func aPageIsNotGivenToWhatWasCopiedAfterwardsElsewhere() throws {
+    @Test func aPageIsNotGivenToWhatWasCopiedAfterwardsElsewhere() async throws {
         let fixture = try Fixture()
         defer { fixture.finish() }
         fixture.activate(Self.chrome)
@@ -138,7 +139,7 @@ import LikeButtonCore
         fixture.time += 30
         fixture.copy("a note of my own")
 
-        let item = try fixture.savedClipboard()
+        let item = try await fixture.savedClipboard()
         #expect(item.provenance.application == Self.notes)
         #expect(item.provenance.pageURL == nil)
         #expect(item.provenance.sourceURL == nil)

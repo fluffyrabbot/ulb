@@ -545,6 +545,32 @@ public struct ItemStore: Sendable {
         )
     }
 
+    /// Stages captures outside `StoreLock`, then checks supersession, publishes, and executes
+    /// `afterPublishUnderLock` inside a single store-lock critical section.
+    package func recordAtomically<Outcome>(
+        _ external: ExternalReaction,
+        givenTo subject: ExternalReaction.Subject,
+        title: String? = nil,
+        pageURL: URL? = nil,
+        pageTitle: String? = nil,
+        copies: [ExternalReaction.Copy] = [],
+        application: SourceApplication? = nil,
+        method: Provenance.Method = .externalReaction,
+        date: Date = Date(),
+        captureID: UUID = UUID(),
+        reactionGeneration: UInt64? = nil,
+        shouldPublishUnderLock: () throws -> Bool,
+        afterPublishUnderLock: ([Item]) throws -> Outcome
+    ) throws -> (items: [Item], outcome: Outcome?, wasSuperseded: Bool) {
+        try externalLedger.recordAtomically(
+            external, givenTo: subject, title: title, pageURL: pageURL, pageTitle: pageTitle,
+            copies: copies, application: application, method: method, date: date,
+            captureID: captureID, reactionGeneration: reactionGeneration,
+            shouldPublishUnderLock: shouldPublishUnderLock,
+            afterPublishUnderLock: afterPublishUnderLock
+        )
+    }
+
     public func isOnRecord(_ subject: ExternalReaction.Subject, of external: ExternalReaction) -> Bool {
         externalLedger.isOnRecord(subject, of: external)
     }

@@ -50,7 +50,41 @@ enum CaptureError: LocalizedError {
 /// Saves pasteboard contents to the store under a reaction.
 @MainActor
 final class CaptureController {
-    private static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "capture")
+    private nonisolated static let logger = Logger(subsystem: StoreLocation.reverseDomainName, category: "capture")
+
+    private struct SaveOutcome: Sendable {
+        let items: [Item]
+        let errors: [any Error]
+    }
+
+    private final class PendingSaveResultBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var outcome: SaveOutcome?
+        private var continuation: CheckedContinuation<SaveOutcome, Never>?
+
+        func complete(_ value: SaveOutcome) {
+            let pending: CheckedContinuation<SaveOutcome, Never>? = lock.withLock {
+                outcome = value
+                let waiting = continuation
+                continuation = nil
+                return waiting
+            }
+            pending?.resume(returning: value)
+        }
+
+        func value() async -> SaveOutcome {
+            await withCheckedContinuation { continuation in
+                let immediate: SaveOutcome? = lock.withLock {
+                    if let outcome { return outcome }
+                    self.continuation = continuation
+                    return nil
+                }
+                if let immediate {
+                    continuation.resume(returning: immediate)
+                }
+            }
+        }
+    }
 
     private struct ClipboardSave: Hashable {
         let pasteboardName: NSPasteboard.Name
@@ -77,6 +111,10 @@ final class CaptureController {
     /// The change count each pasteboard had when it was last saved under each reaction.
     /// Kept in memory only: after a relaunch the same clipboard can be saved once more.
     private var savedChangeCounts: [ClipboardSave: Int] = [:]
+    /// Dedicated serial background queue for file copies, `StoreLock` waits, and receipt writes
+    /// so drag/clipboard saves never stall `MainActor`.
+    private let saveQueue = DispatchQueue(label: "com.memorysynchub.universal-like-button.capture-save", qos: .userInitiated)
+    private var activeSaveTasks: [UUID: Task<[Item], Never>] = [:]
 
     init(store: ItemStore, downloader: MediaDownloader = .live) {
         self.store = store
@@ -86,6 +124,26 @@ final class CaptureController {
     func setStore(_ store: ItemStore) {
         self.store = store
         savedChangeCounts.removeAll()
+    }
+
+    /// Waits until every in-flight clipboard or drag save dispatched by this controller finishes.
+    func waitForPendingSaves() async {
+        while !activeSaveTasks.isEmpty {
+            let pending = Array(activeSaveTasks.values)
+            for task in pending {
+                _ = await task.value
+            }
+        }
+    }
+
+    private func trackSave(_ operation: @escaping @MainActor () async -> [Item]) -> Task<[Item], Never> {
+        let id = UUID()
+        let task = Task<[Item], Never> { @MainActor [weak self] in
+            defer { self?.activeSaveTasks.removeValue(forKey: id) }
+            return await operation()
+        }
+        activeSaveTasks[id] = task
+        return task
     }
 
     /// Whether the pasteboard holds anything the button can save.
@@ -156,10 +214,15 @@ final class CaptureController {
         guard !receivers.isEmpty else {
             if !captures.contains(where: DiscordMediaPreparation.needsAsyncRescue) {
                 let sanitized = captures.map(DiscordMediaPreparation.sanitizingProvenance(of:))
-                let items = store(sanitized, in: targetStore, reaction: reaction, method: method, application: application)
-                return Task { items }
+                return dispatchOffMainStore(
+                    sanitized,
+                    in: targetStore,
+                    reaction: reaction,
+                    method: method,
+                    application: application
+                )
             }
-            return Task {
+            return trackSave {
                 await self.prepareAndStore(
                     captures,
                     in: targetStore,
@@ -182,7 +245,7 @@ final class CaptureController {
             return Task { [] }
         }
         let promised = PromisedFiles(receivers: receivers, directory: directory)
-        return Task {
+        return trackSave {
             let files = await promised.urls()
             defer { try? FileManager.default.removeItem(at: directory) }
             guard !files.isEmpty else {
@@ -210,7 +273,13 @@ final class CaptureController {
                 return origin?.applied(to: capture) ?? capture
             }
             let sanitized = fileCaptures.map(DiscordMediaPreparation.sanitizingProvenance(of:))
-            return self.store(sanitized, in: targetStore, reaction: reaction, method: method, application: application)
+            return await self.storeOffMainActor(
+                sanitized,
+                in: targetStore,
+                reaction: reaction,
+                method: method,
+                application: application
+            )
         }
     }
 
@@ -235,37 +304,126 @@ final class CaptureController {
         application: SourceApplication?,
         downloader: MediaDownloader
     ) async -> [Item] {
+        let receiptProvider = self.receiptLogProvider
         var items: [Item] = []
         var errors: [any Error] = []
         for capture in captures {
             do {
                 let prepared = try await DiscordMediaPreparation.prepare(capture, downloader: downloader)
-                defer { prepared.cleanup() }
-                items.append(try targetStore.save(prepared.capture, reaction: reaction, method: method, application: application))
+                let saved: Item = try await runOnSaveQueue {
+                    defer { prepared.cleanup() }
+                    return try targetStore.save(
+                        prepared.capture,
+                        reaction: reaction,
+                        method: method,
+                        application: application
+                    )
+                }
+                items.append(saved)
             } catch {
                 Self.logger.error("Preparing or saving a capture failed: \(String(describing: error), privacy: .public)")
                 errors.append(error)
             }
         }
+        let savedItems = items
+        let firstError = errors.first
+        await runOnSaveQueue {
+            if !savedItems.isEmpty {
+                Self.recordSavedReceipt(
+                    savedItems,
+                    reaction: reaction,
+                    method: method,
+                    in: targetStore,
+                    receiptLogProvider: receiptProvider
+                )
+            }
+            if let firstError {
+                Self.recordFailedReceipt(
+                    reaction: reaction,
+                    method: method,
+                    error: firstError,
+                    in: targetStore,
+                    receiptLogProvider: receiptProvider
+                )
+            }
+        }
         if !items.isEmpty {
-            recordSavedReceipt(items, reaction: reaction, method: method, in: targetStore)
             itemsDidChange()
             saveDidSucceed(reaction)
         }
         if let first = errors.first {
-            recordFailedReceipt(reaction: reaction, method: method, error: first, in: targetStore)
             saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
         }
         return items
     }
 
-    private func store(
+    private func dispatchOffMainStore(
         _ captures: [Capture],
         in targetStore: ItemStore,
         reaction: Reaction,
         method: Provenance.Method,
         application: SourceApplication?
-    ) -> [Item] {
+    ) -> Task<[Item], Never> {
+        let receiptProvider = self.receiptLogProvider
+        let box = PendingSaveResultBox()
+        saveQueue.async {
+            let outcome = Self.persist(
+                captures,
+                in: targetStore,
+                reaction: reaction,
+                method: method,
+                application: application,
+                receiptLogProvider: receiptProvider
+            )
+            box.complete(outcome)
+        }
+        return trackSave {
+            let outcome = await box.value()
+            self.deliverOutcome(outcome, captureCount: captures.count, reaction: reaction)
+            return outcome.items
+        }
+    }
+
+    private func storeOffMainActor(
+        _ captures: [Capture],
+        in targetStore: ItemStore,
+        reaction: Reaction,
+        method: Provenance.Method,
+        application: SourceApplication?
+    ) async -> [Item] {
+        let receiptProvider = self.receiptLogProvider
+        let outcome = await runOnSaveQueue {
+            Self.persist(
+                captures,
+                in: targetStore,
+                reaction: reaction,
+                method: method,
+                application: application,
+                receiptLogProvider: receiptProvider
+            )
+        }
+        deliverOutcome(outcome, captureCount: captures.count, reaction: reaction)
+        return outcome.items
+    }
+
+    private func deliverOutcome(_ outcome: SaveOutcome, captureCount: Int, reaction: Reaction) {
+        if !outcome.items.isEmpty {
+            itemsDidChange()
+            saveDidSucceed(reaction)
+        }
+        if let first = outcome.errors.first {
+            saveDidFail(SaveFailure(reaction: reaction, failedCount: outcome.errors.count, captureCount: captureCount, error: first))
+        }
+    }
+
+    private nonisolated static func persist(
+        _ captures: [Capture],
+        in targetStore: ItemStore,
+        reaction: Reaction,
+        method: Provenance.Method,
+        application: SourceApplication?,
+        receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog?
+    ) -> SaveOutcome {
         var items: [Item] = []
         var errors: [any Error] = []
         for capture in captures {
@@ -277,22 +435,58 @@ final class CaptureController {
             }
         }
         if !items.isEmpty {
-            recordSavedReceipt(items, reaction: reaction, method: method, in: targetStore)
-            itemsDidChange()
-            saveDidSucceed(reaction)
+            Self.recordSavedReceipt(
+                items,
+                reaction: reaction,
+                method: method,
+                in: targetStore,
+                receiptLogProvider: receiptLogProvider
+            )
         }
         if let first = errors.first {
-            recordFailedReceipt(reaction: reaction, method: method, error: first, in: targetStore)
-            saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
+            Self.recordFailedReceipt(
+                reaction: reaction,
+                method: method,
+                error: first,
+                in: targetStore,
+                receiptLogProvider: receiptLogProvider
+            )
         }
-        return items
+        return SaveOutcome(items: items, errors: errors)
     }
 
-    private func recordSavedReceipt(
+    private func runOnSaveQueue<Value: Sendable>(
+        _ work: @escaping @Sendable () -> Value
+    ) async -> Value {
+        let queue = saveQueue
+        return await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: work())
+            }
+        }
+    }
+
+    private func runOnSaveQueue<Value: Sendable>(
+        _ work: @escaping @Sendable () throws -> Value
+    ) async throws -> Value {
+        let queue = saveQueue
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    continuation.resume(returning: try work())
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private nonisolated static func recordSavedReceipt(
         _ items: [Item],
         reaction: Reaction,
         method: Provenance.Method,
-        in targetStore: ItemStore
+        in targetStore: ItemStore,
+        receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog?
     ) {
         guard let log = receiptLogProvider(targetStore.rootDirectory), let first = items.first else { return }
         let kind: String = switch first.payload {
@@ -322,11 +516,12 @@ final class CaptureController {
         )
     }
 
-    private func recordFailedReceipt(
+    private nonisolated static func recordFailedReceipt(
         reaction: Reaction,
         method: Provenance.Method,
         error: any Error,
-        in targetStore: ItemStore
+        in targetStore: ItemStore,
+        receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog?
     ) {
         guard let log = receiptLogProvider(targetStore.rootDirectory) else { return }
         log.append(

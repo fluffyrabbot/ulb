@@ -80,6 +80,7 @@ import LikeButtonCore
         #expect(!parts.history.isButtonVisible)
         #expect(parts.captureController.saveClipboard(clipboard, under: reaction) == .saved)
         #expect(parts.captureController.saveClipboard(clipboard, under: reaction) == .alreadySaved)
+        await parts.captureController.waitForPendingSaves()
         await parts.history.waitUntilShown()
         let items = parts.history.visibleItems
         #expect(items.count == 2)

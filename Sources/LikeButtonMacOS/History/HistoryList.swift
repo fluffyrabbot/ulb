@@ -257,13 +257,17 @@ struct ItemRow: View {
         case .image:
             ThumbnailView(
                 file: history.store.fileURL(of: item), loader: history.thumbnails, fills: true,
-                side: ThumbnailView.rowSide, modified: history.modificationDate(of: item)
+                side: ThumbnailView.rowSide, modified: history.modificationDate(of: item),
+                isDataless: history.isDataless(item),
+                bindingID: ItemLocator(itemID: item.id)?.bindingID
             )
             .clipShape(RoundedRectangle(cornerRadius: 3))
         case .file(let fileName):
             ThumbnailView(
                 file: history.store.fileURL(of: item), loader: history.thumbnails, fills: History.isVideo(fileName: fileName),
-                side: ThumbnailView.rowSide, modified: history.modificationDate(of: item)
+                side: ThumbnailView.rowSide, modified: history.modificationDate(of: item),
+                isDataless: history.isDataless(item),
+                bindingID: ItemLocator(itemID: item.id)?.bindingID
             )
             .clipShape(RoundedRectangle(cornerRadius: 3))
         case .link, .text:

@@ -747,37 +747,36 @@ package struct BrowserRequestDispatcher: Sendable {
                 )
                 return BrowserReply(ok: true)
             }
-            func record() throws -> [Item] {
-                try store.record(
-                    event.externalReaction, givenTo: event.subject, title: event.title,
-                    pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application,
-                    date: event.postedAt ?? Date(),
-                    captureID: captureID,
-                    reactionGeneration: crossGeneration ?? myGeneration
-                )
-            }
             (items, anchorItem, anchorFingerprint, wasSuperseded) = try await Self.waitingForDownloads {
                 () throws -> ([Item], Item?, ItemStore.PlaceholderFingerprint?, Bool) in
-                if needsAnchorFingerprint || ledger != nil {
-                    try VerifiedPath.ensureDirectory(store.rootDirectory, create: true)
-                    return try store.withStoreLock {
-                        if let ledger, let crossGeneration,
-                           try ledger.currentGeneration(
-                               storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
-                           ) != crossGeneration
-                        {
-                            return ([], nil, nil, true)
+                let recorded = try store.recordAtomically(
+                    event.externalReaction,
+                    givenTo: event.subject,
+                    title: event.title,
+                    pageURL: event.pageURL,
+                    pageTitle: event.pageTitle,
+                    copies: copies,
+                    application: application,
+                    date: event.postedAt ?? Date(),
+                    captureID: captureID,
+                    reactionGeneration: crossGeneration ?? myGeneration,
+                    shouldPublishUnderLock: {
+                        if let ledger, let crossGeneration {
+                            return try ledger.currentGeneration(
+                                storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+                            ) == crossGeneration
                         }
-                        let items = try record()
-                        let anchor = Self.preferredAnchor(among: items)
+                        return true
+                    },
+                    afterPublishUnderLock: { savedItems -> (Item?, ItemStore.PlaceholderFingerprint?) in
+                        let anchor = Self.preferredAnchor(among: savedItems)
                         let fingerprint = (needsAnchorFingerprint ? anchor : nil).flatMap {
                             try? store.placeholderFingerprint(of: $0)
                         }
-                        return (items, anchor, fingerprint, false)
+                        return (anchor, fingerprint)
                     }
-                }
-                let items = try record()
-                return (items, Self.preferredAnchor(among: items), nil, false)
+                )
+                return (recorded.items, recorded.outcome?.0, recorded.outcome?.1, recorded.wasSuperseded)
             }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
