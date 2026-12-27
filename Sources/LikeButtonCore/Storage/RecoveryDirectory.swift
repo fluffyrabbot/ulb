@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: MIT
+
+import Foundation
+
+/// Receipt stored alongside a file moved into a disclosed durable recovery directory on volumes
+/// that lack reliable Trash (e.g., SMB/NAS mounts or Windows volumes where Recycle Bin returns `nil`).
+public struct RecoveryEntryRecord: Codable, Sendable, Equatable, Identifiable {
+    public static let schemaVersion = 1
+
+    public var id: UUID { recoveryID }
+    public var schemaVersion: Int
+    public var recoveryID: UUID
+    public var bindingID: RootBindingID?
+    public var originalRootPath: String
+    public var relativeComponents: [String]
+    public var recoveredPayloadRelativePath: String
+    public var byteLength: Int64
+    public var rawSHA256: String
+    public var removedAt: Date
+
+    public var originalURL: URL {
+        var url = URL(fileURLWithPath: originalRootPath, isDirectory: true)
+        for comp in relativeComponents.dropLast() {
+            url = url.appending(path: comp, directoryHint: .isDirectory)
+        }
+        if let last = relativeComponents.last {
+            url = url.appending(path: last, directoryHint: .notDirectory)
+        }
+        return url
+    }
+}
+
+public enum RecoveryDirectoryError: Error, LocalizedError, Equatable, Sendable {
+    case invalidDirectory(String)
+    case overlapsProtectedDirectory(String)
+    case quotaExceeded(currentBytes: Int64, incomingBytes: Int64, quotaBytes: Int64)
+    case entryNotFound(UUID)
+    case originalDestinationOccupied(String)
+    case integrityCheckFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidDirectory(let path):
+            "Recovery directory '\(path)' is not a valid non-symlink local folder."
+        case .overlapsProtectedDirectory(let path):
+            "Recovery directory '\(path)' overlaps a store, library, or replica folder."
+        case .quotaExceeded(let current, let incoming, let quota):
+            "Recovery directory quota exceeded (\(current + incoming) bytes > \(quota) bytes). Free space or raise the quota before removing more files."
+        case .entryNotFound(let id):
+            "Recovery entry '\(id.uuidString)' was not found."
+        case .originalDestinationOccupied(let path):
+            "Cannot restore to '\(path)' because a file already exists there."
+        case .integrityCheckFailed(let detail):
+            "Recovery integrity verification failed: \(detail)"
+        }
+    }
+}
+
+/// Quota-bounded, disclosed durable recovery directory preserving relative folder hierarchy and
+/// explicit no-overwrite restore for volumes without reliable system Trash.
+public struct RecoveryDirectory: Sendable {
+    public static let defaultQuotaBytes: Int64 = 2 * 1024 * 1024 * 1024 // 2 GiB
+    public static let metadataFileName = ".ulb-recovery-meta.json"
+
+    public let rootDirectory: URL
+    public let quotaBytes: Int64
+
+    public init(rootDirectory: URL, quotaBytes: Int64 = RecoveryDirectory.defaultQuotaBytes) {
+        self.rootDirectory = rootDirectory
+        self.quotaBytes = max(1, quotaBytes)
+    }
+
+    /// Validates that `directory` is selectable, non-UNC, non-symlink, and non-overlapping with
+    /// any store, library, or replica root.
+    public static func validate(
+        directory: URL,
+        protectedRoots: [URL]
+    ) throws {
+        let rawPath = directory.nativePath
+        if RootBindingStore.isUNCPath(rawPath) || !StoreLocation.isSelectableDirectory(directory) {
+            throw RecoveryDirectoryError.invalidDirectory(rawPath)
+        }
+        for protected in protectedRoots {
+            if StoreLocation.directoriesOverlap(directory, protected) {
+                throw RecoveryDirectoryError.overlapsProtectedDirectory(rawPath)
+            }
+        }
+    }
+
+    /// Total bytes currently held inside the recovery directory across all recovery entries.
+    public func currentByteUsage() -> Int64 {
+        entries().reduce(0) { $0 + $1.byteLength }
+    }
+
+    /// Lists all restorable recovery entries currently stored in this recovery directory.
+    public func entries() -> [RecoveryEntryRecord] {
+        guard FileManager.default.fileExists(atPath: rootDirectory.nativePath),
+              let enumerator = FileManager.default.enumerator(
+                  at: rootDirectory,
+                  includingPropertiesForKeys: [.isRegularFileKey],
+                  options: []
+              )
+        else { return [] }
+        var results: [RecoveryEntryRecord] = []
+        for case let url as URL in enumerator {
+            guard url.lastPathComponent == Self.metadataFileName,
+                  !FileAvailability.isDataless(url),
+                  let data = try? VerifiedPath.localData(url, limit: 256 * 1024),
+                  let decoded = try? JSONDecoder().decode(RecoveryEntryRecord.self, from: data),
+                  decoded.schemaVersion == RecoveryEntryRecord.schemaVersion
+            else { continue }
+            results.append(decoded)
+        }
+        return results.sorted { $0.removedAt > $1.removedAt }
+    }
+
+    /// Moves `sourceURL` (preserving `relativeComponents` under `originalRootDirectory`) into the
+    /// quota-bounded recovery directory with SHA-256 verification before removing the source.
+    @discardableResult
+    public func moveToRecovery(
+        _ sourceURL: URL,
+        originalRootDirectory: URL,
+        relativeComponents: [String],
+        bindingID: RootBindingID?
+    ) throws -> RecoveryEntryRecord {
+        guard !relativeComponents.isEmpty,
+              relativeComponents.allSatisfy({ VerifiedPath.isComponent($0) && !$0.hasPrefix(".") })
+        else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        guard let sourceStat = SnapshotEntryCache.FileStat.of(sourceURL), !sourceStat.isDirectory else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        let incomingBytes = sourceStat.fingerprint.fileSize
+        let currentUsage = currentByteUsage()
+        guard currentUsage + incomingBytes <= quotaBytes else {
+            throw RecoveryDirectoryError.quotaExceeded(
+                currentBytes: currentUsage,
+                incomingBytes: incomingBytes,
+                quotaBytes: quotaBytes
+            )
+        }
+
+        let sourceData = try VerifiedPath.localData(sourceURL, limit: Int(min(Int64(Int.max), max(incomingBytes, 1024 * 1024))))
+        let sha256 = ContentDigest(of: sourceData).description
+
+        let recoveryID = UUID()
+        let scopeFolder = bindingID?.rawValue ?? "primary"
+        let bundleDir = rootDirectory
+            .appending(path: scopeFolder, directoryHint: .isDirectory)
+            .appending(path: recoveryID.uuidString.lowercased(), directoryHint: .isDirectory)
+        var destURL = bundleDir
+        for comp in relativeComponents.dropLast() {
+            destURL = destURL.appending(path: comp, directoryHint: .isDirectory)
+        }
+        let payloadDir = destURL
+        destURL = payloadDir.appending(path: relativeComponents.last!, directoryHint: .notDirectory)
+
+        try VerifiedPath.ensureDirectory(payloadDir, create: true)
+        try VerifiedPath.write(sourceData, to: destURL)
+        // Verify written recovery bytes match before unlinking original!
+        let verifyData = try VerifiedPath.localData(destURL, limit: max(sourceData.count + 1, 1024))
+        guard ContentDigest(of: verifyData).description == sha256 else {
+            try? FileManager.default.removeItem(at: bundleDir)
+            throw RecoveryDirectoryError.integrityCheckFailed("Recovered copy SHA-256 mismatch.")
+        }
+
+        let record = RecoveryEntryRecord(
+            schemaVersion: RecoveryEntryRecord.schemaVersion,
+            recoveryID: recoveryID,
+            bindingID: bindingID,
+            originalRootPath: StoreLocation.comparablePath(of: originalRootDirectory.standardizedFileURL),
+            relativeComponents: relativeComponents,
+            recoveredPayloadRelativePath: ([scopeFolder, recoveryID.uuidString.lowercased()] + relativeComponents).joined(separator: "/"),
+            byteLength: Int64(sourceData.count),
+            rawSHA256: sha256,
+            removedAt: Date()
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let metaURL = bundleDir.appending(path: Self.metadataFileName, directoryHint: .notDirectory)
+        try VerifiedPath.write(try encoder.encode(record), to: metaURL)
+
+        // Safe to remove source only after recovery payload + metadata receipt are verified on disk.
+        try FileManager.default.removeItem(at: sourceURL)
+        return record
+    }
+
+    /// Restores a recovered entry back to its original path via native atomic no-replace placement
+    /// (`renameWithoutReplacing` / never overwriting an existing file at the destination).
+    @discardableResult
+    public func restore(recoveryID: UUID) throws -> URL {
+        guard let record = entries().first(where: { $0.recoveryID == recoveryID }) else {
+            throw RecoveryDirectoryError.entryNotFound(recoveryID)
+        }
+        let payloadURL = rootDirectory.appending(path: record.recoveredPayloadRelativePath, directoryHint: .notDirectory)
+        let data = try VerifiedPath.localData(payloadURL, limit: Int(max(record.byteLength + 1, 1024)))
+        guard ContentDigest(of: data).description == record.rawSHA256 else {
+            throw RecoveryDirectoryError.integrityCheckFailed("Stored recovery file failed SHA-256 check.")
+        }
+        let targetURL = record.originalURL
+        try VerifiedPath.ensureDirectory(targetURL.deletingLastPathComponent(), create: true)
+        if FileManager.default.fileExists(atPath: targetURL.nativePath) {
+            throw RecoveryDirectoryError.originalDestinationOccupied(targetURL.nativePath)
+        }
+        let tempStage = targetURL.deletingLastPathComponent()
+            .appending(path: "\(ReplicaDeliveryEngine.stagingPrefix)restore-\(recoveryID.uuidString.lowercased())", directoryHint: .notDirectory)
+        try VerifiedPath.write(data, to: tempStage)
+        do {
+            try FileManager.default.renameWithoutReplacing(tempStage, to: targetURL)
+        } catch let posix as POSIXError where posix.code == .EEXIST {
+            try? FileManager.default.removeItem(at: tempStage)
+            throw RecoveryDirectoryError.originalDestinationOccupied(targetURL.nativePath)
+        } catch {
+            try? FileManager.default.removeItem(at: tempStage)
+            throw error
+        }
+        let bundleDir = rootDirectory
+            .appending(path: record.bindingID?.rawValue ?? "primary", directoryHint: .isDirectory)
+            .appending(path: record.recoveryID.uuidString.lowercased(), directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: bundleDir)
+        return targetURL
+    }
+}

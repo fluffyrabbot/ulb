@@ -162,7 +162,7 @@ final class StoreWatcher {
     }
 
     private nonisolated static let internalComponents: Set<Substring> = [
-        ".DS_Store", ".incoming", ".store.lock", ".preparing", ".moving",
+        ".DS_Store", ".incoming", ".store.lock", ".preparing", ".moving", ".ulb-lifecycle",
     ]
 
     nonisolated static func classify(_ paths: [String], rootPaths: [String]) -> Changes {

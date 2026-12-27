@@ -115,6 +115,12 @@ package struct ExternalReactionLedger: Sendable {
             captures, method: method, externalReaction: external, application: application, date: date
         ) { staged in
             try lock.withLock {
+                let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
+                // An active migrated capture still counts as on record even when its external drive is offline.
+                if lifecycle.hasActiveExternalRecord(external: external, subject: subject) {
+                    return []
+                }
+                try? lifecycle.supersedePendingWithdrawals(external: external, subject: subject)
                 let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
                 guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
                 return try publish(staged, in: reaction, subject: subject, isOwnedRecord: method != .archiveImport)
@@ -176,6 +182,11 @@ package struct ExternalReactionLedger: Sendable {
     }
 
     func isOnRecord(_ subject: ExternalReaction.Subject, of external: ExternalReaction) -> Bool {
+        if CaptureLifecycleStore(storeRootDirectory: rootDirectory)
+            .hasActiveExternalRecord(external: external, subject: subject)
+        {
+            return true
+        }
         guard let reaction = reaction(holding: external) else { return false }
         return !files(under: reaction, recording: subject, of: external).isEmpty
     }
@@ -183,12 +194,14 @@ package struct ExternalReactionLedger: Sendable {
     /// Returns all canonical subject keys currently recorded under `external` without opening
     /// dataless cloud files or duplicating keys across multi-file posts.
     func recordedSubjectKeys(of external: ExternalReaction) -> [String] {
-        guard let reaction = reaction(holding: external) else { return [] }
+        var keys: Set<String> = Set(
+            CaptureLifecycleStore(storeRootDirectory: rootDirectory).activeExternalSubjectKeys(of: external)
+        )
+        guard let reaction = reaction(holding: external) else { return keys.sorted() }
         let uncached = reconcile(under: reaction, of: external)
         let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
         let (_, cached) = snapshotCache.externalEntries(for: folderKey)
-        var keys: Set<String> = []
-        keys.reserveCapacity(cached.count + uncached.count)
+        keys.reserveCapacity(keys.count + cached.count + uncached.count)
         for entry in cached.values {
             if let key = entry.subjectKey, !key.isEmpty {
                 keys.insert(key)
@@ -212,12 +225,17 @@ package struct ExternalReactionLedger: Sendable {
     ) throws -> (removedCount: Int, removedUUIDs: [UUID]) {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
-            guard let reaction = try reactionToWithdrawFrom(holding: external) else { return (0, []) }
+            let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
+            let queuedRemote = (try? lifecycle.markExternalRecordsPendingWithdrawal(external: external, subject: subject)) ?? []
+            var removedUUIDs: [UUID] = queuedRemote.compactMap(\.itemUUID)
+            var removedCount = queuedRemote.count
+
+            guard let reaction = try reactionToWithdrawFrom(holding: external) else {
+                return (removedCount, removedUUIDs)
+            }
             let matchedFiles = files(under: reaction, recording: subject, of: external, ownedOnly: true)
             var removedNames: [String] = []
-            var removedUUIDs: [UUID] = []
             removedNames.reserveCapacity(matchedFiles.count)
-            removedUUIDs.reserveCapacity(matchedFiles.count)
             for file in matchedFiles {
                 if let uuid = StoreCodec.readRecord(of: file)?.itemUUID {
                     removedUUIDs.append(uuid)
@@ -232,7 +250,8 @@ package struct ExternalReactionLedger: Sendable {
                 )
                 snapshotCache.removeExternalEntries(fileNames: removedNames, in: folderKey)
             }
-            return (matchedFiles.count, removedUUIDs)
+            removedCount += matchedFiles.count
+            return (removedCount, removedUUIDs)
         }
     }
 

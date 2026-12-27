@@ -456,6 +456,9 @@ public protocol StoreIndexing: Sendable {
         rootCoverages: [RootCoverage],
         explicitRemovals: Set<ItemID>
     ) async throws
+    /// Reconciles old-to-new occurrence mappings after moves or migrations so derived indexes
+    /// (`enrichment.sqlite`) transfer OCR, link text, embeddings, and transcripts without re-indexing.
+    func reconcileOccurrences(_ mappings: [OccurrenceMapping], of store: ItemStore) async throws
     /// Stops indexing until `resume`, as while an import writes many items at once.
     func pause() async
     func resume() async
@@ -480,6 +483,8 @@ extension StoreIndexing {
         guard primaryComplete && allMountedComplete else { return }
         try await update(snapshot, of: store)
     }
+
+    public func reconcileOccurrences(_ mappings: [OccurrenceMapping], of store: ItemStore) async throws {}
 
     public func refreshPolicy() async {}
     public var currentStatus: StoreIndexStatus { get async { .idle } }

@@ -38,12 +38,70 @@ struct HistoryUndoStack: Equatable, Sendable {
 
     private(set) var undoableChanges: [Change] = []
     private(set) var redoableChanges: [Change] = []
+    /// Inverses targeting an item on a currently offline mounted root, preserved cleanly
+    /// until the root reconnects rather than discarded or misapplied.
+    private(set) var pendingOfflineReversals: [Change] = []
+    /// Last-known physical file version per item ID recorded during rebasing so reversal can
+    /// verify occurrence identity before reversing a migrated item.
+    private(set) var expectedFileVersions: [ItemID: PhysicalFileVersion] = [:]
 
     /// Keeps a change a command made for Undo. A new change leaves nothing to make again.
     mutating func record(_ change: Change?) {
         guard let change else { return }
         undoableChanges.append(change)
         redoableChanges = []
+    }
+
+    /// Rebases all undo, redo, and pending offline entries across old-to-new `OccurrenceMapping`s
+    /// (emitted by migration or cross-root relocation) while recording expected destination file
+    /// versions for occurrence-identity verification before reversal.
+    mutating func rebase(using mappings: [OccurrenceMapping]) {
+        guard !mappings.isEmpty else { return }
+        let byOldID = Dictionary(
+            mappings.map { ($0.oldLocator.itemID, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        for mapping in mappings {
+            if let version = mapping.newFileVersion {
+                expectedFileVersions[mapping.newLocator.itemID] = version
+            }
+        }
+        undoableChanges = undoableChanges.map { $0.rebased(using: byOldID) }
+        redoableChanges = redoableChanges.map { $0.rebased(using: byOldID) }
+        pendingOfflineReversals = pendingOfflineReversals.map { $0.rebased(using: byOldID) }
+    }
+
+    /// Preserves an undo change whose target root is currently offline so it is neither lost nor
+    /// blindly executed against a missing mount.
+    mutating func deferOfflineReversal(_ change: Change) {
+        pendingOfflineReversals.append(change)
+    }
+
+    /// Verifies that `item` still matches its rebased physical occurrence identity before reversal.
+    func verifiesOccurrenceIdentity(
+        of item: Item,
+        currentVersion: PhysicalFileVersion?
+    ) -> Bool {
+        guard let expected = expectedFileVersions[item.id] else { return true }
+        guard let currentVersion else { return false }
+        return expected.matchesContentIdentity(of: currentVersion)
+    }
+
+    /// Reclaims deferred offline reversals whose roots are now available back onto the undo stack.
+    mutating func reclaimAvailableOfflineReversals(isRootAvailable: (Item) -> Bool) -> Int {
+        guard !pendingOfflineReversals.isEmpty else { return 0 }
+        var stillOffline: [Change] = []
+        var reclaimed = 0
+        for change in pendingOfflineReversals {
+            if change.referencedItems.allSatisfy(isRootAvailable) {
+                undoableChanges.append(change)
+                reclaimed += 1
+            } else {
+                stillOffline.append(change)
+            }
+        }
+        pendingOfflineReversals = stillOffline
+        return reclaimed
     }
 
     mutating func popUndo() -> Change? {
@@ -65,6 +123,8 @@ struct HistoryUndoStack: Equatable, Sendable {
     mutating func clear() {
         undoableChanges = []
         redoableChanges = []
+        pendingOfflineReversals = []
+        expectedFileVersions = [:]
     }
 
     /// What Undo would take back, as a menu would name the command; nil when empty.
@@ -129,6 +189,42 @@ extension HistoryUndoStack.Change {
             items.reversed().map { (.trash($0), .copies([$0])) }
         case .several(let changes):
             changes.reversed().flatMap(\.reversalSteps)
+        }
+    }
+
+    var referencedItems: [Item] {
+        switch self {
+        case .moves(let moves): moves.map(\.item)
+        case .removals(let removals): removals.map(\.item)
+        case .restorations(let items), .copies(let items): items
+        case .several(let changes): changes.flatMap(\.referencedItems)
+        }
+    }
+
+    func rebased(using mappingsByOldID: [ItemID: OccurrenceMapping]) -> Self {
+        func rebaseItem(_ item: Item) -> Item {
+            guard let mapping = mappingsByOldID[item.id] else { return item }
+            return Item(
+                id: mapping.newLocator.itemID,
+                reactionIdentifier: item.reactionIdentifier,
+                payload: item.payload,
+                provenance: item.provenance,
+                captureDate: item.captureDate,
+                sidecar: item.sidecar,
+                finderTags: item.finderTags
+            )
+        }
+        switch self {
+        case .moves(let moves):
+            return .moves(moves.map { .init(item: rebaseItem($0.item), previousReactionIdentifier: $0.previousReactionIdentifier) })
+        case .removals(let removals):
+            return .removals(removals.map { .init(item: rebaseItem($0.item), trashed: $0.trashed) })
+        case .restorations(let items):
+            return .restorations(items.map(rebaseItem))
+        case .copies(let items):
+            return .copies(items.map(rebaseItem))
+        case .several(let changes):
+            return .several(changes.map { $0.rebased(using: mappingsByOldID) })
         }
     }
 }
