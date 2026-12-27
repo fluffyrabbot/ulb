@@ -20,6 +20,7 @@ struct ReplicaSetupSheet: View {
     @State private var useManagedSubfolder = true
     @State private var managedSubfolderName = ReplicaScope.defaultManagedSubdirectoryName
     @State private var metadataMode: ReplicaMetadataMode = .nativeXattr
+    @State private var autoReplicateOnCapture = false
     @State private var errorMessage: String?
 
     private var nonExternalReactions: [Reaction] {
@@ -119,7 +120,8 @@ struct ReplicaSetupSheet: View {
                             }
                         }
 
-                        Text("Applies only to newly finalized captures after activation. Pre-existing items are never auto-swept without an explicit backfill.")
+                        Toggle("Auto-replicate newly finalized captures", isOn: $autoReplicateOnCapture)
+                        Text("Opt-in event-driven sync: runs after captures finish or when this drive reconnects (zero background polling). Pre-existing items are never auto-swept without an explicit backfill.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -215,7 +217,8 @@ struct ReplicaSetupSheet: View {
                 reactionID: reactionID,
                 primaryStoreDirectory: store.rootDirectory,
                 scope: scope,
-                metadataMode: metadataMode
+                metadataMode: metadataMode,
+                autoReplicateOnCapture: autoReplicateOnCapture
             )
             onConfigured()
             dismiss()

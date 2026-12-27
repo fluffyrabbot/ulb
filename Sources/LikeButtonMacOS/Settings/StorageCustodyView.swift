@@ -22,6 +22,9 @@ struct StorageCustodyView: View {
     @State private var mountedLibraries: [LibraryRootRecord] = []
     @State private var configuredReplicas: [ReplicaBindingRecord] = []
     @State private var replicaCounts: [RootBindingID: Int] = [:]
+    @State private var driftReports: [RootBindingID: ReplicaDriftReport] = [:]
+    @State private var verifyingReplicaIDs: Set<RootBindingID> = []
+    @State private var repairingReplicaIDs: Set<RootBindingID> = []
     @State private var isLoading = false
     @State private var isShowingAdoptSheet = false
     @State private var isShowingReplicaSheet = false
@@ -120,21 +123,43 @@ struct StorageCustodyView: View {
                 }
             } else {
                 ForEach(configuredReplicas) { replica in
+                    let isVerifying = verifyingReplicaIDs.contains(replica.bindingID)
+                    let isRepairing = repairingReplicaIDs.contains(replica.bindingID)
+                    let drift = driftReports[replica.bindingID]
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Label(replica.destinationRootDirectory.lastPathComponent, systemImage: "externaldrive.badge.checkmark")
                                 .fontWeight(.medium)
-                            Text(replica.retiresPrimaryAfterCommit ? "Migration" : "Replica")
+                            Text("Replica")
                                 .font(.caption2)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Color.secondary.opacity(0.15), in: Capsule())
+                            if replica.autoReplicateOnCapture {
+                                Text("Auto-sync")
+                                    .font(.caption2)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.accentColor.opacity(0.15), in: Capsule())
+                            }
                             Spacer()
+                            Button(isVerifying ? "Verifying…" : "Verify") {
+                                verifyReplica(replica)
+                            }
+                            .controlSize(.small)
+                            .disabled(isVerifying || isRepairing)
+                            if let drift, drift.needsRepair {
+                                Button(isRepairing ? "Repairing…" : "Repair") {
+                                    repairReplica(replica)
+                                }
+                                .controlSize(.small)
+                                .disabled(replica.isPaused || isVerifying || isRepairing)
+                            }
                             Button("Sync Now") {
                                 syncReplica(replica)
                             }
                             .controlSize(.small)
-                            .disabled(replica.isPaused)
+                            .disabled(replica.isPaused || isRepairing)
                             Button(replica.isPaused ? "Resume" : "Pause") {
                                 togglePauseReplica(replica)
                             }
@@ -152,6 +177,19 @@ struct StorageCustodyView: View {
                         Text("\(committed) delivered \(committed == 1 ? "copy" : "copies") (last sync) · \(replica.scope.displayDescription) · \(replica.metadataMode.rawValue)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        Toggle(
+                            "Auto-replicate newly finalized captures (event-driven, zero polling)",
+                            isOn: Binding(
+                                get: { replica.autoReplicateOnCapture },
+                                set: { newValue in toggleAutoReplicate(replica, enabled: newValue) }
+                            )
+                        )
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        if let drift {
+                            driftStatusView(drift)
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -197,6 +235,115 @@ struct StorageCustodyView: View {
         } catch {
             rebuildNotice = error.localizedDescription
         }
+    }
+
+    private func toggleAutoReplicate(_ replica: ReplicaBindingRecord, enabled: Bool) {
+        do {
+            _ = try bindingStore.updateReplica(bindingID: replica.bindingID, autoReplicateOnCapture: enabled)
+            rebuildNotice = enabled
+                ? "Enabled event-driven auto-replication for '\(replica.destinationRootDirectory.lastPathComponent)'."
+                : "Disabled auto-replication for '\(replica.destinationRootDirectory.lastPathComponent)'."
+            refresh()
+        } catch {
+            rebuildNotice = error.localizedDescription
+        }
+    }
+
+    private func verifyReplica(_ replica: ReplicaBindingRecord) {
+        let store = storeProvider()
+        let journal = self.replicaJournal
+        let pendingQueue = PendingMediaQueue.defaultQueue(for: store.rootDirectory)
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let pendingIDs = Set(
+            (pendingQueue?.jobs() ?? [])
+                .filter { $0.storePath == storePath }
+                .map(\.placeholderItemIdentifier)
+        )
+        verifyingReplicaIDs.insert(replica.bindingID)
+        Task.detached(priority: .userInitiated) {
+            let drift = ReplicaDeliveryEngine.verifyDrift(
+                for: store,
+                binding: replica,
+                journal: journal,
+                pendingItemIDs: pendingIDs
+            )
+            await MainActor.run {
+                self.verifyingReplicaIDs.remove(replica.bindingID)
+                self.driftReports[replica.bindingID] = drift
+                self.rebuildNotice = Self.driftSummaryLine(drift)
+            }
+        }
+    }
+
+    private func repairReplica(_ replica: ReplicaBindingRecord) {
+        let store = storeProvider()
+        let journal = self.replicaJournal
+        let pendingQueue = PendingMediaQueue.defaultQueue(for: store.rootDirectory)
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let pendingIDs = Set(
+            (pendingQueue?.jobs() ?? [])
+                .filter { $0.storePath == storePath }
+                .map(\.placeholderItemIdentifier)
+        )
+        repairingReplicaIDs.insert(replica.bindingID)
+        Task.detached(priority: .userInitiated) {
+            let repairReport = ReplicaDeliveryEngine.repair(
+                for: store,
+                binding: replica,
+                journal: journal,
+                pendingItemIDs: pendingIDs
+            )
+            let updatedDrift = ReplicaDeliveryEngine.verifyDrift(
+                for: store,
+                binding: replica,
+                journal: journal,
+                pendingItemIDs: pendingIDs
+            )
+            await MainActor.run {
+                self.repairingReplicaIDs.remove(replica.bindingID)
+                self.driftReports[replica.bindingID] = updatedDrift
+                var summary = "Replica repair: \(repairReport.totalRepairedCount) repaired, \(repairReport.failedCount) failed."
+                if !repairReport.preservedDriftedFiles.isEmpty {
+                    summary += " Kept \(repairReport.preservedDriftedFiles.count) modified \(repairReport.preservedDriftedFiles.count == 1 ? "file" : "files") untouched."
+                }
+                self.rebuildNotice = summary
+                self.refresh()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func driftStatusView(_ drift: ReplicaDriftReport) -> some View {
+        if !drift.isDestinationReachable || drift.volumeMismatch {
+            Label(drift.errorMessage ?? "Replica destination is offline.", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
+        } else if drift.isHealthy {
+            let datalessSuffix = drift.datalessCount > 0 ? " · \(drift.datalessCount) cloud-evicted skipped" : ""
+            Label("Verified live SHA-256: \(drift.verifiedCount) matching\(datalessSuffix)", systemImage: "checkmark.seal.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+        } else {
+            Label(Self.driftSummaryLine(drift), systemImage: "exclamationmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+        }
+    }
+
+    static func driftSummaryLine(_ drift: ReplicaDriftReport) -> String {
+        if !drift.isDestinationReachable || drift.volumeMismatch {
+            return drift.errorMessage ?? "Replica destination is offline."
+        }
+        if drift.isHealthy {
+            return "Verified \(drift.verifiedCount) replica \(drift.verifiedCount == 1 ? "copy" : "copies") with matching SHA-256."
+        }
+        var parts: [String] = []
+        if drift.verifiedCount > 0 { parts.append("\(drift.verifiedCount) verified") }
+        if drift.missingCount > 0 { parts.append("\(drift.missingCount) missing") }
+        if drift.changedCount > 0 { parts.append("\(drift.changedCount) changed") }
+        if drift.pendingCount > 0 { parts.append("\(drift.pendingCount) pending") }
+        if drift.datalessCount > 0 { parts.append("\(drift.datalessCount) cloud-evicted skipped") }
+        return "Live drift check: \(parts.joined(separator: " · "))."
     }
 
     private func detachReplica(_ replica: ReplicaBindingRecord) {

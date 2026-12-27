@@ -130,6 +130,7 @@ final class ApplicationParts {
 
         captureController.itemsDidChange = { [weak self] in
             self?.requestStoreReload(preparing: false)
+            self?.session.notifyCaptureCompletedForReplication()
         }
         captureController.clipboardOrigin = { [clipboardOrigin] pasteboard in
             clipboardOrigin.origin(of: pasteboard)
@@ -243,6 +244,7 @@ final class ApplicationParts {
         guard announcement.storePath == NativeMessagingHost.storePath(of: store.rootDirectory) else { return }
         // The host may have made a reaction for what it stored, as for the first like on record.
         requestStoreReload(preparing: true, confirming: announcement.reactionIdentifier)
+        session.notifyCaptureCompletedForReplication(reactionID: announcement.reactionIdentifier)
     }
 
     /// Reads the rates again after the host counted, where they have been read at all.

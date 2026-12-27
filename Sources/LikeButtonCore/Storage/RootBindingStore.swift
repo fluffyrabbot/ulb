@@ -325,7 +325,8 @@ public final class RootBindingStore: Sendable {
         additionalProtectedRoots: [URL] = [],
         scope: ReplicaScope = .default,
         metadataMode: ReplicaMetadataMode? = nil,
-        activatedAt: Date = Date()
+        activatedAt: Date = Date(),
+        autoReplicateOnCapture: Bool = false
     ) throws -> (record: ReplicaBindingRecord, capabilities: ReplicaTargetCapabilities) {
         guard let storeID else { throw RootBindingError.storeIdentityRequired }
         guard scope.isValid else {
@@ -383,6 +384,7 @@ public final class RootBindingStore: Sendable {
                 supportsReliableTrash: capabilities.supportsReliableTrash,
                 activatedAt: activatedAt,
                 isPaused: false,
+                autoReplicateOnCapture: autoReplicateOnCapture,
                 retiresPrimaryAfterCommit: false
             )
             document.replicas.append(created)
@@ -391,11 +393,15 @@ public final class RootBindingStore: Sendable {
         return (record, capabilities)
     }
 
-    /// Updates mutable configuration on an existing replica binding, incrementing `generation`.
+    /// Updates mutable configuration on an existing replica binding.
+    /// Structural changes (`metadataMode`, `retiresPrimaryAfterCommit`, `recoveryDirectoryPath`)
+    /// increment `generation`; operational toggles (`isPaused`, `autoReplicateOnCapture`) do not
+    /// invalidate previously committed replica ledger entries.
     @discardableResult
     public func updateReplica(
         bindingID: RootBindingID,
         isPaused: Bool? = nil,
+        autoReplicateOnCapture: Bool? = nil,
         metadataMode: ReplicaMetadataMode? = nil,
         retiresPrimaryAfterCommit: Bool? = nil,
         recoveryDirectoryPath: String?? = nil
@@ -405,16 +411,33 @@ public final class RootBindingStore: Sendable {
                 throw RootBindingError.bindingNotFound(bindingID)
             }
             var updated = document.replicas[index]
+            var structuralChange = false
             if let isPaused { updated.isPaused = isPaused }
+            if let autoReplicateOnCapture { updated.autoReplicateOnCapture = autoReplicateOnCapture }
             if let metadataMode {
                 if metadataMode == .nativeXattr && !updated.supportsExtendedAttributes {
                     throw ReplicaDeliveryError.companionUnsupportedOnFilesystem
                 }
-                updated.metadataMode = metadataMode
+                if updated.metadataMode != metadataMode {
+                    updated.metadataMode = metadataMode
+                    structuralChange = true
+                }
             }
-            if let retiresPrimaryAfterCommit { updated.retiresPrimaryAfterCommit = retiresPrimaryAfterCommit }
-            if let recoveryDirectoryPath { updated.recoveryDirectoryPath = recoveryDirectoryPath }
-            updated.generation &+= 1
+            if let retiresPrimaryAfterCommit {
+                if updated.retiresPrimaryAfterCommit != retiresPrimaryAfterCommit {
+                    updated.retiresPrimaryAfterCommit = retiresPrimaryAfterCommit
+                    structuralChange = true
+                }
+            }
+            if let recoveryDirectoryPath {
+                if updated.recoveryDirectoryPath != recoveryDirectoryPath {
+                    updated.recoveryDirectoryPath = recoveryDirectoryPath
+                    structuralChange = true
+                }
+            }
+            if structuralChange {
+                updated.generation &+= 1
+            }
             document.replicas[index] = updated
             return updated
         }

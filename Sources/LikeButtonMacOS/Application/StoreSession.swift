@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import Foundation
 import LikeButtonCore
 import LikeButtonHost
@@ -21,6 +22,8 @@ final class StoreSession {
     private var mountedWatchers: [RootBindingID: StoreWatcher] = [:]
     private var preparation: Task<Void, Never>?
     private var media: MediaArchiveCoordinator?
+    private var replicaAutoSync: ReplicaAutoSyncCoordinator?
+    private var mountObserver: (any NSObjectProtocol)?
     private var pauseCount = 0
     private var reactionEditCount = 0
     private var reloadAfterEdit = false
@@ -75,6 +78,22 @@ final class StoreSession {
                 for mounted in self.mountedWatchers.values { mounted.pause() }
             }
             if self.watcher == nil { Self.logger.error("The store directory could not be watched for changes.") }
+            if !StoreCatalogCache.isTemporaryDirectoryPath(
+                StoreLocation.comparablePath(of: store.rootDirectory.resolvingSymlinksInPath()),
+                environment: ProcessInfo.processInfo.environment
+            ) {
+                self.replicaAutoSync = ReplicaAutoSyncCoordinator(store: store)
+                self.mountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.didMountNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] notification in
+                    let mountedURL = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
+                    Task { @MainActor [weak self] in
+                        self?.notifyVolumeMountedForReplication(volumeURL: mountedURL)
+                    }
+                }
+            }
             if let queue = PendingMediaQueue.defaultQueue(for: store.rootDirectory) {
                 self.media = MediaArchiveCoordinator(
                     queue: queue,
@@ -82,6 +101,7 @@ final class StoreSession {
                     onItemsDidChange: { [weak self] _, reaction in
                         Task { @MainActor [weak self] in
                             self?.requestReload(preparing: true, confirming: reaction.id)
+                            self?.notifyCaptureCompletedForReplication(reactionID: reaction.id, upgraded: true)
                         }
                     },
                     receiptLog: CaptureReceiptLog.defaultLog(for: store.rootDirectory)
@@ -209,6 +229,23 @@ final class StoreSession {
         Task { await media.retryNow(jobID: jobID, storePath: path) }
     }
 
+    /// Schedules an opt-in, event-driven debounced replica delivery pass after a finalized capture
+    /// or deferred media upgrade (zero background polling).
+    func notifyCaptureCompletedForReplication(reactionID: ReactionID? = nil, upgraded: Bool = false) {
+        guard !isStopped, let replicaAutoSync else { return }
+        let trigger: ReplicaAutoSyncCoordinator.Trigger = upgraded
+            ? .mediaUpgraded(reactionID: reactionID)
+            : .captureCompleted(reactionID: reactionID)
+        Task { await replicaAutoSync.notify(trigger) }
+    }
+
+    /// Schedules an opt-in, event-driven debounced replica delivery pass when an external volume mounts.
+    func notifyVolumeMountedForReplication(volumeURL: URL? = nil) {
+        guard !isStopped, let replicaAutoSync else { return }
+        let path = volumeURL?.nativePath
+        Task { await replicaAutoSync.notify(.volumeMounted(volumePath: path)) }
+    }
+
     func pauseWatcher() {
         guard !isStopped else { return }
         pauseCount += 1
@@ -263,6 +300,12 @@ final class StoreSession {
         mountedWatchers.removeAll()
         if let media { Task { await media.stop() } }
         media = nil
+        if let mountObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(mountObserver)
+            self.mountObserver = nil
+        }
+        if let replicaAutoSync { Task { await replicaAutoSync.stop() } }
+        replicaAutoSync = nil
         let coordinator = self.coordinator
         let preparation = self.preparation
         enqueueIndexWork { indexing in

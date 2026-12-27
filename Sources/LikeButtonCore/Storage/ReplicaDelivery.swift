@@ -83,6 +83,8 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
     /// unless the user explicitly runs a dry-run backfill plan.
     public var activatedAt: Date
     public var isPaused: Bool
+    /// Opt-in event-driven auto-replication after finalized captures or volume mount (default `false`; zero polling).
+    public var autoReplicateOnCapture: Bool
     /// Always `false` for `M3a` verified replica delivery (canonical primary copy retained).
     /// Explicitly opted in for `M3b` migration mode.
     public var retiresPrimaryAfterCommit: Bool
@@ -110,6 +112,7 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
         supportsReliableTrash: Bool = true,
         activatedAt: Date = Date(),
         isPaused: Bool = false,
+        autoReplicateOnCapture: Bool = false,
         retiresPrimaryAfterCommit: Bool = false,
         recoveryDirectoryPath: String? = nil
     ) {
@@ -125,8 +128,34 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
         self.supportsReliableTrash = supportsReliableTrash
         self.activatedAt = activatedAt
         self.isPaused = isPaused
+        self.autoReplicateOnCapture = autoReplicateOnCapture
         self.retiresPrimaryAfterCommit = retiresPrimaryAfterCommit
         self.recoveryDirectoryPath = recoveryDirectoryPath
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case bindingID, generation, storeID, reactionID, destinationPath, scope, metadataMode
+        case volumeIdentity, supportsExtendedAttributes, supportsReliableTrash, activatedAt
+        case isPaused, autoReplicateOnCapture, retiresPrimaryAfterCommit, recoveryDirectoryPath
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        bindingID = try container.decode(RootBindingID.self, forKey: .bindingID)
+        generation = max(1, try container.decode(UInt64.self, forKey: .generation))
+        storeID = try container.decode(StoreID.self, forKey: .storeID)
+        reactionID = try container.decode(ReactionID.self, forKey: .reactionID)
+        destinationPath = try container.decode(String.self, forKey: .destinationPath)
+        scope = try container.decode(ReplicaScope.self, forKey: .scope)
+        metadataMode = try container.decode(ReplicaMetadataMode.self, forKey: .metadataMode)
+        volumeIdentity = try container.decodeIfPresent(PhysicalVolumeIdentity.self, forKey: .volumeIdentity)
+        supportsExtendedAttributes = try container.decode(Bool.self, forKey: .supportsExtendedAttributes)
+        supportsReliableTrash = try container.decode(Bool.self, forKey: .supportsReliableTrash)
+        activatedAt = try container.decode(Date.self, forKey: .activatedAt)
+        isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
+        autoReplicateOnCapture = try container.decodeIfPresent(Bool.self, forKey: .autoReplicateOnCapture) ?? false
+        retiresPrimaryAfterCommit = try container.decodeIfPresent(Bool.self, forKey: .retiresPrimaryAfterCommit) ?? false
+        recoveryDirectoryPath = try container.decodeIfPresent(String.self, forKey: .recoveryDirectoryPath)
     }
 }
 
@@ -368,6 +397,16 @@ public final class ReplicaJournalStore: Sendable {
         }
     }
 
+    public func upsertLedgerEntry(_ entry: ReplicaLedgerEntry) throws {
+        try withLockedDocument { doc in
+            if let index = doc.ledger.firstIndex(where: { $0.id == entry.id }) {
+                doc.ledger[index] = entry
+            } else {
+                doc.ledger.append(entry)
+            }
+        }
+    }
+
     private func readDocumentThrowing() throws -> StorageDocument {
         do {
             let data = try VerifiedPath.localData(file, limit: Self.maximumDocumentBytes)
@@ -478,6 +517,173 @@ public struct ReplicaDeliveryReport: Codable, Sendable, Equatable {
         self.reconciledInterruptedCount = reconciledInterruptedCount
         self.cleanedStagingCount = cleanedStagingCount
         self.skippedCount = skippedCount
+        self.failedCount = failedCount
+        self.failureReasons = failureReasons
+    }
+}
+
+/// Live comparison state between one primary archive item and its replica destination copy.
+public enum ReplicaDriftStatus: String, Codable, Sendable, Equatable, CaseIterable {
+    case verified
+    case missing
+    case changed
+    case pending
+    case dataless
+    case offline
+}
+
+/// One live drift verification finding for a replica binding.
+public struct ReplicaDriftEntry: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(sourceIdentityKey)|\(destinationFileName ?? "")" }
+    public let sourceItemID: ItemID
+    public let sourceIdentityKey: String
+    public let destinationFileName: String?
+    public let status: ReplicaDriftStatus
+    public let detail: String?
+    public let expectedSHA256: String?
+    public let actualDestinationSHA256: String?
+    public let companionMissing: Bool
+
+    public init(
+        sourceItemID: ItemID,
+        sourceIdentityKey: String,
+        destinationFileName: String? = nil,
+        status: ReplicaDriftStatus,
+        detail: String? = nil,
+        expectedSHA256: String? = nil,
+        actualDestinationSHA256: String? = nil,
+        companionMissing: Bool = false
+    ) {
+        self.sourceItemID = sourceItemID
+        self.sourceIdentityKey = sourceIdentityKey
+        self.destinationFileName = destinationFileName
+        self.status = status
+        self.detail = detail
+        self.expectedSHA256 = expectedSHA256
+        self.actualDestinationSHA256 = actualDestinationSHA256
+        self.companionMissing = companionMissing
+    }
+}
+
+/// Live primary-vs-replica drift verification summary for one replica binding (`M3a`).
+/// Never faults cloud-evicted (`SF_DATALESS`) files and never creates or mutates destination files.
+public struct ReplicaDriftReport: Codable, Sendable, Equatable {
+    public let bindingID: RootBindingID
+    public let reactionID: ReactionID
+    public let destinationDirectoryPath: String
+    public let isDestinationReachable: Bool
+    public let volumeMismatch: Bool
+    public let isPaused: Bool
+    public let verifiedCount: Int
+    public let missingCount: Int
+    public let changedCount: Int
+    public let pendingCount: Int
+    public let datalessCount: Int
+    public let activeTransactionCount: Int
+    public let entries: [ReplicaDriftEntry]
+    public let errorMessage: String?
+
+    public var isHealthy: Bool {
+        isDestinationReachable
+            && !volumeMismatch
+            && missingCount == 0
+            && changedCount == 0
+            && pendingCount == 0
+            && activeTransactionCount == 0
+            && errorMessage == nil
+    }
+
+    public var needsRepair: Bool {
+        isDestinationReachable
+            && !volumeMismatch
+            && errorMessage == nil
+            && (missingCount > 0 || changedCount > 0 || pendingCount > 0 || activeTransactionCount > 0)
+    }
+
+    public init(
+        bindingID: RootBindingID,
+        reactionID: ReactionID,
+        destinationDirectoryPath: String,
+        isDestinationReachable: Bool,
+        volumeMismatch: Bool = false,
+        isPaused: Bool,
+        verifiedCount: Int = 0,
+        missingCount: Int = 0,
+        changedCount: Int = 0,
+        pendingCount: Int = 0,
+        datalessCount: Int = 0,
+        activeTransactionCount: Int = 0,
+        entries: [ReplicaDriftEntry] = [],
+        errorMessage: String? = nil
+    ) {
+        self.bindingID = bindingID
+        self.reactionID = reactionID
+        self.destinationDirectoryPath = destinationDirectoryPath
+        self.isDestinationReachable = isDestinationReachable
+        self.volumeMismatch = volumeMismatch
+        self.isPaused = isPaused
+        self.verifiedCount = verifiedCount
+        self.missingCount = missingCount
+        self.changedCount = changedCount
+        self.pendingCount = pendingCount
+        self.datalessCount = datalessCount
+        self.activeTransactionCount = activeTransactionCount
+        self.entries = entries
+        self.errorMessage = errorMessage
+    }
+}
+
+/// Outcome of a guided non-destructive replica repair run (`M3a`).
+/// Never overwrites or deletes pre-existing or externally modified files at the destination;
+/// drifted files are left untouched and reported in `preservedDriftedFiles`.
+public struct ReplicaRepairReport: Codable, Sendable, Equatable {
+    public let bindingID: RootBindingID
+    public let destinationDirectoryPath: String
+    public let dryRun: Bool
+    public var reconciledInterruptedCount: Int
+    public var repairedMissingCount: Int
+    public var repairedChangedCount: Int
+    public var repairedCompanionCount: Int
+    public var deliveredPendingCount: Int
+    public var skippedDatalessCount: Int
+    public var skippedIncompleteCount: Int
+    public var preservedDriftedFiles: [String]
+    public var failedCount: Int
+    public var failureReasons: [String]
+
+    public var isHealthy: Bool { failedCount == 0 }
+
+    public var totalRepairedCount: Int {
+        reconciledInterruptedCount + repairedMissingCount + repairedChangedCount
+            + repairedCompanionCount + deliveredPendingCount
+    }
+
+    public init(
+        bindingID: RootBindingID,
+        destinationDirectoryPath: String,
+        dryRun: Bool = false,
+        reconciledInterruptedCount: Int = 0,
+        repairedMissingCount: Int = 0,
+        repairedChangedCount: Int = 0,
+        repairedCompanionCount: Int = 0,
+        deliveredPendingCount: Int = 0,
+        skippedDatalessCount: Int = 0,
+        skippedIncompleteCount: Int = 0,
+        preservedDriftedFiles: [String] = [],
+        failedCount: Int = 0,
+        failureReasons: [String] = []
+    ) {
+        self.bindingID = bindingID
+        self.destinationDirectoryPath = destinationDirectoryPath
+        self.dryRun = dryRun
+        self.reconciledInterruptedCount = reconciledInterruptedCount
+        self.repairedMissingCount = repairedMissingCount
+        self.repairedChangedCount = repairedChangedCount
+        self.repairedCompanionCount = repairedCompanionCount
+        self.deliveredPendingCount = deliveredPendingCount
+        self.skippedDatalessCount = skippedDatalessCount
+        self.skippedIncompleteCount = skippedIncompleteCount
+        self.preservedDriftedFiles = preservedDriftedFiles
         self.failedCount = failedCount
         self.failureReasons = failureReasons
     }
@@ -717,7 +923,684 @@ public enum ReplicaDeliveryEngine: Sendable {
         return report
     }
 
-    /// Crash-recovery reconciliation pass:
+    /// Performs live read-only primary-vs-replica drift verification (`M3a`).
+    /// Compares every eligible primary item and committed replica ledger entry against the live
+    /// files and SHA-256 hashes at the destination, without faulting cloud-evicted (`SF_DATALESS`)
+    /// files, without mutating the destination, and with all destination I/O isolated on
+    /// `RootIOExecutor.shared.perform(for: binding.bindingID)`.
+    public static func verifyDrift(
+        for store: ItemStore,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        pendingItemIDs: Set<ItemID> = [],
+        includePreActivationItems: Bool = false
+    ) -> ReplicaDriftReport {
+        guard let storeID = store.identity, storeID == binding.storeID else {
+            return ReplicaDriftReport(
+                bindingID: binding.bindingID,
+                reactionID: binding.reactionID,
+                destinationDirectoryPath: binding.targetDirectory.nativePath,
+                isDestinationReachable: false,
+                isPaused: binding.isPaused,
+                errorMessage: ReplicaDeliveryError.storeIdentityMissing.localizedDescription
+            )
+        }
+
+        let activeTransactions: [ReplicaTransaction]
+        let ledgerEntries: [ReplicaLedgerEntry]
+        do {
+            activeTransactions = try journal.activeTransactionsThrowing(for: storeID)
+                .filter { $0.bindingID == binding.bindingID }
+            ledgerEntries = try journal.ledgerEntriesThrowing(for: storeID, bindingID: binding.bindingID)
+        } catch {
+            return ReplicaDriftReport(
+                bindingID: binding.bindingID,
+                reactionID: binding.reactionID,
+                destinationDirectoryPath: binding.targetDirectory.nativePath,
+                isDestinationReachable: false,
+                isPaused: binding.isPaused,
+                errorMessage: error.localizedDescription
+            )
+        }
+
+        let destinationCheck = probeDestinationReadOnly(for: binding)
+        let snapshot = store.snapshot(preparing: false, digestingContent: false)
+        let lifecyclePendingIDs = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
+        let combinedPendingIDs = pendingItemIDs.union(lifecyclePendingIDs)
+        let ledgerByKey = Dictionary(
+            ledgerEntries.map { ($0.sourceIdentityKey, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        if !destinationCheck.isReachable || destinationCheck.volumeMismatch {
+            var offlineEntries: [ReplicaDriftEntry] = []
+            for entry in ledgerEntries {
+                offlineEntries.append(ReplicaDriftEntry(
+                    sourceItemID: entry.sourceItemID,
+                    sourceIdentityKey: entry.sourceIdentityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .offline,
+                    detail: destinationCheck.volumeMismatch
+                        ? ReplicaDeliveryError.destinationVolumeReplaced.localizedDescription
+                        : (destinationCheck.errorDetail ?? "Replica destination is offline."),
+                    expectedSHA256: entry.verifiedRawSHA256
+                ))
+            }
+            return ReplicaDriftReport(
+                bindingID: binding.bindingID,
+                reactionID: binding.reactionID,
+                destinationDirectoryPath: binding.targetDirectory.nativePath,
+                isDestinationReachable: destinationCheck.isReachable,
+                volumeMismatch: destinationCheck.volumeMismatch,
+                isPaused: binding.isPaused,
+                activeTransactionCount: activeTransactions.count,
+                entries: offlineEntries,
+                errorMessage: destinationCheck.volumeMismatch
+                    ? ReplicaDeliveryError.destinationVolumeReplaced.localizedDescription
+                    : destinationCheck.errorDetail
+            )
+        }
+
+        var verifiedCount = 0
+        var missingCount = 0
+        var changedCount = 0
+        var pendingCount = 0
+        var datalessCount = 0
+        var entries: [ReplicaDriftEntry] = []
+        var visitedLedgerKeys: Set<String> = []
+
+        for item in snapshot.items where item.reactionIdentifier == binding.reactionID {
+            guard let locator = ItemLocator(itemID: item.id), !locator.isMounted else { continue }
+            let itemUUID = store.itemUUID(of: item)
+            let identityKey = itemUUID?.uuidString ?? item.id.rawValue
+            let existing = ledgerByKey[identityKey]
+            if existing != nil { visitedLedgerKeys.insert(identityKey) }
+
+            if snapshot.datalessItems.contains(item.id) {
+                if existing != nil || includePreActivationItems || item.captureDate >= binding.activatedAt {
+                    datalessCount += 1
+                    entries.append(ReplicaDriftEntry(
+                        sourceItemID: item.id,
+                        sourceIdentityKey: identityKey,
+                        destinationFileName: existing?.destinationFileName,
+                        status: .dataless,
+                        detail: "Primary item is cloud-evicted; skipped verification without downloading."
+                    ))
+                }
+                continue
+            }
+
+            guard let entry = existing, entry.bindingGeneration == binding.generation else {
+                if !includePreActivationItems && item.captureDate < binding.activatedAt && existing == nil {
+                    continue
+                }
+                pendingCount += 1
+                let detail: String
+                if item.hasIncompleteMedia || combinedPendingIDs.contains(item.id) {
+                    detail = "Waiting for pending media download before replicating."
+                } else if existing != nil {
+                    detail = "Replica configuration changed; item needs re-sync."
+                } else {
+                    detail = "Not yet replicated to destination."
+                }
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: existing?.destinationFileName,
+                    status: .pending,
+                    detail: detail
+                ))
+                continue
+            }
+
+            // Hash primary item on primary lane (without cloud faulting).
+            let primarySHA: String
+            do {
+                let sourceURL = try store.itemRepository.validatedFileURL(of: item)
+                if store.itemRepository.isFileDataless(sourceURL) || FileAvailability.hasCloudPlaceholder(for: sourceURL) {
+                    datalessCount += 1
+                    entries.append(ReplicaDriftEntry(
+                        sourceItemID: item.id,
+                        sourceIdentityKey: identityKey,
+                        destinationFileName: entry.destinationFileName,
+                        status: .dataless,
+                        detail: "Primary item is cloud-evicted; skipped verification without downloading."
+                    ))
+                    continue
+                }
+                primarySHA = try streamHashLocal(at: sourceURL, bindingID: nil).rawSHA256
+            } catch {
+                changedCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .changed,
+                    detail: "Primary item could not be hashed: \(error.localizedDescription)",
+                    expectedSHA256: entry.verifiedRawSHA256
+                ))
+                continue
+            }
+
+            let probe = verifyDestinationFile(
+                for: binding,
+                destinationFileName: entry.destinationFileName,
+                companionFileName: entry.companionFileName,
+                expectedSHA256: primarySHA
+            )
+            switch probe {
+            case .verified:
+                verifiedCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .verified,
+                    expectedSHA256: primarySHA,
+                    actualDestinationSHA256: primarySHA
+                ))
+            case .dataless:
+                datalessCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .dataless,
+                    detail: "Replica copy is cloud-evicted; skipped verification without downloading.",
+                    expectedSHA256: primarySHA
+                ))
+            case .missing:
+                missingCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .missing,
+                    detail: "Replica copy '\(entry.destinationFileName)' is missing at destination.",
+                    expectedSHA256: primarySHA
+                ))
+            case .companionMissing(let actualSHA):
+                changedCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .changed,
+                    detail: "Portable .ulb.json companion is missing at destination.",
+                    expectedSHA256: primarySHA,
+                    actualDestinationSHA256: actualSHA,
+                    companionMissing: true
+                ))
+            case .hashMismatch(let actualSHA, let reason):
+                changedCount += 1
+                let detail: String
+                if let reason {
+                    detail = reason
+                } else if primarySHA != entry.verifiedRawSHA256 {
+                    detail = "Primary item changed since last replica sync."
+                } else {
+                    detail = "Replica copy '\(entry.destinationFileName)' hash differs from primary."
+                }
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: item.id,
+                    sourceIdentityKey: identityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .changed,
+                    detail: detail,
+                    expectedSHA256: primarySHA,
+                    actualDestinationSHA256: actualSHA
+                ))
+            }
+        }
+
+        // Also verify retired-primary (M3b) ledger entries against their committed SHA-256.
+        for entry in ledgerEntries where entry.primaryRetired && !visitedLedgerKeys.contains(entry.sourceIdentityKey) {
+            let probe = verifyDestinationFile(
+                for: binding,
+                destinationFileName: entry.destinationFileName,
+                companionFileName: entry.companionFileName,
+                expectedSHA256: entry.verifiedRawSHA256
+            )
+            switch probe {
+            case .verified:
+                verifiedCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: entry.sourceItemID,
+                    sourceIdentityKey: entry.sourceIdentityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .verified,
+                    expectedSHA256: entry.verifiedRawSHA256,
+                    actualDestinationSHA256: entry.verifiedRawSHA256
+                ))
+            case .dataless:
+                datalessCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: entry.sourceItemID,
+                    sourceIdentityKey: entry.sourceIdentityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .dataless,
+                    detail: "Migrated replica copy is cloud-evicted; skipped verification without downloading.",
+                    expectedSHA256: entry.verifiedRawSHA256
+                ))
+            case .missing:
+                missingCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: entry.sourceItemID,
+                    sourceIdentityKey: entry.sourceIdentityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .missing,
+                    detail: "Migrated replica copy '\(entry.destinationFileName)' is missing at destination.",
+                    expectedSHA256: entry.verifiedRawSHA256
+                ))
+            case .companionMissing(let actualSHA):
+                changedCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: entry.sourceItemID,
+                    sourceIdentityKey: entry.sourceIdentityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .changed,
+                    detail: "Portable .ulb.json companion is missing for migrated copy.",
+                    expectedSHA256: entry.verifiedRawSHA256,
+                    actualDestinationSHA256: actualSHA,
+                    companionMissing: true
+                ))
+            case .hashMismatch(let actualSHA, let reason):
+                changedCount += 1
+                entries.append(ReplicaDriftEntry(
+                    sourceItemID: entry.sourceItemID,
+                    sourceIdentityKey: entry.sourceIdentityKey,
+                    destinationFileName: entry.destinationFileName,
+                    status: .changed,
+                    detail: reason ?? "Migrated replica copy '\(entry.destinationFileName)' hash differs from committed SHA-256.",
+                    expectedSHA256: entry.verifiedRawSHA256,
+                    actualDestinationSHA256: actualSHA
+                ))
+            }
+        }
+
+        return ReplicaDriftReport(
+            bindingID: binding.bindingID,
+            reactionID: binding.reactionID,
+            destinationDirectoryPath: binding.targetDirectory.nativePath,
+            isDestinationReachable: true,
+            volumeMismatch: false,
+            isPaused: binding.isPaused,
+            verifiedCount: verifiedCount,
+            missingCount: missingCount,
+            changedCount: changedCount,
+            pendingCount: pendingCount,
+            datalessCount: datalessCount,
+            activeTransactionCount: activeTransactions.count,
+            entries: entries,
+            errorMessage: nil
+        )
+    }
+
+    /// Guided non-destructive repair for a replica binding (`M3a`).
+    /// - Reconciles interrupted transactions.
+    /// - Re-delivers missing or pending items via crash-safe atomic no-replace placement.
+    /// - Regenerates missing `.ulb.json` companions without replacing existing files.
+    /// - For drifted/changed copies, NEVER overwrites or deletes the existing destination file:
+    ///   delivers a fresh SHA-256-verified copy alongside it via no-replace naming and reports
+    ///   the preserved drifted filename in `preservedDriftedFiles`.
+    public static func repair(
+        for store: ItemStore,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        pendingItemIDs: Set<ItemID> = [],
+        includePreActivationItems: Bool = false,
+        dryRun: Bool = false
+    ) -> ReplicaRepairReport {
+        do {
+            return try journal.withDeliveryLock(for: binding.bindingID) {
+                repairLocked(
+                    for: store,
+                    binding: binding,
+                    journal: journal,
+                    pendingItemIDs: pendingItemIDs,
+                    includePreActivationItems: includePreActivationItems,
+                    dryRun: dryRun
+                )
+            }
+        } catch {
+            return ReplicaRepairReport(
+                bindingID: binding.bindingID,
+                destinationDirectoryPath: binding.targetDirectory.nativePath,
+                dryRun: dryRun,
+                failedCount: 1,
+                failureReasons: [error.localizedDescription]
+            )
+        }
+    }
+
+    private static func repairLocked(
+        for store: ItemStore,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        pendingItemIDs: Set<ItemID>,
+        includePreActivationItems: Bool,
+        dryRun: Bool
+    ) -> ReplicaRepairReport {
+        var report = ReplicaRepairReport(
+            bindingID: binding.bindingID,
+            destinationDirectoryPath: binding.targetDirectory.nativePath,
+            dryRun: dryRun
+        )
+        guard !binding.isPaused else { return report }
+        guard let storeID = store.identity, storeID == binding.storeID else {
+            report.failedCount = 1
+            report.failureReasons.append(ReplicaDeliveryError.storeIdentityMissing.localizedDescription)
+            return report
+        }
+
+        let drift = verifyDrift(
+            for: store,
+            binding: binding,
+            journal: journal,
+            pendingItemIDs: pendingItemIDs,
+            includePreActivationItems: includePreActivationItems
+        )
+        if let errorMessage = drift.errorMessage {
+            report.failedCount = 1
+            report.failureReasons.append(errorMessage)
+            return report
+        }
+        guard drift.isDestinationReachable && !drift.volumeMismatch else {
+            report.failedCount = 1
+            report.failureReasons.append(
+                drift.volumeMismatch
+                    ? ReplicaDeliveryError.destinationVolumeReplaced.localizedDescription
+                    : "Replica destination is offline."
+            )
+            return report
+        }
+
+        if !dryRun {
+            do {
+                try preflightDestination(for: binding)
+            } catch {
+                report.failedCount = 1
+                report.failureReasons.append(error.localizedDescription)
+                return report
+            }
+            let reconciled = reconcileInterruptedTransactions(for: store, binding: binding, journal: journal)
+            report.reconciledInterruptedCount = reconciled.reconciledCount
+            report.failedCount += reconciled.failedCount
+            report.failureReasons.append(contentsOf: reconciled.failureReasons)
+        } else {
+            report.reconciledInterruptedCount = drift.activeTransactionCount
+        }
+
+        let snapshot = store.snapshot(preparing: false, digestingContent: false)
+        let itemsByID = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let lifecyclePendingIDs = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
+        let combinedPendingIDs = pendingItemIDs.union(lifecyclePendingIDs)
+        let ledgerByKey = Dictionary(
+            ((try? journal.ledgerEntriesThrowing(for: storeID, bindingID: binding.bindingID)) ?? [])
+                .map { ($0.sourceIdentityKey, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        for entry in drift.entries {
+            switch entry.status {
+            case .verified:
+                continue
+            case .dataless:
+                report.skippedDatalessCount += 1
+            case .offline:
+                report.failedCount += 1
+                report.failureReasons.append(entry.detail ?? "Replica destination is offline.")
+            case .pending:
+                guard let item = itemsByID[entry.sourceItemID] else { continue }
+                if item.hasIncompleteMedia || combinedPendingIDs.contains(item.id) {
+                    report.skippedIncompleteCount += 1
+                    continue
+                }
+                if dryRun {
+                    report.deliveredPendingCount += 1
+                } else {
+                    do {
+                        _ = try deliverSingleItem(
+                            item,
+                            from: store,
+                            storeID: storeID,
+                            binding: binding,
+                            journal: journal
+                        )
+                        report.deliveredPendingCount += 1
+                    } catch {
+                        report.failedCount += 1
+                        report.failureReasons.append("\(item.id.rawValue): \(error.localizedDescription)")
+                    }
+                }
+            case .missing:
+                guard let item = itemsByID[entry.sourceItemID] else {
+                    report.failedCount += 1
+                    report.failureReasons.append("Primary copy for '\(entry.sourceItemID.rawValue)' is unavailable; cannot recreate missing replica.")
+                    continue
+                }
+                if item.hasIncompleteMedia || combinedPendingIDs.contains(item.id) {
+                    report.skippedIncompleteCount += 1
+                    continue
+                }
+                if dryRun {
+                    report.repairedMissingCount += 1
+                } else {
+                    do {
+                        _ = try deliverSingleItem(
+                            item,
+                            from: store,
+                            storeID: storeID,
+                            binding: binding,
+                            journal: journal
+                        )
+                        report.repairedMissingCount += 1
+                    } catch {
+                        report.failedCount += 1
+                        report.failureReasons.append("\(item.id.rawValue): \(error.localizedDescription)")
+                    }
+                }
+            case .changed:
+                guard let item = itemsByID[entry.sourceItemID] else {
+                    report.failedCount += 1
+                    report.failureReasons.append("Primary copy for '\(entry.sourceItemID.rawValue)' is unavailable; cannot repair drifted replica.")
+                    continue
+                }
+                if item.hasIncompleteMedia || combinedPendingIDs.contains(item.id) {
+                    report.skippedIncompleteCount += 1
+                    continue
+                }
+                if entry.companionMissing,
+                   let destinationFileName = entry.destinationFileName,
+                   let existingLedger = ledgerByKey[entry.sourceIdentityKey]
+                {
+                    if dryRun {
+                        report.repairedCompanionCount += 1
+                    } else {
+                        do {
+                            try repairMissingCompanion(
+                                for: item,
+                                in: store,
+                                binding: binding,
+                                existingLedger: existingLedger,
+                                destinationFileName: destinationFileName,
+                                journal: journal
+                            )
+                            report.repairedCompanionCount += 1
+                        } catch {
+                            report.failedCount += 1
+                            report.failureReasons.append("\(item.id.rawValue): \(error.localizedDescription)")
+                        }
+                    }
+                } else {
+                    if let driftedName = entry.destinationFileName {
+                        report.preservedDriftedFiles.append(driftedName)
+                    }
+                    if dryRun {
+                        report.repairedChangedCount += 1
+                    } else {
+                        do {
+                            _ = try deliverSingleItem(
+                                item,
+                                from: store,
+                                storeID: storeID,
+                                binding: binding,
+                                journal: journal
+                            )
+                            report.repairedChangedCount += 1
+                        } catch {
+                            report.failedCount += 1
+                            report.failureReasons.append("\(item.id.rawValue): \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+        }
+        return report
+    }
+
+    private enum DestinationFileProbe {
+        case verified
+        case dataless
+        case missing
+        case companionMissing(actualSHA256: String)
+        case hashMismatch(actualSHA256: String?, reason: String?)
+    }
+
+    private struct DestinationReadOnlyProbe {
+        let isReachable: Bool
+        let volumeMismatch: Bool
+        let errorDetail: String?
+    }
+
+    private static func probeDestinationReadOnly(for binding: ReplicaBindingRecord) -> DestinationReadOnlyProbe {
+        do {
+            return try RootIOExecutor.shared.perform(for: binding.bindingID) {
+                do {
+                    try VerifiedPath.ensureDirectory(binding.destinationRootDirectory, create: false)
+                } catch {
+                    return DestinationReadOnlyProbe(
+                        isReachable: false,
+                        volumeMismatch: false,
+                        errorDetail: "Replica destination is offline: \(error.localizedDescription)"
+                    )
+                }
+                if let expectedVolume = binding.volumeIdentity,
+                   let currentVolume = PhysicalVolumeIdentity.of(binding.destinationRootDirectory),
+                   currentVolume != expectedVolume
+                {
+                    return DestinationReadOnlyProbe(
+                        isReachable: true,
+                        volumeMismatch: true,
+                        errorDetail: ReplicaDeliveryError.destinationVolumeReplaced.localizedDescription
+                    )
+                }
+                return DestinationReadOnlyProbe(isReachable: true, volumeMismatch: false, errorDetail: nil)
+            }
+        } catch {
+            return DestinationReadOnlyProbe(
+                isReachable: false,
+                volumeMismatch: false,
+                errorDetail: error.localizedDescription
+            )
+        }
+    }
+
+    private static func verifyDestinationFile(
+        for binding: ReplicaBindingRecord,
+        destinationFileName: String,
+        companionFileName: String?,
+        expectedSHA256: String
+    ) -> DestinationFileProbe {
+        let destURL = binding.targetDirectory.appending(path: destinationFileName, directoryHint: .notDirectory)
+        do {
+            return try RootIOExecutor.shared.perform(for: binding.bindingID) {
+                if FileAvailability.isDataless(destURL) || FileAvailability.hasCloudPlaceholder(for: destURL) {
+                    return .dataless
+                }
+                guard let stat = SnapshotEntryCache.FileStat.of(destURL) else {
+                    return .missing
+                }
+                if stat.hasDatalessFlag {
+                    return .dataless
+                }
+                if stat.isDirectory {
+                    return .hashMismatch(actualSHA256: nil, reason: "Destination path '\(destinationFileName)' is now a directory.")
+                }
+                let (_, destSHA) = try Self.streamHashCurrentThread(at: destURL)
+                guard destSHA == expectedSHA256 else {
+                    return .hashMismatch(actualSHA256: destSHA, reason: nil)
+                }
+                if binding.metadataMode.writesCompanion {
+                    let expectedComp = companionFileName ?? PortableCompanion.companionFileName(for: destinationFileName)
+                    let compURL = binding.targetDirectory.appending(path: expectedComp, directoryHint: .notDirectory)
+                    if !FileManager.default.fileExists(atPath: compURL.nativePath)
+                        && !FileAvailability.hasCloudPlaceholder(for: compURL)
+                    {
+                        return .companionMissing(actualSHA256: destSHA)
+                    }
+                }
+                return .verified
+            }
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return .missing
+        } catch {
+            return .hashMismatch(actualSHA256: nil, reason: "Replica copy unreadable: \(error.localizedDescription)")
+        }
+    }
+
+    private static func repairMissingCompanion(
+        for item: Item,
+        in store: ItemStore,
+        binding: ReplicaBindingRecord,
+        existingLedger: ReplicaLedgerEntry,
+        destinationFileName: String,
+        journal: ReplicaJournalStore
+    ) throws {
+        let sourceURL = try store.itemRepository.validatedFileURL(of: item)
+        let sourceRecord = StoreCodec.readRecord(of: sourceURL) ?? ImageMetadata.readRecord(of: sourceURL)
+        let itemUUID = existingLedger.sourceItemUUID ?? store.ensureItemUUID(for: item)
+        let logicalSHA256: String
+        if ItemKind(of: item) == .images,
+           let logical = try? ContentDigest.ofFile(sourceURL, isPicture: true)
+        {
+            logicalSHA256 = logical.description
+        } else {
+            logicalSHA256 = existingLedger.verifiedRawSHA256
+        }
+        let companion = PortableCompanion(
+            itemUUID: itemUUID,
+            captureDateMs: sourceRecord?.captureDate ?? item.captureDate.unixMilliseconds,
+            provenance: sourceRecord?.provenance ?? item.provenance,
+            linkURL: {
+                if case .link(let url) = item.payload { return url }
+                return sourceRecord?.linkURL
+            }(),
+            mediaKind: ItemKind(of: item).name,
+            associatedFileName: destinationFileName,
+            rawSHA256: existingLedger.verifiedRawSHA256,
+            logicalContentSHA256: logicalSHA256
+        )
+        let compName = PortableCompanion.companionFileName(for: destinationFileName)
+        let destinationDir = binding.targetDirectory
+        let compTargetURL = destinationDir.appending(path: compName, directoryHint: .notDirectory)
+        let stagingURL = destinationDir.appending(
+            path: "\(stagingPrefix)\(UUID().uuidString.lowercased())-companion",
+            directoryHint: .notDirectory
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let compData = try encoder.encode(companion)
+        let isUbiquitous = FileAvailability.isUbiquitous(destinationDir)
+        try RootIOExecutor.shared.perform(for: binding.bindingID) {
+            defer { try? FileManager.default.removeItem(at: stagingURL) }
+            try VerifiedPath.write(compData, to: stagingURL)
+            try Self.renameCoordinatedWithoutReplacing(stagingURL, to: compTargetURL, coordinate: isUbiquitous)
+        }
+        var updatedLedger = existingLedger
+        updatedLedger.companionFileName = compName
+        try journal.upsertLedgerEntry(updatedLedger)
+    }
     /// - `.prepared`: removes orphaned `.ulb-replica-tmp-*` staging files and drops transaction cleanly.
     /// - `.staged`: checks whether the pre-journaled target destination already landed on disk with
     ///   matching raw SHA-256 (closing the crash window between rename and `.published` persistence);
@@ -1008,6 +1891,7 @@ public enum ReplicaDeliveryEngine: Sendable {
             in: destinationDir,
             preferredName: targetFileName,
             reserveCompanionBudget: binding.metadataMode.writesCompanion,
+            expectedRawSHA256: sourceSHA256,
             coordinate: isUbiquitous,
             bindingID: binding.bindingID,
             journalCandidate: { candidateName in
@@ -1043,12 +1927,25 @@ public enum ReplicaDeliveryEngine: Sendable {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             let compData = try encoder.encode(companion)
             try RootIOExecutor.shared.perform(for: binding.bindingID) {
+                if FileManager.default.fileExists(atPath: compTargetURL.nativePath),
+                   Self.existingCompanionMatches(at: compTargetURL, associatedFileName: publishedName, rawSHA256: sourceSHA256)
+                {
+                    try? FileManager.default.removeItem(at: companionStagingURL)
+                    return
+                }
+                defer { try? FileManager.default.removeItem(at: companionStagingURL) }
                 try VerifiedPath.write(compData, to: companionStagingURL)
-                try Self.renameCoordinatedWithoutReplacing(
-                    companionStagingURL,
-                    to: compTargetURL,
-                    coordinate: isUbiquitous
-                )
+                do {
+                    try Self.renameCoordinatedWithoutReplacing(
+                        companionStagingURL,
+                        to: compTargetURL,
+                        coordinate: isUbiquitous
+                    )
+                } catch let posix as POSIXError where posix.code == .EEXIST
+                    && Self.existingCompanionMatches(at: compTargetURL, associatedFileName: publishedName, rawSHA256: sourceSHA256)
+                {
+                    // Existing companion already matches this exact payload and SHA-256.
+                }
             }
             publishedCompanionName = compName
             tx.publishedCompanionFileName = compName
@@ -1235,11 +2132,24 @@ public enum ReplicaDeliveryEngine: Sendable {
         }
     }
 
+    private static func existingCompanionMatches(
+        at url: URL,
+        associatedFileName: String,
+        rawSHA256: String
+    ) -> Bool {
+        guard let data = try? VerifiedPath.localData(url, limit: 1 << 20),
+              let companion = try? JSONDecoder().decode(PortableCompanion.self, from: data)
+        else { return false }
+        return companion.associatedFileName == associatedFileName
+            && companion.rawSHA256 == rawSHA256
+    }
+
     private static func publishAtomicallyNoReplaceJournaling(
         stagedURL: URL,
         in directory: URL,
         preferredName: String,
         reserveCompanionBudget: Bool,
+        expectedRawSHA256: String? = nil,
         coordinate: Bool,
         bindingID: RootBindingID,
         journalCandidate: (String) throws -> Void
@@ -1260,6 +2170,18 @@ public enum ReplicaDeliveryEngine: Sendable {
             let targetURL = directory.appending(path: candidateName, directoryHint: .notDirectory)
             if FileManager.default.fileExists(atPath: targetURL.nativePath) {
                 continue
+            }
+            if reserveCompanionBudget {
+                let compName = PortableCompanion.companionFileName(for: candidateName)
+                let compURL = directory.appending(path: compName, directoryHint: .notDirectory)
+                if FileManager.default.fileExists(atPath: compURL.nativePath) {
+                    let matchesSamePayload = expectedRawSHA256.map {
+                        Self.existingCompanionMatches(at: compURL, associatedFileName: candidateName, rawSHA256: $0)
+                    } ?? false
+                    if !matchesSamePayload {
+                        continue
+                    }
+                }
             }
             try journalCandidate(candidateName)
             do {
