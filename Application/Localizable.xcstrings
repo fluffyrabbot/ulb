@@ -1,0 +1,234 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Adopt Existing Folder (Read-Only Library)" : {
+      "comment" : "Title of the read-only folder adoption wizard sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adopt Existing Folder (Read-Only Library)"
+          }
+        }
+      }
+    },
+    "Adopt Read-Only Library" : {
+      "comment" : "Primary button confirming read-only folder adoption.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adopt Read-Only Library"
+          }
+        }
+      }
+    },
+    "Add Verified Replica Destination" : {
+      "comment" : "Title of the verified external replica setup sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Verified Replica Destination"
+          }
+        }
+      }
+    },
+    "Already have an archive?" : {
+      "comment" : "Getting Started Step 1 heading for existing archive users.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already have an archive?"
+          }
+        }
+      }
+    },
+    "Archive Diagnostics" : {
+      "comment" : "Title of the privacy-safe local StoreDoctor diagnostics sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive Diagnostics"
+          }
+        }
+      }
+    },
+    "Archive-Only Buckets" : {
+      "comment" : "Section header in the searchable filing popover for buckets beyond digits 1-9.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive-Only Buckets"
+          }
+        }
+      }
+    },
+    "Auto-replicate newly finalized captures" : {
+      "comment" : "Opt-in toggle enabling event-driven debounced replica delivery.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto-replicate newly finalized captures"
+          }
+        }
+      }
+    },
+    "Capture Activity" : {
+      "comment" : "Title of the pending media retries and capture receipt activity window.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture Activity"
+          }
+        }
+      }
+    },
+    "Copy Privacy-Safe Report" : {
+      "comment" : "Button copying the privacy-safe StoreDoctor report to the clipboard.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Privacy-Safe Report"
+          }
+        }
+      }
+    },
+    "Diagnostics" : {
+      "comment" : "Toolbar button opening local archive diagnostics.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnostics"
+          }
+        }
+      }
+    },
+    "Enable Verified Replica" : {
+      "comment" : "Primary button saving a verified replica destination.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enable Verified Replica"
+          }
+        }
+      }
+    },
+    "File %lld Items" : {
+      "comment" : "Header of the searchable filing popover when multiple items are selected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File %lld Items"
+          }
+        }
+      }
+    },
+    "File Item" : {
+      "comment" : "Header of the searchable filing popover when a single item is selected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File Item"
+          }
+        }
+      }
+    },
+    "Pinned Button Reactions (1–9)" : {
+      "comment" : "Section header in the filing popover for pinned button reactions.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned Button Reactions (1–9)"
+          }
+        }
+      }
+    },
+    "Repair" : {
+      "comment" : "Action button triggering guided non-destructive replica repair.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repair"
+          }
+        }
+      }
+    },
+    "Saved %@ under %@." : {
+      "comment" : "VoiceOver capture announcement when one or more items are saved.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved %@ under %@."
+          }
+        }
+      }
+    },
+    "Storage & Custody" : {
+      "comment" : "Title of the three-class Storage & Custody inspection sheet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage & Custody"
+          }
+        }
+      }
+    },
+    "Unavailable (disconnected)" : {
+      "comment" : "Status label when an adopted library or replica volume is currently disconnected.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable (disconnected)"
+          }
+        }
+      }
+    },
+    "Verify" : {
+      "comment" : "Action button triggering live primary-vs-replica SHA-256 drift verification.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

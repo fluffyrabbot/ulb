@@ -11,7 +11,7 @@
     <main>
       <h1 id="heading">React to this page</h1>
       <div id="reactions" role="group" aria-labelledby="heading"></div>
-      <p id="status" role="status" aria-live="polite"></p>
+      <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
       <section id="backlog-rescue" aria-labelledby="backlog-rescue-heading" hidden>
         <h2 id="backlog-rescue-heading">Scroll Rescue</h2>
         <button id="start-scroll-rescue" type="button">Start Scroll Rescue on this page</button>
@@ -33,7 +33,7 @@
               <option value="disabled">Off</option>
             </select>
           </div>
-          <p id="capture-bar-permission-warning" role="status" hidden>Right-click bar is limited to supported sites until you grant browser access for all sites.</p>
+          <p id="capture-bar-permission-warning" role="status" aria-live="polite" aria-atomic="true" hidden>Right-click bar is limited to supported sites until you grant browser access for all sites.</p>
           <button id="grant-all-sites" type="button" hidden>Grant browser access for all sites</button>
           <div class="field-row">
             <label for="capture-bar-availability">Open for</label>
@@ -65,7 +65,7 @@
             <span>Record them</span>
           </label>
           <div id="external-switches"></div>
-          <p id="external-unavailable" role="status" hidden></p>
+          <p id="external-unavailable" role="status" aria-live="polite" aria-atomic="true" hidden></p>
           <p id="external-note">
             Saves copies or links for site reactions; taking one back moves it to the Trash. Nothing is recorded in a private window. The switches are the application's own, also under Site Recording in its settings.</p>
         </section>
@@ -92,7 +92,7 @@
         <details id="diagnostics">
           <summary>Diagnostics</summary>
           <button id="copy-diagnostic" type="button">Copy page diagnostic</button>
-          <p id="diagnostic-status" role="status" aria-live="polite"></p>
+          <p id="diagnostic-status" role="status" aria-live="polite" aria-atomic="true"></p>
         </details>
       </div>
     </main>

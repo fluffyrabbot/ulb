@@ -49,6 +49,7 @@ struct StorageCustodyView: View {
                     Label("Diagnostics", systemImage: "stethoscope")
                 }
                 .controlSize(.small)
+                .accessibilityLabel("Run archive diagnostics")
                 Button {
                     refresh()
                 } label: {
@@ -56,6 +57,7 @@ struct StorageCustodyView: View {
                 }
                 .controlSize(.small)
                 .disabled(isLoading)
+                .accessibilityLabel("Refresh storage and custody report")
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -99,7 +101,7 @@ struct StorageCustodyView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 600, height: 540)
+        .frame(minWidth: 560, idealWidth: 620, minHeight: 500, idealHeight: 560)
         .task { refresh() }
         .sheet(isPresented: $isShowingAdoptSheet) {
             LibraryAdoptionSheet(store: storeProvider(), bindingStore: bindingStore) {
@@ -139,13 +141,15 @@ struct StorageCustodyView: View {
                 }
             } else {
                 ForEach(configuredReplicas) { replica in
+                    let replicaName = replica.destinationRootDirectory.lastPathComponent
                     let isVerifying = verifyingReplicaIDs.contains(replica.bindingID)
                     let isRepairing = repairingReplicaIDs.contains(replica.bindingID)
                     let drift = driftReports[replica.bindingID]
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Label(replica.destinationRootDirectory.lastPathComponent, systemImage: "externaldrive.badge.checkmark")
+                            Label(replicaName, systemImage: "externaldrive.badge.checkmark")
                                 .fontWeight(.medium)
+                                .lineLimit(2)
                             Text("Replica")
                                 .font(.caption2)
                                 .padding(.horizontal, 5)
@@ -158,41 +162,40 @@ struct StorageCustodyView: View {
                                     .padding(.vertical, 1)
                                     .background(Color.accentColor.opacity(0.15), in: Capsule())
                             }
-                            Spacer()
-                            Button(isVerifying ? "Verifying…" : "Verify") {
-                                verifyReplica(replica)
+                            Spacer(minLength: 8)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                replicaActionButtons(
+                                    replica: replica,
+                                    replicaName: replicaName,
+                                    drift: drift,
+                                    isVerifying: isVerifying,
+                                    isRepairing: isRepairing
+                                )
                             }
-                            .controlSize(.small)
-                            .disabled(isVerifying || isRepairing)
-                            if let drift, drift.needsRepair {
-                                Button(isRepairing ? "Repairing…" : "Repair") {
-                                    repairReplica(replica)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    replicaActionButtons(
+                                        replica: replica,
+                                        replicaName: replicaName,
+                                        drift: drift,
+                                        isVerifying: isVerifying,
+                                        isRepairing: isRepairing
+                                    )
                                 }
-                                .controlSize(.small)
-                                .disabled(replica.isPaused || isVerifying || isRepairing)
                             }
-                            Button("Sync Now") {
-                                syncReplica(replica)
-                            }
-                            .controlSize(.small)
-                            .disabled(replica.isPaused || isRepairing)
-                            Button(replica.isPaused ? "Resume" : "Pause") {
-                                togglePauseReplica(replica)
-                            }
-                            .controlSize(.small)
-                            Button("Detach", role: .destructive) {
-                                detachReplica(replica)
-                            }
-                            .controlSize(.small)
                         }
                         Text(verbatim: replica.targetDirectory.nativePath)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
                         let committed = replicaCounts[replica.bindingID] ?? 0
                         Text("\(committed) delivered \(committed == 1 ? "copy" : "copies") (last sync) · \(replica.scope.displayDescription) · \(replica.metadataMode.rawValue)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         Toggle(
                             "Auto-replicate newly finalized captures (event-driven, zero polling)",
                             isOn: Binding(
@@ -203,6 +206,7 @@ struct StorageCustodyView: View {
                         .toggleStyle(.checkbox)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .accessibilityLabel("Auto-replicate newly finalized captures to \(replicaName)")
                         if let drift {
                             driftStatusView(drift)
                         }
@@ -218,6 +222,46 @@ struct StorageCustodyView: View {
         } header: {
             Text("Verified Replica Destinations")
         }
+    }
+
+    @ViewBuilder
+    private func replicaActionButtons(
+        replica: ReplicaBindingRecord,
+        replicaName: String,
+        drift: ReplicaDriftReport?,
+        isVerifying: Bool,
+        isRepairing: Bool
+    ) -> some View {
+        Button(isVerifying ? "Verifying…" : "Verify") {
+            verifyReplica(replica)
+        }
+        .controlSize(.small)
+        .disabled(isVerifying || isRepairing)
+        .accessibilityLabel("Verify replica \(replicaName)")
+        if let drift, drift.needsRepair {
+            Button(isRepairing ? "Repairing…" : "Repair") {
+                repairReplica(replica)
+            }
+            .controlSize(.small)
+            .disabled(replica.isPaused || isVerifying || isRepairing)
+            .accessibilityLabel("Repair replica \(replicaName)")
+        }
+        Button("Sync Now") {
+            syncReplica(replica)
+        }
+        .controlSize(.small)
+        .disabled(replica.isPaused || isRepairing)
+        .accessibilityLabel("Sync replica \(replicaName) now")
+        Button(replica.isPaused ? "Resume" : "Pause") {
+            togglePauseReplica(replica)
+        }
+        .controlSize(.small)
+        .accessibilityLabel(replica.isPaused ? "Resume replica \(replicaName)" : "Pause replica \(replicaName)")
+        Button("Detach", role: .destructive) {
+            detachReplica(replica)
+        }
+        .controlSize(.small)
+        .accessibilityLabel("Detach replica \(replicaName)")
     }
 
     private func syncReplica(_ replica: ReplicaBindingRecord) {
@@ -402,11 +446,13 @@ struct StorageCustodyView: View {
                                     desktop.revealInFinder([library.rootDirectory])
                                 }
                                 .controlSize(.small)
+                                .accessibilityLabel("Reveal external library \(library.rootDirectory.lastPathComponent) in Finder")
                             }
                             Button("Detach", role: .destructive) {
                                 detachLibrary(library)
                             }
                             .controlSize(.small)
+                            .accessibilityLabel("Detach external library \(library.rootDirectory.lastPathComponent)")
                         }
                         Text(verbatim: library.rootPath)
                             .font(.caption.monospaced())
@@ -495,6 +541,7 @@ struct StorageCustodyView: View {
                                 desktop.revealInFinder([URL(fileURLWithPath: location.path)])
                             }
                             .controlSize(.small)
+                            .accessibilityLabel("Reveal \(location.label) in Finder")
                         }
                     }
                     Text(verbatim: location.path)

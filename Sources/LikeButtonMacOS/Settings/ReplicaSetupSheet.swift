@@ -49,6 +49,7 @@ struct ReplicaSetupSheet: View {
                 Section("Destination Folder") {
                     LabeledContent {
                         Button("Choose Folder…") { chooseFolder() }
+                            .accessibilityLabel("Choose external folder for verified replica")
                     } label: {
                         Text(selectedDirectory?.lastPathComponent ?? "No folder selected")
                         if let selectedDirectory {
@@ -151,7 +152,7 @@ struct ReplicaSetupSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 540, height: 480)
+        .frame(minWidth: 500, idealWidth: 540, minHeight: 460, idealHeight: 500)
         .onAppear {
             if selectedReactionID == nil {
                 selectedReactionID = nonExternalReactions.first?.id

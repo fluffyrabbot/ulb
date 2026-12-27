@@ -400,6 +400,12 @@ private struct ReviewMediaPlayerView: View {
                     .onTapGesture {
                         startPlayback(at: nil)
                     }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(
+                        history.isDataless(item)
+                            ? "\(History.title(of: item)), stored in iCloud, download locally to play"
+                            : "Play \(History.title(of: item))"
+                    )
                     .help(history.isDataless(item)
                         ? "Stored in iCloud — download locally to play"
                         : "Play inside Review")

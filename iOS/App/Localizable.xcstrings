@@ -1,0 +1,102 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Finished downloading %lld queued media items" : {
+      "comment" : "Status message shown after draining multiple Safari-queued media items on iOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished downloading %lld queued media items"
+          }
+        }
+      }
+    },
+    "Finished downloading 1 queued media item" : {
+      "comment" : "Status message shown after draining one Safari-queued media item on iOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished downloading 1 queued media item"
+          }
+        }
+      }
+    },
+    "Folder “%@” Needs Reconnection" : {
+      "comment" : "Fail-loud warning banner title when a saved iOS archive folder bookmark can no longer be resolved.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder “%@” Needs Reconnection"
+          }
+        }
+      }
+    },
+    "Like Button" : {
+      "comment" : "Navigation title of the iOS store browser.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Like Button"
+          }
+        }
+      }
+    },
+    "Reconnect Folder…" : {
+      "comment" : "Primary recovery button prompting the user to re-select their archive folder.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect Folder…"
+          }
+        }
+      }
+    },
+    "Save Item" : {
+      "comment" : "Toolbar button opening the quick save sheet on iOS.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Item"
+          }
+        }
+      }
+    },
+    "Search saved items" : {
+      "comment" : "Search field prompt in the iOS store browser.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search saved items"
+          }
+        }
+      }
+    },
+    "Use On-Device Folder" : {
+      "comment" : "Destructive recovery button switching away from an unreachable bookmark to the local app container.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use On-Device Folder"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

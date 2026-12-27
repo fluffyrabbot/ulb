@@ -451,10 +451,12 @@
     const group = document.createElement("div");
     group.className = "reactions";
     group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Reactions");
     const message = document.createElement("div");
     message.className = "message";
     message.setAttribute("role", "status");
     message.setAttribute("aria-live", "polite");
+    message.setAttribute("aria-atomic", "true");
     bar.append(contextStrip, group, message);
     root.append(style, bar);
     bar.style.maxWidth = `${document.documentElement.clientWidth - 2 * MARGIN}px`;
@@ -466,6 +468,8 @@
       closeTimer = setTimeout(close, delay);
     };
     const showMessage = (text, kind = "information") => {
+      const urgent = kind === "error" || kind === "warning";
+      message.setAttribute("aria-live", urgent ? "assertive" : "polite");
       message.textContent = text;
       message.dataset.kind = kind;
       place(bar, group, x, y, placementHint);
@@ -574,6 +578,9 @@
         button.type = "button";
         button.title = reaction.title;
         button.setAttribute("aria-label", reaction.title);
+        if (renderedButtons.length < 9) {
+          button.setAttribute("aria-keyshortcuts", String(renderedButtons.length + 1));
+        }
         button.append(face(reaction));
         button.addEventListener("click", (event) => {
           if (event.isTrusted) save(reaction, button);

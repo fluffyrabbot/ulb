@@ -66,6 +66,7 @@ struct LibraryAdoptionSheet: View {
                 Section("Folder to Adopt") {
                     LabeledContent {
                         Button("Choose Folder…") { chooseFolder() }
+                            .accessibilityLabel("Choose existing folder to adopt as read-only library")
                     } label: {
                         Text(selectedDirectory?.lastPathComponent ?? "No folder selected")
                         if let selectedDirectory {
@@ -108,7 +109,10 @@ struct LibraryAdoptionSheet: View {
                                     )
                                     Spacer()
                                     if includeTopLevelFiles {
-                                        targetMenu(selection: $topLevelTarget)
+                                        targetMenu(
+                                            accessibilityLabel: "Destination bucket for top-level files",
+                                            selection: $topLevelTarget
+                                        )
                                     }
                                 }
                             }
@@ -145,10 +149,13 @@ struct LibraryAdoptionSheet: View {
                                         }
                                         Spacer()
                                         if selectedSubfolders.contains(sub.name) {
-                                            targetMenu(selection: Binding(
-                                                get: { subfolderTargets[sub.name] ?? .newArchiveBucket },
-                                                set: { subfolderTargets[sub.name] = $0 }
-                                            ))
+                                            targetMenu(
+                                                accessibilityLabel: "Destination bucket for subfolder \(sub.name)",
+                                                selection: Binding(
+                                                    get: { subfolderTargets[sub.name] ?? .newArchiveBucket },
+                                                    set: { subfolderTargets[sub.name] = $0 }
+                                                )
+                                            )
                                         }
                                     }
                                 }
@@ -193,7 +200,7 @@ struct LibraryAdoptionSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 560, height: 520)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 480, idealHeight: 520)
     }
 
     private var canAdopt: Bool {
@@ -216,8 +223,8 @@ struct LibraryAdoptionSheet: View {
         }
     }
 
-    private func targetMenu(selection: Binding<BucketTarget>) -> some View {
-        Picker("", selection: selection) {
+    private func targetMenu(accessibilityLabel: String, selection: Binding<BucketTarget>) -> some View {
+        Picker(accessibilityLabel, selection: selection) {
             Text("New Archive Bucket").tag(BucketTarget.newArchiveBucket)
             Divider()
             ForEach(nonExternalReactions) { reaction in
@@ -225,7 +232,8 @@ struct LibraryAdoptionSheet: View {
             }
         }
         .labelsHidden()
-        .frame(width: 170)
+        .accessibilityLabel(accessibilityLabel)
+        .frame(minWidth: 160, maxWidth: 200)
     }
 
     private func chooseFolder() {

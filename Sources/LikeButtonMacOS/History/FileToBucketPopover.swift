@@ -137,8 +137,12 @@ struct FileToBucketPopover: View {
     private func move(to reaction: Reaction) {
         if isReviewMode {
             HistoryActions.moveReviewedItem(to: reaction, in: history)
+            CaptureAccessibilityAnnouncer.post("Moved reviewed item to \(reaction.title).", priority: .medium)
         } else {
+            let count = targetItems.count
             HistoryActions.move(targetItems, to: reaction, in: history)
+            let noun = count == 1 ? "1 item" : "\(count) items"
+            CaptureAccessibilityAnnouncer.post("Moved \(noun) to \(reaction.title).", priority: .medium)
         }
         onDismiss()
     }

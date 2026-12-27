@@ -159,6 +159,7 @@ struct CaptureActivityView: View {
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .foregroundStyle(.orange)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(reactionTitle) · \(countLabel)")
                     .font(.callout.weight(.medium))
@@ -172,10 +173,12 @@ struct CaptureActivityView: View {
                 refresh()
             }
             .controlSize(.small)
+            .accessibilityLabel("Retry \(countLabel) for \(reactionTitle) now")
             Button("Dismiss") {
                 dismissPendingJob(job)
             }
             .controlSize(.small)
+            .accessibilityLabel("Dismiss pending retry for \(reactionTitle)")
         }
         .padding(.vertical, 2)
     }
@@ -183,10 +186,12 @@ struct CaptureActivityView: View {
     private func receiptRow(_ receipt: CaptureReceipt) -> some View {
         let resolution = Self.resolve(receipt, itemsByUUID: itemsByUUID)
         let reactionTitle = history.catalog.reaction(receipt.reactionID)?.title ?? receipt.reactionID.rawValue
+        let primaryTitle = Self.primaryLine(for: receipt, resolution: resolution, reactionTitle: reactionTitle)
         return HStack(alignment: .center, spacing: 10) {
             outcomeBadge(receipt.outcome)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.primaryLine(for: receipt, resolution: resolution, reactionTitle: reactionTitle))
+                Text(primaryTitle)
                     .font(.callout)
                     .lineLimit(1)
                 Text(Self.secondaryLine(for: receipt, reactionTitle: reactionTitle))
@@ -202,16 +207,19 @@ struct CaptureActivityView: View {
                         onRevealInHistory(item.id)
                     }
                     .controlSize(.small)
+                    .accessibilityLabel("Show \(primaryTitle) in History")
                     Button("Reveal") {
                         desktop.revealInFinder([history.store.fileURL(of: item)])
                     }
                     .controlSize(.small)
+                    .accessibilityLabel("Reveal \(primaryTitle) in Finder")
                 }
             case .ambiguous(_, let first):
                 Button("Show") {
                     onRevealInHistory(first.id)
                 }
                 .controlSize(.small)
+                .accessibilityLabel("Show \(primaryTitle) in History")
             case .movedOrRemoved, .none:
                 EmptyView()
             }

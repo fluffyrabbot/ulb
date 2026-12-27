@@ -47,6 +47,22 @@ enum CaptureError: LocalizedError {
     }
 }
 
+/// Posts non-visual VoiceOver announcements for capture outcomes on macOS.
+@MainActor
+enum CaptureAccessibilityAnnouncer {
+    static func post(_ message: String, priority: NSAccessibilityPriorityLevel = .medium) {
+        let userInfo: [NSAccessibility.NotificationUserInfoKey: Any] = [
+            .announcement: message,
+            .priority: priority.rawValue,
+        ]
+        NSAccessibility.post(
+            element: NSApp as Any,
+            notification: .announcementRequested,
+            userInfo: userInfo
+        )
+    }
+}
+
 /// Saves pasteboard contents to the store under a reaction.
 @MainActor
 final class CaptureController {
@@ -102,6 +118,10 @@ final class CaptureController {
     /// Called on the main actor when a save stored less than it was given. A save that
     /// fails is never silent: the content the person meant to keep is not kept.
     var saveDidFail: (SaveFailure) -> Void = { _ in }
+    /// Non-visual VoiceOver announcement hook for capture outcomes (injectable in tests).
+    var announceAccessibility: @MainActor (String, NSAccessibilityPriorityLevel) -> Void = { message, priority in
+        CaptureAccessibilityAnnouncer.post(message, priority: priority)
+    }
     /// Where a clipboard's contents came from, where that was noted (see
     /// `ClipboardOriginController`); nothing was, until this is set.
     var clipboardOrigin: (NSPasteboard) -> ClipboardOrigin? = { _ in nil }
@@ -162,7 +182,10 @@ final class CaptureController {
     func saveClipboard(_ pasteboard: NSPasteboard, under reaction: Reaction) -> ClipboardSaveOutcome {
         let save = ClipboardSave(pasteboardName: pasteboard.name, reactionIdentifier: reaction.id)
         let changeCount = pasteboard.changeCount
-        guard savedChangeCounts[save] != changeCount else { return .alreadySaved }
+        guard savedChangeCounts[save] != changeCount else {
+            announceAccessibility("Already saved under \(reaction.title).", .low)
+            return .alreadySaved
+        }
         let origin = clipboardOrigin(pasteboard)
         guard let saving = saveIfAvailable(
             contentsOf: pasteboard, reaction: reaction, method: .clipboard, application: origin?.application, origin: origin
@@ -350,9 +373,13 @@ final class CaptureController {
         if !items.isEmpty {
             itemsDidChange()
             saveDidSucceed(reaction)
+            let countPhrase = items.count == 1 ? "1 item" : "\(items.count) items"
+            announceAccessibility("Saved \(countPhrase) under \(reaction.title).", .medium)
         }
         if let first = errors.first {
-            saveDidFail(SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first))
+            let failure = SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first)
+            saveDidFail(failure)
+            announceAccessibility(failure.message, .high)
         }
         return items
     }
@@ -410,9 +437,13 @@ final class CaptureController {
         if !outcome.items.isEmpty {
             itemsDidChange()
             saveDidSucceed(reaction)
+            let countPhrase = outcome.items.count == 1 ? "1 item" : "\(outcome.items.count) items"
+            announceAccessibility("Saved \(countPhrase) under \(reaction.title).", .medium)
         }
         if let first = outcome.errors.first {
-            saveDidFail(SaveFailure(reaction: reaction, failedCount: outcome.errors.count, captureCount: captureCount, error: first))
+            let failure = SaveFailure(reaction: reaction, failedCount: outcome.errors.count, captureCount: captureCount, error: first)
+            saveDidFail(failure)
+            announceAccessibility(failure.message, .high)
         }
     }
 

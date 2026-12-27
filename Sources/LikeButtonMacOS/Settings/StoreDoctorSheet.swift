@@ -70,6 +70,7 @@ struct StoreDoctorSheet: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Image(systemName: iconName(for: check.severity))
                                         .foregroundStyle(color(for: check.severity))
+                                        .accessibilityHidden(true)
                                     Text(check.title)
                                         .fontWeight(.medium)
                                     Spacer()
@@ -86,6 +87,11 @@ struct StoreDoctorSheet: View {
                                 }
                             }
                             .padding(.vertical, 2)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(
+                                "\(check.title), \(check.severity.rawValue). \(check.summary)"
+                                    + (check.remediation.map { " Remediation: \($0)" } ?? "")
+                            )
                         }
                     }
                 }
@@ -121,7 +127,7 @@ struct StoreDoctorSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 560, height: 500)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 460, idealHeight: 500)
         .task { runDiagnostics() }
     }
 

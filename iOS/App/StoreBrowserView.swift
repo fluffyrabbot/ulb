@@ -101,11 +101,13 @@ struct StoreBrowserView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .accessibilityLabel("Reconnect saved archive folder")
                         Button("Use On-Device Folder", role: .destructive) {
                             model.resetToLocalFolder()
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .accessibilityLabel("Switch to on-device archive folder")
                     }
                 }
                 .padding(.vertical, 4)
@@ -114,6 +116,7 @@ struct StoreBrowserView: View {
                     Image(systemName: model.isUbiquitous ? "icloud" : "folder")
                         .font(.title3)
                         .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.folderName)
                             .font(.headline)
@@ -127,6 +130,7 @@ struct StoreBrowserView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .accessibilityLabel("Choose archive folder, currently \(model.folderName)")
                 }
             }
             if let errorMessage = model.errorMessage {
