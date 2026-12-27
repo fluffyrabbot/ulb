@@ -417,13 +417,35 @@ import LikeButtonHost
     @Test func everyPaneIsDrawnInTheWindow() async throws {
         let fixture = try Fixture()
         let initialFrame = fixture.window.frame
+        #expect(initialFrame.height <= 640, "window opened at \(initialFrame.height)pt")
         for pane in fixture.window.visiblePanes {
             fixture.window.pane = pane
             try await settle(fixture.window)
             #expect(fixture.window.frame == initialFrame, "pane \(pane.rawValue) changed window frame to \(fixture.window.frame)")
             let bitmap = try render(fixture.window, named: "settings-\(pane.rawValue)")
-            #expect(bitmap.pixelsWide >= Int(SettingsPane.windowWidth))
-            #expect(bitmap.pixelsHigh <= 640, "pane \(pane.rawValue) stretched to \(bitmap.pixelsHigh)px")
+            let scale = max(1, fixture.window.backingScaleFactor)
+            #expect(bitmap.size.width >= SettingsPane.windowWidth)
+            #expect(CGFloat(bitmap.pixelsWide) / scale >= SettingsPane.windowWidth)
+            #expect(bitmap.size.height <= 640, "pane \(pane.rawValue) stretched to \(bitmap.size.height)pt")
+            #expect(CGFloat(bitmap.pixelsHigh) / scale <= 640, "pane \(pane.rawValue) stretched to \(bitmap.pixelsHigh)px at \(scale)x")
+        }
+        // Also exercise a 2x Retina display when present so point-vs-pixel regressions cannot hide on a 1x screen.
+        if fixture.window.backingScaleFactor < 2,
+           let retina = NSScreen.screens.first(where: { $0.backingScaleFactor >= 2 }) {
+            let origin = NSPoint(
+                x: retina.visibleFrame.midX - fixture.window.frame.width / 2,
+                y: retina.visibleFrame.midY - fixture.window.frame.height / 2
+            )
+            fixture.window.setFrameOrigin(origin)
+            let retinaFrame = fixture.window.frame
+            #expect(retinaFrame.height <= 640, "window grew to \(retinaFrame.height)pt on Retina display")
+            try await settle(fixture.window)
+            let bitmap = try render(fixture.window, named: "settings-retina")
+            let scale = max(1, fixture.window.backingScaleFactor)
+            #expect(bitmap.size.width >= SettingsPane.windowWidth)
+            #expect(CGFloat(bitmap.pixelsWide) / scale >= SettingsPane.windowWidth)
+            #expect(bitmap.size.height <= 640, "pane stretched to \(bitmap.size.height)pt on Retina display")
+            #expect(CGFloat(bitmap.pixelsHigh) / scale <= 640, "pane stretched to \(bitmap.pixelsHigh)px at \(scale)x")
         }
     }
 
