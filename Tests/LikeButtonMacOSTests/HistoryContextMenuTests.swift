@@ -41,8 +41,9 @@ import LikeButtonCore
             snapshot: StoreSnapshot,
             store: ItemStore,
             enrichment: any EnrichmentReading,
+            semantic: any SemanticScoring,
             to destinationDirectory: URL,
-            copyMedia: Bool
+            options: MarkdownExportOptions
         ) throws -> MarkdownExportReport {
             throw ProCapabilityError.unconfigured
         }

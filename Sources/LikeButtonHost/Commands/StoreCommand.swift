@@ -28,6 +28,7 @@ package enum StoreCommand {
     package static let inspectName = "inspect"
     package static let verifyName = "verify"
     package static let replicateName = "replicate"
+    package static let doctorName = "doctor"
 
     static let names = [
         exportName,
@@ -38,6 +39,7 @@ package enum StoreCommand {
         inspectName,
         verifyName,
         replicateName,
+        doctorName,
     ]
     static let storeOption = "--store"
 
@@ -103,6 +105,10 @@ package enum StoreCommand {
           \(programName) inspect [--json] [--store <folder>]
             Reports full three-class storage custody (canonical folders, durable configuration,
             rebuildable caches), per-site preservation contracts, and folder-level health.
+          \(programName) doctor [--json] [--store <folder>]
+            Runs privacy-safe local self-diagnostics across archive folders, mounted libraries,
+            live replica drift, pending media retries, site watchers, and image provenance.
+            Exits 0 (ok), 1 (warnings), or 2 (errors).
         """
         return ([own] + additionalCommands.map { $0.usage(programName) }).joined(separator: "\n")
     }
@@ -210,14 +216,11 @@ package enum StoreCommand {
                 errorOutput: errorOutput
             )
         case shareStorageName:
-            return runLegacyCommand(
-                name: name,
+            return runShareStorage(
                 options: options,
                 usage: usage,
-                capabilities: capabilities,
                 rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
-                output: output,
                 errorOutput: errorOutput
             )
         case verifyName:
@@ -278,6 +281,16 @@ package enum StoreCommand {
                 options: options,
                 usage: usage,
                 rootBindingStore: rootBindingStore,
+                storeDirectory: storeDirectory,
+                output: output,
+                errorOutput: errorOutput
+            )
+        case doctorName:
+            return runDoctorCommand(
+                options: options,
+                usage: usage,
+                rootBindingStore: rootBindingStore,
+                replicaJournal: replicaJournal,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -757,16 +770,13 @@ package enum StoreCommand {
         }
     }
 
-    // MARK: - Legacy Commands
+    // MARK: - Share Storage Command
 
-    private static func runLegacyCommand(
-        name: String,
+    private static func runShareStorage(
         options: [String],
         usage: String,
-        capabilities: ProCapabilities,
         rootBindingStore: RootBindingStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
-        output: FileHandle,
         errorOutput: FileHandle
     ) -> Int32 {
         let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
@@ -783,42 +793,12 @@ package enum StoreCommand {
         guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
             return 1
         }
-        if name == shareStorageName {
-            do {
-                let report = try itemStore.shareStorageOfDuplicates()
-                writeError(description(of: report, in: itemStore), to: errorOutput)
-                return report.isSupported ? 0 : 1
-            } catch {
-                writeError("The files could not be made to share storage: \(error.localizedDescription)", to: errorOutput)
-                return 1
-            }
-        }
         do {
-            let report = try ItemExport.writeDetailed(itemStore, to: output, enrichment: capabilities.enrichment)
-            writeError(
-                "Exported \(report.exportedCount) \(report.exportedCount == 1 ? "item" : "items") from \(itemStore.rootDirectory.nativePath).",
-                to: errorOutput
-            )
-            guard report.isComplete else {
-                var issues: [String] = []
-                if report.skippedCount > 0 {
-                    issues.append("\(report.skippedCount) skipped")
-                }
-                if !report.unreadableFolders.isEmpty {
-                    issues.append("\(report.unreadableFolders.count) unreadable folder(s)")
-                }
-                if !report.incompleteRoots.isEmpty {
-                    issues.append("\(report.incompleteRoots.count) incomplete root(s)")
-                }
-                if report.ambiguousItemCount > 0 {
-                    issues.append("\(report.ambiguousItemCount) colliding filename(s)")
-                }
-                writeError("Export was incomplete: \(issues.joined(separator: ", ")).", to: errorOutput)
-                return 2
-            }
-            return 0
+            let report = try itemStore.shareStorageOfDuplicates()
+            writeError(description(of: report, in: itemStore), to: errorOutput)
+            return report.isSupported ? 0 : 1
         } catch {
-            writeError("The items could not be exported: \(error.localizedDescription)", to: errorOutput)
+            writeError("The files could not be made to share storage: \(error.localizedDescription)", to: errorOutput)
             return 1
         }
     }
@@ -912,7 +892,9 @@ package enum StoreCommand {
             }
         }
 
-        var resolvedPack: MCPContextPack?
+        var boundPackID: UUID?
+        var boundPackStoreID: StoreID?
+        var boundPackDisplayName: String?
         if let packName {
             guard capabilities.contextPacks.isAvailable else {
                 writeError("Scoped MCP Context Packs require an active Pro v2 license.", to: errorOutput)
@@ -929,14 +911,18 @@ package enum StoreCommand {
                 )
                 return 1
             }
-            resolvedPack = pack
+            boundPackID = pack.id
+            boundPackStoreID = pack.storeID
+            boundPackDisplayName = pack.name
         }
 
         return ModelContextServer(
             resolveStore: resolveStore,
             version: version,
             capabilities: capabilities,
-            activePack: resolvedPack,
+            boundPackID: boundPackID,
+            boundPackStoreID: boundPackStoreID,
+            boundPackDisplayName: boundPackDisplayName,
             transportLabel: "stdio"
         ).run(input: input, output: output, errorOutput: errorOutput)
     }
@@ -1336,6 +1322,72 @@ package enum StoreCommand {
         } catch {
             writeError("Writing custody report failed: \(error.localizedDescription)", to: errorOutput)
             return 1
+        }
+    }
+
+    private static func runDoctorCommand(
+        options: [String],
+        usage: String,
+        rootBindingStore: RootBindingStore?,
+        replicaJournal: ReplicaJournalStore?,
+        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
+        output: FileHandle,
+        errorOutput: FileHandle
+    ) -> Int32 {
+        var asJSON = false
+        var storeOverride: URL?
+        var index = 0
+        while index < options.count {
+            let token = options[index]
+            switch token {
+            case "--json":
+                asJSON = true
+                index += 1
+            case storeOption:
+                guard index + 1 < options.count, !options[index + 1].isEmpty, storeOverride == nil else {
+                    writeError("\(storeOption) requires a folder path.\nUsage:\n\(usage)", to: errorOutput)
+                    return 64
+                }
+                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+            default:
+                writeError("Usage:\n\(usage)", to: errorOutput)
+                return 64
+            }
+        }
+
+        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
+        if let storeOverride {
+            location = { HostSettingsStore.explicitStoreLocation(storeOverride) }
+        } else {
+            location = storeDirectory
+        }
+        let resolved: (directory: URL, isMissing: Bool)
+        do {
+            resolved = try location()
+        } catch {
+            writeError("The store location could not be read: \(error.localizedDescription)", to: errorOutput)
+            return 2
+        }
+        let itemStore = ItemStore(rootDirectory: resolved.directory, rootBindingStore: rootBindingStore)
+        let report = StoreDoctor.run(
+            store: itemStore,
+            settings: .resolved(),
+            bindingStore: rootBindingStore,
+            replicaJournal: replicaJournal
+        )
+        do {
+            if asJSON {
+                var data = try prettyJSONEncoder.encode(report)
+                data.append(0x0A)
+                try output.write(contentsOf: data)
+            } else {
+                try writeText(StoreDoctor.renderText(report), to: output)
+            }
+            return report.exitCode
+        } catch {
+            writeError("Writing doctor report failed: \(error.localizedDescription)", to: errorOutput)
+            return 2
         }
     }
 

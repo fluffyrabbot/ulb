@@ -131,6 +131,8 @@ package enum ScriptGenerator {
         }
         lines.append("  },")
         lines.append("  kinds: \(jsonList(BrowserRequest.Kind.allCases.map(\.rawValue))),")
+        lines.append("  externalReactions: \(jsonList(ExternalReaction.allCases.map(\.rawValue))),")
+        lines.append("  sites: \(jsonList(ExternalReaction.Site.allCases.map(\.rawValue))),")
         lines.append("};")
         return lines.joined(separator: "\n") + "\n"
     }

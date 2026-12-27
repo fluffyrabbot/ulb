@@ -866,8 +866,9 @@ private final class TestMarkdownExporter: MarkdownExporting, @unchecked Sendable
         snapshot: StoreSnapshot,
         store: ItemStore,
         enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
         to destinationDirectory: URL,
-        copyMedia: Bool
+        options: MarkdownExportOptions
     ) throws -> MarkdownExportReport {
         MarkdownExportReport(writtenCount: snapshot.items.count, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
     }

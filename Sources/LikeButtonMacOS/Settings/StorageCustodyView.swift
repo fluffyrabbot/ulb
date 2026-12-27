@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import AppKit
 import LikeButtonCore
 import LikeButtonHost
 import SwiftUI
@@ -28,6 +29,7 @@ struct StorageCustodyView: View {
     @State private var isLoading = false
     @State private var isShowingAdoptSheet = false
     @State private var isShowingReplicaSheet = false
+    @State private var isShowingDoctorSheet = false
     @State private var rebuildNotice: String?
 
     var body: some View {
@@ -41,6 +43,12 @@ struct StorageCustodyView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button {
+                    isShowingDoctorSheet = true
+                } label: {
+                    Label("Diagnostics", systemImage: "stethoscope")
+                }
+                .controlSize(.small)
                 Button {
                     refresh()
                 } label: {
@@ -105,6 +113,14 @@ struct StorageCustodyView: View {
                 self.rebuildNotice = "Configured verified replica destination."
                 self.refresh()
             }
+        }
+        .sheet(isPresented: $isShowingDoctorSheet) {
+            StoreDoctorSheet(
+                storeProvider: storeProvider,
+                settings: settings,
+                bindingStore: bindingStore,
+                replicaJournal: replicaJournal
+            )
         }
     }
 

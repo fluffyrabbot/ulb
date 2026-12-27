@@ -156,7 +156,8 @@ public enum ProductURLCanonicalizer: Sendable {
             let filtered = items.filter { !isTrackingQueryParameter($0.name, includeRetailTracking: isProductPath) }
             components.queryItems = filtered.isEmpty ? nil : filtered
         }
-        if stripFragment || shopifyMatch != nil {
+        let isHashRoute = components.fragment.map { $0.hasPrefix("/") || $0.hasPrefix("!/") } ?? false
+        if !isHashRoute && (stripFragment || shopifyMatch != nil) {
             components.fragment = nil
         }
         if let normalized = components.url, WebURL(normalized) != nil {

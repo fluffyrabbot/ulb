@@ -117,8 +117,9 @@ import LikeButtonCore
                 snapshot: snapshot,
                 store: store,
                 enrichment: openSource.enrichment,
+                semantic: openSource.semantic,
                 to: tempDir,
-                copyMedia: false
+                options: MarkdownExportOptions(mediaMode: .none)
             )
         }
         #expect(IndexedTextStage.ocr.rawValue == "ocr")

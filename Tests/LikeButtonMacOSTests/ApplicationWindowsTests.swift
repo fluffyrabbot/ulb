@@ -765,8 +765,9 @@ private final class StubMarkdownExporter: MarkdownExporting, @unchecked Sendable
         snapshot: StoreSnapshot,
         store: ItemStore,
         enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
         to destinationDirectory: URL,
-        copyMedia: Bool
+        options: MarkdownExportOptions
     ) throws -> MarkdownExportReport {
         MarkdownExportReport(writtenCount: 0, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
     }

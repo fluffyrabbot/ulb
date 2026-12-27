@@ -1,0 +1,66 @@
+{
+  "canonicalize": [
+    {
+      "name": "Amazon US dp with tracking and ref",
+      "input": "https://www.amazon.com/Sony-WH-1000XM5/dp/b09xs7jwhh/ref=sr_1_3?crid=ABC&qid=1234&utm_source=x#customerReviews",
+      "stripFragment": false,
+      "expected": "https://www.amazon.com/dp/B09XS7JWHH"
+    },
+    {
+      "name": "Amazon UK gp/product mobile host",
+      "input": "https://m.amazon.co.uk/gp/product/b08n5wrwnw?tag=aff-21&psc=1",
+      "stripFragment": false,
+      "expected": "https://www.amazon.co.uk/dp/B08N5WRWNW"
+    },
+    {
+      "name": "Etsy localized listing with slug and query",
+      "input": "https://m.etsy.com/en-gb/listing/1234567890/handmade-ceramic-mug?ref=shop_home&utm_medium=social",
+      "stripFragment": false,
+      "expected": "https://www.etsy.com/listing/1234567890"
+    },
+    {
+      "name": "eBay item preserves single valid var parameter",
+      "input": "https://m.ebay.com/itm/Vintage-Camera/224466880011?var=523289100001&mkcid=16&mkrid=711&utm_campaign=deal",
+      "stripFragment": false,
+      "expected": "https://www.ebay.com/itm/224466880011?var=523289100001"
+    },
+    {
+      "name": "eBay UK item without variation strips tracking",
+      "input": "https://www.ebay.co.uk/itm/998877665544?hash=item123&fbclid=xyz",
+      "stripFragment": false,
+      "expected": "https://www.ebay.co.uk/itm/998877665544"
+    },
+    {
+      "name": "Shopify collection product rewrites path, strips retail tracking, keeps variant, strips non-route fragment",
+      "input": "https://store.example.com/collections/bags/products/travel-pack?_pos=1&_sid=abc&variant=445566&utm_source=ig#details",
+      "stripFragment": false,
+      "expected": "https://store.example.com/products/travel-pack?variant=445566"
+    },
+    {
+      "name": "Shopify collection product preserves SPA hash route",
+      "input": "https://store.example.com/collections/bags/products/travel-pack?variant=445566&gclid=123#/gallery/2",
+      "stripFragment": true,
+      "expected": "https://store.example.com/products/travel-pack?variant=445566#/gallery/2"
+    },
+    {
+      "name": "Generic URL strips universal tracking and normal fragment when stripFragment is true",
+      "input": "https://shop.example.org/item/42?color=navy&utm_source=newsletter&fbclid=abc&ga_exp=1#section",
+      "stripFragment": true,
+      "expected": "https://shop.example.org/item/42?color=navy"
+    },
+    {
+      "name": "Generic URL preserves hashbang SPA route even when stripFragment is true",
+      "input": "https://shop.example.org/app?utm_term=promo#!/sku/99",
+      "stripFragment": true,
+      "expected": "https://shop.example.org/app#!/sku/99"
+    }
+  ],
+  "checkout": [
+    { "url": "https://checkout.stripe.com/c/pay/cs_test_123", "expected": true },
+    { "url": "https://www.amazon.com/gp/cart/view.html", "expected": true },
+    { "url": "https://store.example.com/en-us/checkout/shipping", "expected": true },
+    { "url": "https://store.example.com/app#/cart", "expected": true },
+    { "url": "https://www.amazon.com/dp/B09XS7JWHH", "expected": false },
+    { "url": "https://store.example.com/products/travel-pack", "expected": false }
+  ]
+}

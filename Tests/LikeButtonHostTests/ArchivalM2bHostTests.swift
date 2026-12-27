@@ -82,7 +82,11 @@ import Testing
         let packDenied = try callTool(packServer, name: "item", arguments: ["id": mountedItem.id.rawValue])
         #expect(packDenied["isError"] as? Bool == true)
 
-        // 4. Context Pack WITH explicit consent for generation 2 allows it; stale generation 1 denies it.
+        // 4. Operational allowUnscopedLocalMCP toggle preserves generation 1, while changing structural
+        //    scope/depth (`maxDepth`) bumps to generation 2 so stale generation-1 consent is denied.
+        #expect(optedIn.generation == 1)
+        let reScoped = try bindingStore.updateLibrary(bindingID: record.bindingID, maxDepth: 2)
+        #expect(reScoped.generation == 2)
         let stalePack = MCPContextPack(
             name: "stale-gen",
             title: "Stale",
@@ -110,7 +114,7 @@ import Testing
                     storeID: storeID,
                     reactionID: like.id,
                     bindingID: record.bindingID,
-                    bindingGeneration: optedIn.generation
+                    bindingGeneration: reScoped.generation
                 ),
             ]
         )

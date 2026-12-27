@@ -106,20 +106,48 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
-        name = try container.decode(String.self, forKey: .name)
-        title = try container.decode(String.self, forKey: .title)
-        summary = try container.decodeIfPresent(String.self, forKey: .summary) ?? ""
-        allowedReactionIDs = try container.decodeIfPresent([ReactionID].self, forKey: .allowedReactionIDs) ?? []
-        allowedSites = try container.decodeIfPresent([String].self, forKey: .allowedSites) ?? []
-        allowedKinds = try container.decodeIfPresent([ItemKind].self, forKey: .allowedKinds) ?? []
+        let rawName = try container.decode(String.self, forKey: .name).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawName.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .name, in: container, debugDescription: "Context Pack name must not be empty.")
+        }
+        name = Self.normalizedSlug(rawName)
+        let rawTitle = try container.decode(String.self, forKey: .title).trimmingCharacters(in: .whitespacesAndNewlines)
+        title = rawTitle.isEmpty ? name : rawTitle
+        summary = (try container.decodeIfPresent(String.self, forKey: .summary) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let decodedReactions = try container.decodeIfPresent([ReactionID].self, forKey: .allowedReactionIDs) ?? []
+        allowedReactionIDs = Array(NSOrderedSet(array: decodedReactions).compactMap { $0 as? ReactionID })
+        let decodedSites = try container.decodeIfPresent([String].self, forKey: .allowedSites) ?? []
+        allowedSites = Self.normalizedSites(decodedSites)
+        let decodedKinds = try container.decodeIfPresent([ItemKind].self, forKey: .allowedKinds) ?? []
+        allowedKinds = Array(NSOrderedSet(array: decodedKinds).compactMap { $0 as? ItemKind })
         excludeDiscordDirectMessages = try container.decodeIfPresent(Bool.self, forKey: .excludeDiscordDirectMessages) ?? true
         excludeReceiptsAndOrders = try container.decodeIfPresent(Bool.self, forKey: .excludeReceiptsAndOrders) ?? true
         redactSecretsAndPII = try container.decodeIfPresent(Bool.self, forKey: .redactSecretsAndPII) ?? true
         allowInlineImages = try container.decodeIfPresent(Bool.self, forKey: .allowInlineImages) ?? false
-        defaultMaxChars = try container.decodeIfPresent(Int.self, forKey: .defaultMaxChars) ?? Self.defaultMaxCharsLimit
+        if let decodedMaxChars = try container.decodeIfPresent(Int.self, forKey: .defaultMaxChars) {
+            guard (Self.minimumMaxCharsLimit...Self.maximumMaxCharsLimit).contains(decodedMaxChars) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .defaultMaxChars,
+                    in: container,
+                    debugDescription: "Context Pack defaultMaxChars (\(decodedMaxChars)) must be within \(Self.minimumMaxCharsLimit)...\(Self.maximumMaxCharsLimit)."
+                )
+            }
+            defaultMaxChars = decodedMaxChars
+        } else {
+            defaultMaxChars = Self.defaultMaxCharsLimit
+        }
         storeID = try container.decodeIfPresent(StoreID.self, forKey: .storeID)
         // Legacy packs without `allowedMountedRoots` strictly default to empty (deny all mounted roots).
-        allowedMountedRoots = try container.decodeIfPresent([MountedRootConsent].self, forKey: .allowedMountedRoots) ?? []
+        let decodedConsents = try container.decodeIfPresent([MountedRootConsent].self, forKey: .allowedMountedRoots) ?? []
+        for consent in decodedConsents where consent.bindingGeneration == 0 {
+            throw DecodingError.dataCorruptedError(
+                forKey: .allowedMountedRoots,
+                in: container,
+                debugDescription: "MountedRootConsent bindingGeneration must be >= 1."
+            )
+        }
+        var seenConsents: Set<MountedRootConsent> = []
+        allowedMountedRoots = decodedConsents.filter { seenConsents.insert($0).inserted }
     }
 
     /// Evaluates whether a specific mounted root generation is explicitly consented under `reactionID`.

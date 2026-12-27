@@ -513,36 +513,10 @@ public protocol MarkdownExporting: Sendable {
         snapshot: StoreSnapshot,
         store: ItemStore,
         enrichment: any EnrichmentReading,
-        to destinationDirectory: URL,
-        copyMedia: Bool
-    ) throws -> MarkdownExportReport
-    func exportVault(
-        snapshot: StoreSnapshot,
-        store: ItemStore,
-        enrichment: any EnrichmentReading,
         semantic: any SemanticScoring,
         to destinationDirectory: URL,
         options: MarkdownExportOptions
     ) throws -> MarkdownExportReport
-}
-
-extension MarkdownExporting {
-    public func exportVault(
-        snapshot: StoreSnapshot,
-        store: ItemStore,
-        enrichment: any EnrichmentReading,
-        semantic: any SemanticScoring,
-        to destinationDirectory: URL,
-        options: MarkdownExportOptions
-    ) throws -> MarkdownExportReport {
-        try exportVault(
-            snapshot: snapshot,
-            store: store,
-            enrichment: enrichment,
-            to: destinationDirectory,
-            copyMedia: options.mediaMode != .none
-        )
-    }
 }
 
 public struct NoOpMarkdownExporter: MarkdownExporting {
@@ -557,8 +531,9 @@ public struct NoOpMarkdownExporter: MarkdownExporting {
         snapshot: StoreSnapshot,
         store: ItemStore,
         enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
         to destinationDirectory: URL,
-        copyMedia: Bool
+        options: MarkdownExportOptions
     ) throws -> MarkdownExportReport {
         throw ProCapabilityError.unconfigured
     }

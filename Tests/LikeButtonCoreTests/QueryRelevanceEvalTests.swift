@@ -612,7 +612,7 @@ import Testing
         ]
         let lexical = QueryService()
         let hybrid = QueryService(semantic: EvalSemanticScorer { query, limit in
-            #expect(limit == 200)
+            #expect(limit == QueryService.semanticCandidateLimit)
             switch query {
             case "coastal erosion": return [.init(itemID: missed.id, similarity: 0.9)]
             case "mycology guide": return [.init(itemID: lowRanked.id, similarity: 0.9)]
@@ -722,7 +722,7 @@ import Testing
 
         let windowed = QueryService(semantic: EvalSemanticScorer { rawQuery, limit in
             #expect(rawQuery == "Orchid")
-            #expect(limit == 203)
+            #expect(limit == QueryService.semanticCandidateLimit)
             return []
         })
         _ = windowed.execute(ItemQuery(words: ["  Orchid  ", " \t"]), in: snapshot, offset: 101, limit: 2, ranking: .relevance)

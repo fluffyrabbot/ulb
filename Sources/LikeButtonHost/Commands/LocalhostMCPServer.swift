@@ -392,12 +392,15 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             return
         }
 
-        // 6. Delegate JSON-RPC 2.0 body directly to ModelContextServer scoped to `pack`.
+        // 6. Delegate JSON-RPC 2.0 body directly to ModelContextServer bound by immutable UUID
+        //    so stdio and HTTP share the exact same per-request fail-closed Context Pack resolution.
         let server = ModelContextServer(
             resolveStore: resolveStore,
             version: version,
             capabilities: capabilities,
-            activePack: pack,
+            boundPackID: verified.packID,
+            boundPackStoreID: verified.storeID,
+            boundPackDisplayName: pack.name,
             transportLabel: "http-localhost",
             clientLabel: verified.clientLabel,
             provideSnapshot: { [weak self] store in

@@ -398,13 +398,14 @@ private final class MockMarkdownExporter: MarkdownExporting, @unchecked Sendable
         snapshot: StoreSnapshot,
         store: ItemStore,
         enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
         to destinationDirectory: URL,
-        copyMedia: Bool
+        options: MarkdownExportOptions
     ) throws -> MarkdownExportReport {
         let isMain = Thread.isMainThread
         let (error, mediaCopiedCount) = lock.withLock {
             lastCallWasMainThread = isMain
-            lastCopyMedia = copyMedia
+            lastCopyMedia = options.mediaMode != .none
             lastItemCount = snapshot.items.count
             return (errorToThrow, nextMediaCopiedCount)
         }
@@ -423,16 +424,6 @@ private final class MockV2MarkdownExporter: MarkdownExporting, @unchecked Sendab
     private(set) var lastOptions: MarkdownExportOptions?
 
     func markdown(for item: Item, reaction: Reaction, store: ItemStore, enrichment: any EnrichmentReading) -> String? { nil }
-
-    func exportVault(
-        snapshot: StoreSnapshot,
-        store: ItemStore,
-        enrichment: any EnrichmentReading,
-        to destinationDirectory: URL,
-        copyMedia: Bool
-    ) throws -> MarkdownExportReport {
-        MarkdownExportReport(writtenCount: 0, mediaCopiedCount: 0, destinationDirectory: destinationDirectory)
-    }
 
     func exportVault(
         snapshot: StoreSnapshot,

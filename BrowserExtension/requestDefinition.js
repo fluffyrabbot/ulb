@@ -76,4 +76,6 @@ export const REQUEST_DEFINITION = {
     },
   },
   kinds: ["image", "video", "link", "text", "page", "post"],
+  externalReactions: ["x-like", "x-bookmark", "youtube-like", "reddit-upvote", "reddit-save", "github-star", "bluesky-like", "bluesky-save", "pinterest-save", "discord-save"],
+  sites: ["x", "youtube", "reddit", "github", "bluesky", "pinterest", "discord"],
 };

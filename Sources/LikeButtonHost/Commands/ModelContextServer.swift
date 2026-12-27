@@ -93,14 +93,23 @@ package struct ModelContextServer: Sendable {
     /// The largest single JSON-RPC line accepted on standard input.
     static let maximumLineBytes = 10 * 1024 * 1024
 
+    private struct LivePackBinding: Sendable {
+        let packID: UUID
+        let expectedStoreID: StoreID?
+        let displayName: String
+    }
+
     let resolveStore: @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool)
     let version: String
     /// The calendar a day given to a search is a day of: the person's own.
     let calendar: Calendar
     let capabilities: ProCapabilities
     let isFileDataless: @Sendable (URL) -> Bool
-    /// Optional deny-by-default Pro `v2` Context Pack scoping every tool, resource, and prompt.
-    let activePack: MCPContextPack?
+    /// Static Context Pack override (used by tests passing an explicit in-memory pack).
+    private let staticPack: MCPContextPack?
+    /// Immutable UUID binding resolved live via `capabilities.contextPacks.contextPack(id:)`
+    /// on every request across both stdio and warm HTTP transports.
+    private let livePackBinding: LivePackBinding?
     let transportLabel: String
     let clientLabel: String?
     /// Optional snapshot provider allowing warm HTTP servers to reuse generation-validated
@@ -114,16 +123,26 @@ package struct ModelContextServer: Sendable {
         capabilities: ProCapabilities = .openSource,
         isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless,
         activePack: MCPContextPack? = nil,
+        boundPackID: UUID? = nil,
+        boundPackStoreID: StoreID? = nil,
+        boundPackDisplayName: String? = nil,
         transportLabel: String = "stdio",
         clientLabel: String? = nil,
         provideSnapshot: @escaping @Sendable (ItemStore) -> StoreSnapshot = { $0.snapshot() }
     ) {
-        self.resolveStore = Self.resolver(resolveStore, limitedTo: activePack)
+        self.resolveStore = resolveStore
         self.version = version
         self.calendar = calendar
         self.capabilities = capabilities
         self.isFileDataless = isFileDataless
-        self.activePack = activePack
+        self.staticPack = boundPackID == nil ? activePack : nil
+        self.livePackBinding = boundPackID.map {
+            LivePackBinding(
+                packID: $0,
+                expectedStoreID: boundPackStoreID,
+                displayName: boundPackDisplayName ?? $0.uuidString.lowercased()
+            )
+        }
         self.transportLabel = transportLabel
         self.clientLabel = clientLabel
         self.provideSnapshot = provideSnapshot
@@ -137,6 +156,9 @@ package struct ModelContextServer: Sendable {
         capabilities: ProCapabilities = .openSource,
         isFileDataless: @escaping @Sendable (URL) -> Bool = FileAvailability.isDataless,
         activePack: MCPContextPack? = nil,
+        boundPackID: UUID? = nil,
+        boundPackStoreID: StoreID? = nil,
+        boundPackDisplayName: String? = nil,
         transportLabel: String = "stdio",
         clientLabel: String? = nil,
         provideSnapshot: @escaping @Sendable (ItemStore) -> StoreSnapshot = { $0.snapshot() }
@@ -148,28 +170,58 @@ package struct ModelContextServer: Sendable {
             capabilities: capabilities,
             isFileDataless: isFileDataless,
             activePack: activePack,
+            boundPackID: boundPackID,
+            boundPackStoreID: boundPackStoreID,
+            boundPackDisplayName: boundPackDisplayName,
             transportLabel: transportLabel,
             clientLabel: clientLabel,
             provideSnapshot: provideSnapshot
         )
     }
 
-    /// The store each request reads. A Context Pack's reactions are those of the store it
-    /// was made for, and another store has reactions of the same identifiers, so with a
-    /// pack only that store is read: switching vaults changes the store the warm server
-    /// finds in the settings, and the pack is then refused.
-    private static func resolver(
-        _ resolveStore: @escaping @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool),
-        limitedTo pack: MCPContextPack?
-    ) -> @Sendable () throws -> (store: ItemStore, isStoreMissing: Bool) {
-        guard let pack else { return resolveStore }
-        return {
-            let resolved = try resolveStore()
-            guard pack.isForStore(resolved.store.identity) else {
-                throw ToolFailure("The Context Pack '\(pack.name)' was made for another store than the one open now.")
+    private var auditPackNameFallback: String? {
+        livePackBinding?.displayName ?? staticPack?.name
+    }
+
+    private var hasPackConstraint: Bool {
+        livePackBinding != nil || staticPack != nil
+    }
+
+    /// Resolves the active Context Pack per request and verifies store identity match.
+    /// Both stdio (`serve-mcp --pack`) and warm HTTP (`LocalhostMCPServer`) resolve bound packs
+    /// live by immutable UUID, failing closed immediately if the pack is deleted, revoked, or
+    /// belongs to a different store than the one currently open.
+    private func resolveActivePack(for store: ItemStore) throws -> MCPContextPack? {
+        if let binding = livePackBinding {
+            guard capabilities.contextPacks.isAvailable,
+                  let livePack = capabilities.contextPacks.contextPack(id: binding.packID),
+                  livePack.id == binding.packID
+            else {
+                throw ToolFailure(
+                    "The Context Pack '\(binding.displayName)' is no longer available."
+                )
             }
-            return resolved
+            if let expectedStoreID = binding.expectedStoreID, !livePack.isForStore(expectedStoreID) {
+                throw ToolFailure(
+                    "The Context Pack '\(livePack.name)' is no longer bound to the store it was granted for."
+                )
+            }
+            guard livePack.isForStore(store.identity) else {
+                throw ToolFailure(
+                    "The Context Pack '\(livePack.name)' was made for another store than the one open now."
+                )
+            }
+            return livePack
         }
+        if let pack = staticPack {
+            guard pack.isForStore(store.identity) else {
+                throw ToolFailure(
+                    "The Context Pack '\(pack.name)' was made for another store than the one open now."
+                )
+            }
+            return pack
+        }
+        return nil
     }
 
     /// Answers each line of `input` on `output` until input ends, bounding per-line buffered memory
@@ -600,6 +652,10 @@ package struct ModelContextServer: Sendable {
                             "minimum": .integer(0),
                             "description": .string("How many sessions to pass over first."),
                         ]),
+                        "snapshotToken": .object([
+                            "type": .string("string"),
+                            "description": .string("Optional snapshotToken from a prior page to detect archive changes mid-pagination."),
+                        ]),
                         "maxChars": .object([
                             "type": .string("integer"),
                             "minimum": .integer(MCPContextPack.minimumMaxCharsLimit),
@@ -657,6 +713,10 @@ package struct ModelContextServer: Sendable {
                             "type": .string("string"),
                             "description": .string("The last day, YYYY-MM-DD, through its end; or the moment, in ISO 8601, before which items were saved."),
                         ]),
+                        "incomplete": .object([
+                            "type": .string("boolean"),
+                            "description": .string("When true, returns only items with incomplete or unfetched media."),
+                        ]),
                         "sort": .object([
                             "type": .string("string"),
                             "enum": .array([.string("newest"), .string("relevance")]),
@@ -673,6 +733,10 @@ package struct ModelContextServer: Sendable {
                             "type": .string("integer"),
                             "minimum": .integer(0),
                             "description": .string("How many of the matching items to pass over first."),
+                        ]),
+                        "snapshotToken": .object([
+                            "type": .string("string"),
+                            "description": .string("Optional snapshotToken from a prior page to detect archive changes mid-pagination."),
                         ]),
                         "maxChars": .object([
                             "type": .string("integer"),
@@ -753,6 +817,7 @@ package struct ModelContextServer: Sendable {
     /// marked an error so it may try otherwise.
     private func call(_ name: String, arguments: [String: JSONValue], projection: inout OutputProjection) -> ToolResult {
         var storePath = ""
+        var resolvedPackName = auditPackNameFallback
         do {
             let (store, isStoreMissing) = try resolveStore()
             storePath = store.rootDirectory.nativePath
@@ -764,39 +829,41 @@ package struct ModelContextServer: Sendable {
             if store.isBeingMoved() {
                 throw ToolFailure(ItemStore.StoreError.beingMoved.errorDescription ?? "The items are being moved.")
             }
+            let pack = try resolveActivePack(for: store)
+            resolvedPackName = pack?.name ?? auditPackNameFallback
             let explicitMaxChars = try Self.integer(
                 "maxChars",
                 in: arguments,
                 within: MCPContextPack.minimumMaxCharsLimit...MCPContextPack.maximumMaxCharsLimit
             )
-            let effectiveMaxChars = explicitMaxChars ?? activePack?.defaultMaxChars
+            let effectiveMaxChars = explicitMaxChars ?? pack?.defaultMaxChars
             var redactionCount = 0
             let result: ToolResult
             let returnedCount: Int
             switch name {
             case "reactions":
-                let list = reactions(in: store)
+                let list = reactions(in: store, activePack: pack)
                 returnedCount = list.reactions.count
                 result = try OutputProjection.success(list)
             case "sessions":
-                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
-                var list = try sessions(of: scoped, arguments: arguments, redactionCount: &redactionCount)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: pack)
+                var list = try sessions(of: scoped, store: store, activePack: pack, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetSessions(list, maxChars: maxChars)
                 }
                 returnedCount = list.sessions.count
                 result = try OutputProjection.success(list)
             case "items":
-                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
-                var list = try items(of: scoped, store: store, arguments: arguments, redactionCount: &redactionCount)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: pack)
+                var list = try items(of: scoped, store: store, activePack: pack, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetItems(list, maxChars: maxChars)
                 }
                 returnedCount = list.items.count
                 result = try OutputProjection.success(list)
             case "related":
-                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
-                var list = try related(in: scoped, arguments: arguments, redactionCount: &redactionCount)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: pack)
+                var list = try related(in: scoped, activePack: pack, arguments: arguments, redactionCount: &redactionCount)
                 if let maxChars = effectiveMaxChars {
                     list = Self.budgetRelated(list, maxChars: maxChars)
                 }
@@ -806,6 +873,7 @@ package struct ModelContextServer: Sendable {
                 returnedCount = 1
                 result = try item(
                     in: store,
+                    activePack: pack,
                     arguments: arguments,
                     maxChars: effectiveMaxChars,
                     redactionCount: &redactionCount,
@@ -815,6 +883,7 @@ package struct ModelContextServer: Sendable {
             emitAudit(
                 method: "tools/call",
                 target: name,
+                packName: resolvedPackName,
                 storePath: storePath,
                 returnedItemCount: returnedCount,
                 redactionCount: redactionCount,
@@ -825,6 +894,7 @@ package struct ModelContextServer: Sendable {
             emitAudit(
                 method: "tools/call",
                 target: name,
+                packName: resolvedPackName,
                 storePath: storePath,
                 returnedItemCount: 0,
                 redactionCount: 0,
@@ -836,6 +906,7 @@ package struct ModelContextServer: Sendable {
             emitAudit(
                 method: "tools/call",
                 target: name,
+                packName: resolvedPackName,
                 storePath: storePath,
                 returnedItemCount: 0,
                 redactionCount: 0,
@@ -849,17 +920,18 @@ package struct ModelContextServer: Sendable {
     private func emitAudit(
         method: String,
         target: String,
+        packName: String?,
         storePath: String,
         returnedItemCount: Int,
         redactionCount: Int,
         wasDenied: Bool,
         denialReason: String? = nil
     ) {
-        guard capabilities.contextPacks.isAvailable || activePack != nil else { return }
+        guard capabilities.contextPacks.isAvailable || hasPackConstraint else { return }
         capabilities.contextPacks.recordAuditEntry(
             MCPAuditEntry(
                 transport: transportLabel,
-                packName: activePack?.name,
+                packName: packName,
                 clientLabel: clientLabel,
                 method: method,
                 target: target,
@@ -870,6 +942,30 @@ package struct ModelContextServer: Sendable {
                 denialReason: denialReason
             )
         )
+    }
+
+    private static func snapshotToken(for snapshot: StoreSnapshot, storeID: StoreID?) -> String {
+        let newestMs = snapshot.items.first?.captureDate.unixMilliseconds ?? 0
+        let oldestMs = snapshot.items.last?.captureDate.unixMilliseconds ?? 0
+        let sortedCoverages = snapshot.rootCoverages.sorted {
+            ($0.bindingID?.rawValue ?? "") < ($1.bindingID?.rawValue ?? "")
+        }
+        var coverageTokens: [String] = []
+        coverageTokens.reserveCapacity(sortedCoverages.count)
+        for cov in sortedCoverages {
+            let label = cov.bindingID?.rawValue ?? "primary"
+            coverageTokens.append("\(label):\(cov.bindingGeneration):\(cov.status.rawValue)")
+        }
+        let payload = [
+            storeID?.rawValue.uuidString ?? "",
+            String(snapshot.items.count),
+            String(newestMs),
+            String(oldestMs),
+            snapshot.items.first?.id.rawValue ?? "",
+            String(snapshot.unreadableFolders.count),
+            coverageTokens.joined(separator: ","),
+        ].joined(separator: "|")
+        return String(ContentDigest.ofContent(Data(payload.utf8), kind: .text).description.prefix(16))
     }
 
     private static func receiptHintText(
@@ -885,7 +981,7 @@ package struct ModelContextServer: Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    private func scopedSnapshot(_ snapshot: StoreSnapshot, of store: ItemStore? = nil) -> StoreSnapshot {
+    private func scopedSnapshot(_ snapshot: StoreSnapshot, of store: ItemStore? = nil, activePack: MCPContextPack?) -> StoreSnapshot {
         let resolvedStore = store ?? (try? resolveStore().store)
         guard let pack = activePack else {
             // Unscoped local MCP: mounted external roots require explicit `allowUnscopedLocalMCP` opt-in.
@@ -969,36 +1065,36 @@ package struct ModelContextServer: Sendable {
         )
     }
 
-    private func redactIfNeeded(_ text: String, count: inout Int) -> String {
+    private func redactIfNeeded(_ text: String, activePack: MCPContextPack?, count: inout Int) -> String {
         guard activePack?.redactSecretsAndPII == true else { return text }
         let result = MCPSecretRedactor.redact(text)
         count += result.redactionCount
         return result.text
     }
 
-    private func redactOptional(_ text: String?, count: inout Int) -> String? {
+    private func redactOptional(_ text: String?, activePack: MCPContextPack?, count: inout Int) -> String? {
         guard let text else { return nil }
-        return redactIfNeeded(text, count: &count)
+        return redactIfNeeded(text, activePack: activePack, count: &count)
     }
 
-    private func redactDescription(_ raw: ItemDescription, count: inout Int) -> ItemDescription {
+    private func redactDescription(_ raw: ItemDescription, activePack: MCPContextPack?, count: inout Int) -> ItemDescription {
         guard activePack?.redactSecretsAndPII == true else { return raw }
         var d = raw
-        d.title = redactOptional(d.title, count: &count)
-        d.pageTitle = redactOptional(d.pageTitle, count: &count)
-        d.sourceURL = redactOptional(d.sourceURL, count: &count)
-        d.pageURL = redactOptional(d.pageURL, count: &count)
-        d.url = redactOptional(d.url, count: &count)
-        d.text = redactOptional(d.text, count: &count)
-        d.ocrText = redactOptional(d.ocrText, count: &count)
-        d.extractedLinkText = redactOptional(d.extractedLinkText, count: &count)
-        d.transcriptText = redactOptional(d.transcriptText, count: &count)
+        d.title = redactOptional(d.title, activePack: activePack, count: &count)
+        d.pageTitle = redactOptional(d.pageTitle, activePack: activePack, count: &count)
+        d.sourceURL = redactOptional(d.sourceURL, activePack: activePack, count: &count)
+        d.pageURL = redactOptional(d.pageURL, activePack: activePack, count: &count)
+        d.url = redactOptional(d.url, activePack: activePack, count: &count)
+        d.text = redactOptional(d.text, activePack: activePack, count: &count)
+        d.ocrText = redactOptional(d.ocrText, activePack: activePack, count: &count)
+        d.extractedLinkText = redactOptional(d.extractedLinkText, activePack: activePack, count: &count)
+        d.transcriptText = redactOptional(d.transcriptText, activePack: activePack, count: &count)
         if var product = d.product {
-            product.price = redactOptional(product.price, count: &count)
-            product.brand = redactOptional(product.brand, count: &count)
-            product.merchant = redactOptional(product.merchant, count: &count)
-            product.sku = redactOptional(product.sku, count: &count)
-            product.availability = redactOptional(product.availability, count: &count)
+            product.price = redactOptional(product.price, activePack: activePack, count: &count)
+            product.brand = redactOptional(product.brand, activePack: activePack, count: &count)
+            product.merchant = redactOptional(product.merchant, activePack: activePack, count: &count)
+            product.sku = redactOptional(product.sku, activePack: activePack, count: &count)
+            product.availability = redactOptional(product.availability, activePack: activePack, count: &count)
             d.product = product
         }
         return d
@@ -1095,6 +1191,10 @@ package struct ModelContextServer: Sendable {
         var offset: Int
         var sessions: [SessionSummary]
         var isTruncated: Bool?
+        var snapshotToken: String? = nil
+        var snapshotChanged: Bool? = nil
+        var unreadableFolders: [String: String]? = nil
+        var incompleteRoots: [RootCoverage]? = nil
     }
 
     struct ItemSearchHit: Encodable {
@@ -1124,6 +1224,8 @@ package struct ModelContextServer: Sendable {
         var offset: Int
         var items: [ItemSearchHit]
         var isTruncated: Bool?
+        var snapshotToken: String? = nil
+        var snapshotChanged: Bool? = nil
         var coverage: SearchCoverageSummary?
         var unreadableFolders: [String: String]? = nil
         var incompleteRoots: [RootCoverage]? = nil
@@ -1146,6 +1248,8 @@ package struct ModelContextServer: Sendable {
         var count: Int
         var items: [RelatedItemSummary]
         var isTruncated: Bool?
+        var unreadableFolders: [String: String]? = nil
+        var incompleteRoots: [RootCoverage]? = nil
     }
 
     struct ItemDetail: Encodable {
@@ -1170,9 +1274,10 @@ package struct ModelContextServer: Sendable {
     /// Reads reactions, groups, and folder item counts without loading item metadata/text payloads.
     /// When an active Context Pack is configured, denies all non-allowlisted reactions and computes
     /// item counts strictly over items permitted by the pack.
-    func reactions(in store: ItemStore) -> ReactionList {
-        if activePack != nil || !store.mountedBindings().isEmpty {
-            let scoped = scopedSnapshot(provideSnapshot(store), of: store)
+    func reactions(in store: ItemStore, activePack: MCPContextPack? = nil) -> ReactionList {
+        let effectivePack = activePack ?? staticPack
+        if effectivePack != nil || !store.mountedBindings().isEmpty {
+            let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: effectivePack)
             var countsByReaction: [ReactionID: Int] = [:]
             for item in scoped.items {
                 countsByReaction[item.reactionIdentifier, default: 0] += 1
@@ -1243,6 +1348,8 @@ package struct ModelContextServer: Sendable {
 
     private func sessions(
         of snapshot: StoreSnapshot,
+        store: ItemStore,
+        activePack: MCPContextPack?,
         arguments: [String: JSONValue],
         redactionCount: inout Int
     ) throws -> SessionList {
@@ -1276,6 +1383,7 @@ package struct ModelContextServer: Sendable {
         let includeArchiveImports = try Self.boolean("includeArchiveImports", in: arguments) ?? false
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumSessionLimit) ?? Self.defaultSessionLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
+        let expectedToken = try Self.string("snapshotToken", in: arguments)
 
         let filtered = QueryService().items(matching: query, in: snapshot)
         let eligible = includeArchiveImports
@@ -1329,11 +1437,11 @@ package struct ModelContextServer: Sendable {
                 let linkURL: String? = if case .link(let url) = item.payload { url.absoluteString } else { nil }
                 return SessionSampleItem(
                     id: .init(item.id.rawValue),
-                    title: redactOptional(rawTitle, count: &redactionCount).map(OutputProjection.ArchiveText.init),
+                    title: redactOptional(rawTitle, activePack: activePack, count: &redactionCount).map(OutputProjection.ArchiveText.init),
                     kind: ItemKind(of: item).name,
                     reaction: .init(item.reactionIdentifier.rawValue),
                     site: item.site.map(OutputProjection.ArchiveText.init),
-                    url: redactOptional(linkURL, count: &redactionCount).map(OutputProjection.ArchiveText.init)
+                    url: redactOptional(linkURL, activePack: activePack, count: &redactionCount).map(OutputProjection.ArchiveText.init)
                 )
             }
 
@@ -1349,12 +1457,23 @@ package struct ModelContextServer: Sendable {
             )
         }
 
-        return SessionList(total: orderedIntervals.count, offset: offset, sessions: page)
+        let token = Self.snapshotToken(for: snapshot, storeID: store.identity)
+        let incompleteRoots = snapshot.rootCoverages.filter { !$0.isComplete }
+        return SessionList(
+            total: orderedIntervals.count,
+            offset: offset,
+            sessions: page,
+            snapshotToken: token,
+            snapshotChanged: expectedToken.map { $0 != token } == true ? true : nil,
+            unreadableFolders: snapshot.unreadableFolders.isEmpty ? nil : snapshot.unreadableFolders,
+            incompleteRoots: incompleteRoots.isEmpty ? nil : incompleteRoots
+        )
     }
 
     private func items(
         of snapshot: StoreSnapshot,
         store: ItemStore,
+        activePack: MCPContextPack?,
         arguments: [String: JSONValue],
         redactionCount: inout Int
     ) throws -> ItemList {
@@ -1395,6 +1514,9 @@ package struct ModelContextServer: Sendable {
         if let until = try Self.string("until", in: arguments) {
             query.dateLimit = try moment(until, endOfDay: true)
         }
+        if let incomplete = try Self.boolean("incomplete", in: arguments) {
+            query.incompleteMediaOnly = incomplete
+        }
         let ranking: QueryRanking
         if let sort = try Self.string("sort", in: arguments) {
             switch sort {
@@ -1410,6 +1532,7 @@ package struct ModelContextServer: Sendable {
         }
         let limit = try Self.integer("limit", in: arguments, within: 1...Self.maximumItemLimit) ?? Self.defaultItemLimit
         let offset = try Self.integer("offset", in: arguments, within: 0...Int.max) ?? 0
+        let expectedToken = try Self.string("snapshotToken", in: arguments)
 
         let result = QueryService(
             store: store,
@@ -1427,9 +1550,9 @@ package struct ModelContextServer: Sendable {
                     item: match.item, reaction: reaction, store: store, fileSize: snapshot.fileSizes[match.item.id],
                     textLimit: Self.listedTextLimit
                 )
-                let projected = redactDescription(OutputProjection.itemDescription(description), count: &redactionCount)
+                let projected = redactDescription(OutputProjection.itemDescription(description), activePack: activePack, count: &redactionCount)
                 let snippet = includeSearchMetadata
-                    ? redactOptional(Self.preferredSnippet(for: match), count: &redactionCount).map(OutputProjection.ArchiveText.init)
+                    ? redactOptional(Self.preferredSnippet(for: match), activePack: activePack, count: &redactionCount).map(OutputProjection.ArchiveText.init)
                     : nil
                 return ItemSearchHit(
                     description: projected,
@@ -1447,10 +1570,13 @@ package struct ModelContextServer: Sendable {
             indexStatus: activePack == nil ? capabilities.enrichment.indexStatus : nil
         )
         let incompleteRoots = snapshot.rootCoverages.filter { !$0.isComplete }
+        let token = Self.snapshotToken(for: snapshot, storeID: store.identity)
         return ItemList(
             total: result.totalCount,
             offset: offset,
             items: page,
+            snapshotToken: token,
+            snapshotChanged: expectedToken.map { $0 != token } == true ? true : nil,
             coverage: coverage.hasGaps ? coverage : nil,
             unreadableFolders: snapshot.unreadableFolders.isEmpty ? nil : snapshot.unreadableFolders,
             incompleteRoots: incompleteRoots.isEmpty ? nil : incompleteRoots
@@ -1459,6 +1585,7 @@ package struct ModelContextServer: Sendable {
 
     private func related(
         in snapshot: StoreSnapshot,
+        activePack: MCPContextPack?,
         arguments: [String: JSONValue],
         redactionCount: inout Int
     ) throws -> RelatedList {
@@ -1479,7 +1606,7 @@ package struct ModelContextServer: Sendable {
             if items.count >= limit { break }
             guard match.itemID != source.id, match.score.isFinite, let item = itemsByID[match.itemID] else { continue }
             let rawTitle = item.provenance.title ?? item.provenance.pageTitle ?? (item.id.rawValue as NSString).lastPathComponent
-            let title = redactIfNeeded(rawTitle, count: &redactionCount)
+            let title = redactIfNeeded(rawTitle, activePack: activePack, count: &redactionCount)
             items.append(RelatedItemSummary(
                 id: .init(item.id.rawValue),
                 title: .init(title),
@@ -1491,7 +1618,15 @@ package struct ModelContextServer: Sendable {
                 reason: match.reason
             ))
         }
-        return RelatedList(available: available, sourceId: .init(source.id.rawValue), count: items.count, items: items)
+        let incompleteRoots = snapshot.rootCoverages.filter { !$0.isComplete }
+        return RelatedList(
+            available: available,
+            sourceId: .init(source.id.rawValue),
+            count: items.count,
+            items: items,
+            unreadableFolders: snapshot.unreadableFolders.isEmpty ? nil : snapshot.unreadableFolders,
+            incompleteRoots: incompleteRoots.isEmpty ? nil : incompleteRoots
+        )
     }
 
     private static func relatedLimit(_ value: JSONValue?) throws -> Int {
@@ -1542,6 +1677,7 @@ package struct ModelContextServer: Sendable {
     /// Strictly enforces active Context Pack allowlists with zero existence oracle on denied IDs.
     private func item(
         in store: ItemStore,
+        activePack: MCPContextPack?,
         arguments: [String: JSONValue],
         maxChars: Int?,
         redactionCount: inout Int,
@@ -1614,6 +1750,7 @@ package struct ModelContextServer: Sendable {
         } ?? transcriptText
         let projected = redactDescription(
             OutputProjection.itemDescription(description, linkText: boundedLink, transcriptText: boundedTranscript),
+            activePack: activePack,
             count: &redactionCount
         )
         let detail = ItemDetail(
@@ -1684,6 +1821,7 @@ package struct ModelContextServer: Sendable {
 
     private func readResource(uri: String) -> Result<ResourcesReadResult, ToolFailure> {
         var storePath = ""
+        var resolvedPackName = auditPackNameFallback
         do {
             let (store, isStoreMissing) = try resolveStore()
             storePath = store.rootDirectory.nativePath
@@ -1693,29 +1831,42 @@ package struct ModelContextServer: Sendable {
             if store.isBeingMoved() {
                 throw ToolFailure(ItemStore.StoreError.beingMoved.errorDescription ?? "The items are being moved.")
             }
+            let pack = try resolveActivePack(for: store)
+            resolvedPackName = pack?.name ?? auditPackNameFallback
             var redactionCount = 0
-            let budget = activePack?.defaultMaxChars ?? MCPContextPack.defaultMaxCharsLimit
+            let budget = pack?.defaultMaxChars ?? MCPContextPack.defaultMaxCharsLimit
             switch uri {
             case "ulb://reactions":
-                let list = reactions(in: store)
+                let list = reactions(in: store, activePack: pack)
                 let text = String(decoding: try Self.encoder.encode(list), as: UTF8.self)
-                emitAudit(method: "resources/read", target: uri, storePath: storePath, returnedItemCount: list.reactions.count, redactionCount: 0, wasDenied: false)
+                emitAudit(method: "resources/read", target: uri, packName: resolvedPackName, storePath: storePath, returnedItemCount: list.reactions.count, redactionCount: 0, wasDenied: false)
                 return .success(ResourcesReadResult(contents: [ResourceContentsItem(uri: uri, mimeType: "application/json", text: text)]))
 
             case "ulb://sessions/recent":
-                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
-                var list = try sessions(of: scoped, arguments: ["limit": .integer(10)], redactionCount: &redactionCount)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: pack)
+                var list = try sessions(of: scoped, store: store, activePack: pack, arguments: ["limit": .integer(10)], redactionCount: &redactionCount)
                 list = Self.budgetSessions(list, maxChars: budget)
                 let text = String(decoding: try Self.encoder.encode(list), as: UTF8.self)
-                emitAudit(method: "resources/read", target: uri, storePath: storePath, returnedItemCount: list.sessions.count, redactionCount: redactionCount, wasDenied: false)
+                emitAudit(method: "resources/read", target: uri, packName: resolvedPackName, storePath: storePath, returnedItemCount: list.sessions.count, redactionCount: redactionCount, wasDenied: false)
                 return .success(ResourcesReadResult(contents: [ResourceContentsItem(uri: uri, mimeType: "application/json", text: text)]))
 
             case "ulb://digest/weekly":
-                let scoped = scopedSnapshot(provideSnapshot(store), of: store)
+                let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: pack)
                 let report = ArchiveDigestGenerator.generate(period: .weekly, snapshot: scoped, enrichment: capabilities.enrichment)
-                var text = redactIfNeeded(Self.neutralizeUntrustedMarkers(report.markdown), count: &redactionCount)
+                var text = redactIfNeeded(Self.neutralizeUntrustedMarkers(report.markdown), activePack: pack, count: &redactionCount)
+                let incompleteRoots = scoped.rootCoverages.filter { !$0.isComplete }
+                if !scoped.unreadableFolders.isEmpty || !incompleteRoots.isEmpty {
+                    var notes: [String] = []
+                    if !scoped.unreadableFolders.isEmpty {
+                        notes.append("\(scoped.unreadableFolders.count) unreadable folder(s)")
+                    }
+                    if !incompleteRoots.isEmpty {
+                        notes.append("\(incompleteRoots.count) incomplete external root(s)")
+                    }
+                    text = "> Coverage notice: \(notes.joined(separator: ", ")).\n\n" + text
+                }
                 if text.count > budget { text = String(text.prefix(budget)) + "\n…(truncated)" }
-                emitAudit(method: "resources/read", target: uri, storePath: storePath, returnedItemCount: report.totalItems, redactionCount: redactionCount, wasDenied: false)
+                emitAudit(method: "resources/read", target: uri, packName: resolvedPackName, storePath: storePath, returnedItemCount: report.totalItems, redactionCount: redactionCount, wasDenied: false)
                 return .success(ResourcesReadResult(contents: [ResourceContentsItem(uri: uri, mimeType: "text/markdown", text: text)]))
 
             default:
@@ -1727,27 +1878,29 @@ package struct ModelContextServer: Sendable {
                 var projection = OutputProjection()
                 let toolResult = try item(
                     in: store,
+                    activePack: pack,
                     arguments: ["id": .string(decodedID), "includeImage": .bool(false)],
                     maxChars: budget,
                     redactionCount: &redactionCount,
                     projection: &projection
                 )
                 let text = toolResult.content.first?.text ?? "{}"
-                emitAudit(method: "resources/read", target: uri, storePath: storePath, returnedItemCount: 1, redactionCount: redactionCount, wasDenied: false)
+                emitAudit(method: "resources/read", target: uri, packName: resolvedPackName, storePath: storePath, returnedItemCount: 1, redactionCount: redactionCount, wasDenied: false)
                 return .success(ResourcesReadResult(contents: [ResourceContentsItem(uri: uri, mimeType: "application/json", text: text)]))
             }
         } catch let failure as ToolFailure {
-            emitAudit(method: "resources/read", target: uri, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
+            emitAudit(method: "resources/read", target: uri, packName: resolvedPackName, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
             return .failure(failure)
         } catch {
             let failure = ToolFailure("Could not read resource \(uri): \(error.localizedDescription)")
-            emitAudit(method: "resources/read", target: uri, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
+            emitAudit(method: "resources/read", target: uri, packName: resolvedPackName, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
             return .failure(failure)
         }
     }
 
     private func getPrompt(name: String, arguments: [String: String]) -> Result<PromptsGetResult, ToolFailure> {
         var storePath = ""
+        var resolvedPackName = auditPackNameFallback
         do {
             let (store, isStoreMissing) = try resolveStore()
             storePath = store.rootDirectory.nativePath
@@ -1757,9 +1910,11 @@ package struct ModelContextServer: Sendable {
             if store.isBeingMoved() {
                 throw ToolFailure(ItemStore.StoreError.beingMoved.errorDescription ?? "The items are being moved.")
             }
-            let scoped = scopedSnapshot(provideSnapshot(store), of: store)
+            let pack = try resolveActivePack(for: store)
+            resolvedPackName = pack?.name ?? auditPackNameFallback
+            let scoped = scopedSnapshot(provideSnapshot(store), of: store, activePack: pack)
             var redactionCount = 0
-            let budget = activePack?.defaultMaxChars ?? MCPContextPack.defaultMaxCharsLimit
+            let budget = pack?.defaultMaxChars ?? MCPContextPack.defaultMaxCharsLimit
 
             switch name {
             case "synthesize_recent_sittings":
@@ -1784,14 +1939,14 @@ package struct ModelContextServer: Sendable {
                 ]
                 for match in matches {
                     let rawTitle = match.item.provenance.title ?? match.item.provenance.pageTitle ?? match.item.id.rawValue
-                    let title = redactIfNeeded(Self.neutralizeUntrustedMarkers(rawTitle), count: &redactionCount)
+                    let title = redactIfNeeded(Self.neutralizeUntrustedMarkers(rawTitle), activePack: pack, count: &redactionCount)
                     let site = match.item.site.map { " (\($0))" } ?? ""
                     lines.append("- [\(Self.neutralizeUntrustedMarkers(match.item.id.rawValue))] \(title)\(site)")
                 }
                 lines.append(Self.untrustedWebContentClosingMarker)
                 var body = lines.joined(separator: "\n")
                 if body.count > budget { body = String(body.prefix(budget)) + "\n" + Self.untrustedWebContentClosingMarker }
-                emitAudit(method: "prompts/get", target: name, storePath: storePath, returnedItemCount: matches.count, redactionCount: redactionCount, wasDenied: false)
+                emitAudit(method: "prompts/get", target: name, packName: resolvedPackName, storePath: storePath, returnedItemCount: matches.count, redactionCount: redactionCount, wasDenied: false)
                 return .success(PromptsGetResult(
                     description: "Synthesize recent saving sittings",
                     messages: [PromptMessage(role: "user", content: .text(body))]
@@ -1816,15 +1971,15 @@ package struct ModelContextServer: Sendable {
                 ]
                 for match in matches {
                     let rawTitle = match.item.provenance.title ?? match.item.provenance.pageTitle ?? match.item.id.rawValue
-                    let title = redactIfNeeded(Self.neutralizeUntrustedMarkers(rawTitle), count: &redactionCount)
+                    let title = redactIfNeeded(Self.neutralizeUntrustedMarkers(rawTitle), activePack: pack, count: &redactionCount)
                     let product = match.item.provenance.product?.summaryText ?? ""
-                    let cleanProduct = redactIfNeeded(Self.neutralizeUntrustedMarkers(product), count: &redactionCount)
+                    let cleanProduct = redactIfNeeded(Self.neutralizeUntrustedMarkers(product), activePack: pack, count: &redactionCount)
                     lines.append("- [\(Self.neutralizeUntrustedMarkers(match.item.id.rawValue))] \(title) — \(cleanProduct)")
                 }
                 lines.append(Self.untrustedWebContentClosingMarker)
                 var body = lines.joined(separator: "\n")
                 if body.count > budget { body = String(body.prefix(budget)) + "\n" + Self.untrustedWebContentClosingMarker }
-                emitAudit(method: "prompts/get", target: name, storePath: storePath, returnedItemCount: matches.count, redactionCount: redactionCount, wasDenied: false)
+                emitAudit(method: "prompts/get", target: name, packName: resolvedPackName, storePath: storePath, returnedItemCount: matches.count, redactionCount: redactionCount, wasDenied: false)
                 return .success(PromptsGetResult(
                     description: "Compare saved products",
                     messages: [PromptMessage(role: "user", content: .text(body))]
@@ -1847,14 +2002,14 @@ package struct ModelContextServer: Sendable {
                 ]
                 for match in matches {
                     let rawTitle = match.item.provenance.title ?? match.item.provenance.pageTitle ?? match.item.id.rawValue
-                    let title = redactIfNeeded(Self.neutralizeUntrustedMarkers(rawTitle), count: &redactionCount)
-                    let snippet = redactOptional(Self.preferredSnippet(for: match).map(Self.neutralizeUntrustedMarkers), count: &redactionCount) ?? ""
+                    let title = redactIfNeeded(Self.neutralizeUntrustedMarkers(rawTitle), activePack: pack, count: &redactionCount)
+                    let snippet = redactOptional(Self.preferredSnippet(for: match).map(Self.neutralizeUntrustedMarkers), activePack: pack, count: &redactionCount) ?? ""
                     lines.append("- [\(Self.neutralizeUntrustedMarkers(match.item.id.rawValue))] \(title): \(snippet)")
                 }
                 lines.append(Self.untrustedWebContentClosingMarker)
                 var body = lines.joined(separator: "\n")
                 if body.count > budget { body = String(body.prefix(budget)) + "\n" + Self.untrustedWebContentClosingMarker }
-                emitAudit(method: "prompts/get", target: name, storePath: storePath, returnedItemCount: matches.count, redactionCount: redactionCount, wasDenied: false)
+                emitAudit(method: "prompts/get", target: name, packName: resolvedPackName, storePath: storePath, returnedItemCount: matches.count, redactionCount: redactionCount, wasDenied: false)
                 return .success(PromptsGetResult(
                     description: "Research brief on \(topic)",
                     messages: [PromptMessage(role: "user", content: .text(body))]
@@ -1864,11 +2019,11 @@ package struct ModelContextServer: Sendable {
                 throw ToolFailure("Unknown prompt: \(name)")
             }
         } catch let failure as ToolFailure {
-            emitAudit(method: "prompts/get", target: name, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
+            emitAudit(method: "prompts/get", target: name, packName: resolvedPackName, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
             return .failure(failure)
         } catch {
             let failure = ToolFailure("Could not prepare prompt \(name): \(error.localizedDescription)")
-            emitAudit(method: "prompts/get", target: name, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
+            emitAudit(method: "prompts/get", target: name, packName: resolvedPackName, storePath: storePath, returnedItemCount: 0, redactionCount: 0, wasDenied: true, denialReason: failure.message)
             return .failure(failure)
         }
     }

@@ -108,8 +108,11 @@ import Testing
             )
         }
 
-        // Updating projections bumps generation; detaching retires bindingID cleanly.
-        let updated = try bindingStore.updateLibrary(bindingID: record.bindingID, allowUnscopedLocalMCP: true)
+        // Toggling operational allowUnscopedLocalMCP preserves generation; structural scope/depth changes bump generation.
+        let toggled = try bindingStore.updateLibrary(bindingID: record.bindingID, allowUnscopedLocalMCP: true)
+        #expect(toggled.generation == 1)
+        #expect(toggled.allowUnscopedLocalMCP)
+        let updated = try bindingStore.updateLibrary(bindingID: record.bindingID, maxDepth: 2)
         #expect(updated.generation == 2)
         #expect(updated.allowUnscopedLocalMCP)
 

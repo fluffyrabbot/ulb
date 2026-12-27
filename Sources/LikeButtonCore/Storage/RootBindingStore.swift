@@ -554,8 +554,10 @@ public final class RootBindingStore: Sendable {
         }
     }
 
-    /// Updates projections, max depth, or unscoped local MCP opt-in on an existing physical library root,
-    /// incrementing `generation` so existing Context Pack grants and cached partitions require fresh consent.
+    /// Updates projections, max depth, or unscoped local MCP opt-in on an existing physical library root.
+    /// Structural/content changes (`projections` or `maxDepth`) increment `generation` so existing
+    /// Context Pack grants and cached partitions require fresh consent. Toggling operational
+    /// `allowUnscopedLocalMCP` alone preserves `generation` so explicit Context Pack grants stay valid.
     @discardableResult
     public func updateLibrary(
         bindingID: RootBindingID,
@@ -571,10 +573,22 @@ public final class RootBindingStore: Sendable {
                 throw RootBindingError.bindingNotFound(bindingID)
             }
             var updated = document.libraries[index]
-            if let projections { updated.projections = projections }
-            if let maxDepth { updated.maxDepth = max(0, maxDepth) }
+            var contentChanged = false
+            if let projections, updated.projections != projections {
+                updated.projections = projections
+                contentChanged = true
+            }
+            if let maxDepth {
+                let clamped = max(0, maxDepth)
+                if updated.maxDepth != clamped {
+                    updated.maxDepth = clamped
+                    contentChanged = true
+                }
+            }
             if let allowUnscopedLocalMCP { updated.allowUnscopedLocalMCP = allowUnscopedLocalMCP }
-            updated.generation &+= 1
+            if contentChanged {
+                updated.generation &+= 1
+            }
             document.libraries[index] = updated
             return updated
         }

@@ -146,7 +146,7 @@ public struct QueryService: Sendable {
         let end = pageSize.map { start + min($0, Int.max - start) } ?? Int.max
         let ranked = ranking == .relevance && !foldedWords.isEmpty
         let similarities = ranked && semantic.isAvailable
-            ? semanticSimilarities(for: query.words, offset: start, limit: pageSize)
+            ? semanticSimilarities(for: query.words)
             : nil
         let hybrid = similarities != nil
         let semanticOrdinals = similarities.flatMap { scores in
@@ -219,6 +219,7 @@ public struct QueryService: Sendable {
             if let requiredVisualIDs, !requiredVisualIDs.contains(item.id) { return false }
             if let requiredEntityIDs, !requiredEntityIDs.contains(item.id) { return false }
             if query.offlineSnapshotsOnly, item.provenance.method != .offlineSnapshot { return false }
+            if query.incompleteMediaOnly, !item.hasIncompleteMedia { return false }
             if let kind = query.kind, ItemKind(of: item) != kind { return false }
             if normalizedSite != nil || !normalizedExcludedSites.isEmpty {
                 let site = item.site
@@ -396,16 +397,17 @@ public struct QueryService: Sendable {
         return QueryResult(totalCount: totalCount, matches: matches)
     }
 
-    private func semanticSimilarities(for words: [String], offset: Int, limit: Int?) -> [ItemID: Double]? {
+    /// Fixed pagination-independent semantic retrieval ceiling so `totalCount` and hybrid
+    /// RRF rankings remain invariant across page offsets and page limits.
+    public static let semanticCandidateLimit = 500
+
+    private func semanticSimilarities(for words: [String]) -> [ItemID: Double]? {
         let query = words.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         guard !query.isEmpty else { return nil }
-        // Saturate the request size for pagination arguments near Int.max.
-        let window = min(limit ?? 100, Int.max - 100) + 100
-        let candidateLimit = max(200, window + min(offset, Int.max - window))
         var similarities: [ItemID: Double] = [:]
-        for score in semantic.semanticScores(for: query, limit: candidateLimit)
+        for score in semantic.semanticScores(for: query, limit: Self.semanticCandidateLimit)
             where score.similarity.isFinite && score.similarity > 0 {
             similarities[score.itemID] = max(similarities[score.itemID, default: 0], score.similarity)
         }
