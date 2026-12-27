@@ -452,6 +452,39 @@ package struct ItemRepository: Sendable {
                             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: placeholder])
                         } catch where VerifiedPath.isMissingFileError(error) { }
                     }
+                    // Keep durable capture lifecycle records unified across deferred media upgrades.
+                    let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
+                    let existingRecord = lifecycle.latestRecord(
+                        forItemUUID: itemUUID(of: found.item),
+                        primaryItemID: found.item.id
+                    )
+                    let sharedCaptureID = existingRecord?.captureID ?? UUID()
+                    let externalKey = existingRecord?.subjectKey
+                        ?? (externalReaction.flatMap { ext in ExternalReaction.recordedSubject(of: found.item)?.subject.key })
+                    if replacesPlaceholder, var replaced = existingRecord {
+                        replaced.disposition = .withdrawnLocal
+                        replaced.pendingMediaJobID = nil
+                        replaced.updatedAt = Date()
+                        try? lifecycle.write(replaced)
+                    } else if var retained = existingRecord {
+                        retained.disposition = .activePrimary
+                        retained.pendingMediaJobID = nil
+                        retained.updatedAt = Date()
+                        try? lifecycle.write(retained)
+                    }
+                    for saved in savedItems {
+                        _ = try? lifecycle.registerPrimaryMember(
+                            captureID: sharedCaptureID,
+                            itemUUID: itemUUID(of: saved),
+                            primaryItemID: saved.id,
+                            reactionID: found.reaction.id,
+                            externalReaction: externalReaction?.rawValue ?? existingRecord?.externalReaction,
+                            subjectKey: externalKey,
+                            reactionGeneration: existingRecord?.reactionGeneration,
+                            disposition: .activePrimary,
+                            now: date
+                        )
+                    }
                     let anchorItem = replacesPlaceholder ? savedItems.first : found.item
                     let anchorFingerprint = anchorItem.flatMap { try? self.placeholderFingerprint(of: $0) }
                     return PlaceholderUpgradeResult(
@@ -586,7 +619,7 @@ package struct ItemRepository: Sendable {
                     unreadableFolders[reaction.folderName] = Self.reason(error)
                     continue
                 }
-                if reaction.writeLayout.requiresRecursiveRead {
+                if reaction.readsRecursively {
                     readRecursivePrimaryReaction(
                         reaction: reaction,
                         folder: folder,
@@ -1169,7 +1202,7 @@ package struct ItemRepository: Sendable {
     }
 
     func itemFiles(of reaction: Reaction) -> [URL] {
-        if reaction.writeLayout.requiresRecursiveRead {
+        if reaction.readsRecursively {
             let walked = DirectoryWalker.walk(
                 rootDirectory: reactions.folder(of: reaction),
                 bindingID: nil,
@@ -1180,6 +1213,50 @@ package struct ItemRepository: Sendable {
         }
         return FileManager.default.visibleEntries(of: reactions.folder(of: reaction), properties: PlatformFileMetadata.itemResourceKeys)
             .filter { !Self.isHiddenItem($0) }
+    }
+
+    /// Enumerates every item to relocate out of `reaction`, failing closed if the walk was
+    /// truncated by depth limits or encountered unreadable subdirectories so un-enumerated
+    /// descendants can never be trashed when retiring the folder.
+    func itemFilesForRelocation(of reaction: Reaction) throws -> [URL] {
+        let folder = try reactions.checkedFolder(of: reaction)
+        if reaction.readsRecursively {
+            let walked = DirectoryWalker.walk(
+                rootDirectory: folder,
+                bindingID: nil,
+                options: DirectoryWalker.Options(maxDepth: DirectoryWalker.defaultMaxDepth, filesOnly: false),
+                isFileDataless: usesDefaultDatalessCheck ? nil : isFileDataless
+            )
+            guard walked.isComplete else {
+                throw StoreError.incompleteEnumeration(
+                    walked.errorReason ?? "Reaction folder '\(reaction.folderName)' could not be completely enumerated."
+                )
+            }
+            return walked.entries.map(\.url)
+        }
+        return try listVisibleItems(of: reaction).map(\.url)
+    }
+
+    /// Removes empty organizational subdirectories left inside `reaction` after relocating items.
+    /// Directories that still contain hidden dotfiles, symlinks, or un-moved files fail
+    /// `deleteEmptyDirectory` and remain intact so `isPhysicallyEmpty` refuses to trash the folder.
+    func pruneEmptyNestedSubdirectories(in reaction: Reaction) {
+        guard reaction.readsRecursively else { return }
+        let root = reactions.folder(of: reaction)
+        var directories: [(url: URL, depth: Int)] = []
+        func collect(_ dir: URL, depth: Int) {
+            let children = FileManager.default.visibleDirectoryEntries(of: dir)
+            for child in children where !child.url.lastPathComponent.hasPrefix(".") && child.isDirectory && !child.isPackage {
+                directories.append((child.url, depth))
+                if depth < DirectoryWalker.defaultMaxDepth {
+                    collect(child.url, depth: depth + 1)
+                }
+            }
+        }
+        collect(root, depth: 1)
+        for entry in directories.sorted(by: { $0.depth > $1.depth }) {
+            try? VerifiedPath.deleteEmptyDirectory(entry.url)
+        }
     }
 
     /// Known ULB/OS metadata filenames permitted inside an otherwise empty reaction folder.
@@ -1235,7 +1312,7 @@ package struct ItemRepository: Sendable {
     func itemCount(of reaction: Reaction) throws -> Int {
         let folder = try reactions.checkedFolder(of: reaction)
         var primaryCount = 0
-        if reaction.writeLayout.requiresRecursiveRead {
+        if reaction.readsRecursively {
             if FileManager.default.fileExists(atPath: folder.nativePath) {
                 let walked = DirectoryWalker.walk(
                     rootDirectory: folder,

@@ -123,6 +123,9 @@ package struct BrowserReply: Codable, Sendable, Equatable {
     /// Already-archived canonical subject keys, in answer to `list-external-keys`.
     package var keys: [String]?
     package var error: String?
+    /// True when the refusal is transient (e.g. host busy, store moving, or volume offline)
+    /// so queued browser replays retain the request instead of discarding it permanently.
+    package var retryable: Bool?
     /// Current host revision and setting flags.
     package var state: HostState?
 
@@ -134,6 +137,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         removed: Int? = nil,
         keys: [String]? = nil,
         error: String? = nil,
+        retryable: Bool? = nil,
         state: HostState? = nil
     ) {
         self.ok = ok
@@ -143,10 +147,11 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         self.removed = removed
         self.keys = keys
         self.error = error
+        self.retryable = retryable
         self.state = state
     }
 
     package static func failure(_ error: BrowserRequestError) -> BrowserReply {
-        BrowserReply(ok: false, error: error.message)
+        BrowserReply(ok: false, error: error.message, retryable: error.isRetryable ? true : nil)
     }
 }

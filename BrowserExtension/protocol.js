@@ -847,7 +847,9 @@ export function externalReactionSubjectURL(message) {
       break;
     case "bluesky":
       if (parts[0] === "profile" && parts[2] === "post" && parts[3]) {
-        return `https://bsky.app/profile/${encodeURIComponent(parts[1].toLowerCase())}/post/${encodeURIComponent(parts[3])}`;
+        // Match Swift `Site.subjectIdentity(of:)`: identify Bluesky posts by record key alone
+        // so handle and DID variants share one ordering/pending-replay subject.
+        return `https://bsky.app/profile/_/post/${encodeURIComponent(parts[3])}`;
       }
       break;
     case "pinterest":

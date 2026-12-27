@@ -113,7 +113,7 @@ struct StorageCustodyView: View {
                         .controlSize(.small)
                 } label: {
                     Text("No replica destinations configured")
-                    Text("Automatically verify and copy finalized captures from a bucket to an external drive or folder while retaining your canonical archive copy.")
+                    Text("Use Sync Now or the CLI to SHA-256 verify and copy finalized captures from a bucket to an external drive or folder while retaining your canonical archive copy.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -149,7 +149,7 @@ struct StorageCustodyView: View {
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                         let committed = replicaCounts[replica.bindingID] ?? 0
-                        Text("\(committed) verified \(committed == 1 ? "copy" : "copies") · \(replica.scope.displayDescription) · \(replica.metadataMode.rawValue)")
+                        Text("\(committed) delivered \(committed == 1 ? "copy" : "copies") (last sync) · \(replica.scope.displayDescription) · \(replica.metadataMode.rawValue)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -169,8 +169,20 @@ struct StorageCustodyView: View {
     private func syncReplica(_ replica: ReplicaBindingRecord) {
         let store = storeProvider()
         let journal = self.replicaJournal
+        let pendingQueue = PendingMediaQueue.defaultQueue(for: store.rootDirectory)
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let pendingIDs = Set(
+            (pendingQueue?.jobs() ?? [])
+                .filter { $0.storePath == storePath }
+                .map(\.placeholderItemIdentifier)
+        )
         Task.detached(priority: .userInitiated) {
-            let result = ReplicaDeliveryEngine.deliver(for: store, binding: replica, journal: journal)
+            let result = ReplicaDeliveryEngine.deliver(
+                for: store,
+                binding: replica,
+                journal: journal,
+                pendingItemIDs: pendingIDs
+            )
             await MainActor.run {
                 self.rebuildNotice = "Replica sync: \(result.replicatedCount) copied, \(result.alreadyReplicatedCount) already present, \(result.failedCount) failed."
                 self.refresh()

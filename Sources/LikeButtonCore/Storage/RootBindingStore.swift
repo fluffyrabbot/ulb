@@ -138,6 +138,9 @@ public enum RootBindingError: Error, LocalizedError, Equatable, Sendable {
     case invalidProjectionScope(String)
     case overlappingProjections
     case bindingNotFound(RootBindingID)
+    case corruptOrUnreadableDocument(String)
+    case unsupportedSchemaVersion(Int)
+    case documentByteLimitExceeded(Int)
 
     public var errorDescription: String? {
         switch self {
@@ -157,6 +160,12 @@ public enum RootBindingError: Error, LocalizedError, Equatable, Sendable {
             "Selected subfolders or projections overlap within the same library folder. Choose disjoint subfolders."
         case .bindingNotFound(let id):
             "Mounted library binding '\(id.rawValue)' was not found."
+        case .corruptOrUnreadableDocument(let detail):
+            "Root bindings file could not be read safely (\(detail)); refusing to overwrite existing configuration."
+        case .unsupportedSchemaVersion(let version):
+            "Root bindings schema version \(version) is unsupported by this version of Universal Like Button."
+        case .documentByteLimitExceeded(let limit):
+            "Root bindings document exceeded its \(limit)-byte safety limit."
         }
     }
 }
@@ -182,6 +191,7 @@ public struct FolderAdoptionPreview: Sendable, Equatable {
 /// so detached `RootBindingID`s are never reused across future bindings.
 public final class RootBindingStore: Sendable {
     public static let schemaVersion = 1
+    public static let maximumDocumentBytes = 8 * 1024 * 1024
 
     private struct StorageDocument: Codable, Sendable {
         var version: Int = RootBindingStore.schemaVersion
@@ -259,8 +269,52 @@ public final class RootBindingStore: Sendable {
         return readDocument().replicas.filter { $0.storeID == storeID }
     }
 
-    /// Attaches a verified external replica destination after actively probing native atomic
-    /// no-replace placement, volume identity, and extended-attribute capability.
+    /// Validates that `directory` is selectable, non-UNC, non-symlink, and does NOT overlap the
+    /// primary store, any known store, any read-only mounted library, or any existing replica root.
+    /// Must run BEFORE active filesystem probing (`ReplicaCapabilityProbe`) so a read-only library
+    /// never receives temporary probe files or xattrs.
+    public func validateNonProtectedReplicaDirectory(
+        _ directory: URL,
+        primaryStoreDirectory: URL,
+        knownStoreDirectories: [URL] = [],
+        additionalProtectedRoots: [URL] = []
+    ) throws {
+        let rawPath = directory.nativePath
+        if Self.isUNCPath(rawPath) {
+            throw RootBindingError.uncPathNotSupported(rawPath)
+        }
+        guard StoreLocation.isSelectableDirectory(directory) else {
+            throw RootBindingError.invalidDirectory(rawPath)
+        }
+        let normalizedURL = directory.resolvingSymlinksInPath().standardizedFileURL
+        let document = try readDocumentThrowing()
+        let protected = [primaryStoreDirectory]
+            + knownStoreDirectories
+            + additionalProtectedRoots
+            + document.libraries.map(\.rootDirectory)
+            + document.replicas.map(\.destinationRootDirectory)
+        for existing in protected {
+            if StoreLocation.directoriesOverlap(normalizedURL, existing) {
+                throw RootBindingError.overlapsProtectedDirectory(normalizedURL.nativePath)
+            }
+        }
+    }
+
+    /// Returns `true` if `targetFileOrDirectory` resides inside or overlaps any registered
+    /// read-only `library` root. Fails closed (returns `true`) if bindings cannot be read.
+    public func overlapsReadOnlyLibrary(_ targetFileOrDirectory: URL) -> Bool {
+        guard let document = try? readDocumentThrowing() else { return true }
+        let candidateDir = targetFileOrDirectory.hasDirectoryPath
+            ? targetFileOrDirectory
+            : targetFileOrDirectory.deletingLastPathComponent()
+        let normalized = candidateDir.resolvingSymlinksInPath().standardizedFileURL
+        return document.libraries.contains { library in
+            StoreLocation.directoriesOverlap(normalized, library.rootDirectory)
+        }
+    }
+
+    /// Attaches a verified external replica destination after checking protected-root isolation
+    /// and actively probing native atomic no-replace placement, volume identity, and xattrs.
     @discardableResult
     public func attachReplica(
         directory: URL,
@@ -277,6 +331,13 @@ public final class RootBindingStore: Sendable {
         guard scope.isValid else {
             throw RootBindingError.invalidProjectionScope(scope.displayDescription)
         }
+        // Validate protected-root and read-only library non-overlap BEFORE running any write probe!
+        try validateNonProtectedReplicaDirectory(
+            directory,
+            primaryStoreDirectory: primaryStoreDirectory,
+            knownStoreDirectories: knownStoreDirectories,
+            additionalProtectedRoots: additionalProtectedRoots
+        )
         let capabilities = ReplicaCapabilityProbe.probe(directory: directory)
         guard capabilities.isEligibleForReplica else {
             throw ReplicaDeliveryError.capabilityProbeFailed(
@@ -594,23 +655,46 @@ public final class RootBindingStore: Sendable {
     // MARK: - Persistence
 
     private func readDocument() -> StorageDocument {
-        guard FileManager.default.fileExists(atPath: file.nativePath),
-              let data = try? VerifiedPath.localData(file, limit: 8 * 1024 * 1024),
-              let decoded = try? JSONDecoder().decode(StorageDocument.self, from: data)
-        else {
+        (try? readDocumentThrowing()) ?? StorageDocument()
+    }
+
+    private func readDocumentThrowing() throws -> StorageDocument {
+        do {
+            let data = try VerifiedPath.localData(file, limit: Self.maximumDocumentBytes)
+            let decoded: StorageDocument
+            do {
+                decoded = try JSONDecoder().decode(StorageDocument.self, from: data)
+            } catch {
+                throw RootBindingError.corruptOrUnreadableDocument(error.localizedDescription)
+            }
+            guard decoded.version == Self.schemaVersion else {
+                throw RootBindingError.unsupportedSchemaVersion(decoded.version)
+            }
+            return decoded
+        } catch let error as RootBindingError {
+            throw error
+        } catch LocalFileReadError.fileTooLarge {
+            throw RootBindingError.documentByteLimitExceeded(Self.maximumDocumentBytes)
+        } catch let error as POSIXError where error.code == .EFBIG {
+            throw RootBindingError.documentByteLimitExceeded(Self.maximumDocumentBytes)
+        } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
             return StorageDocument()
+        } catch {
+            throw RootBindingError.corruptOrUnreadableDocument(error.localizedDescription)
         }
-        return decoded
     }
 
     private func withLockedDocument<Result>(_ body: (inout StorageDocument) throws -> Result) throws -> Result {
         try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
         return try FileLock.withLock(at: lockFile) {
-            var document = readDocument()
+            var document = try readDocumentThrowing()
             let result = try body(&document)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             let data = try encoder.encode(document)
+            guard data.count <= Self.maximumDocumentBytes else {
+                throw RootBindingError.documentByteLimitExceeded(Self.maximumDocumentBytes)
+            }
             try VerifiedPath.write(data, to: file)
             return result
         }

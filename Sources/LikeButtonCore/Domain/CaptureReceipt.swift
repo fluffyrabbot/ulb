@@ -80,13 +80,16 @@ public struct CaptureReceipt: Codable, Equatable, Identifiable, Sendable {
     public static let currentVersion = 1
 
     public let id: UUID
+    /// Optional unified capture identity correlating initial capture, pending retry,
+    /// deferred media upgrade, and lifecycle records.
+    public let captureID: UUID?
     public let timestampMilliseconds: Int64
     public let method: Provenance.Method
     public let externalReaction: String?
     public let reactionID: ReactionID
-    public let itemUUIDs: [UUID]
+    public var itemUUIDs: [UUID]
     public let itemKind: String
-    public let itemCount: Int
+    public var itemCount: Int
     public let byteCount: Int64
     public let outcome: Outcome
     public let omittedMediaCount: Int
@@ -99,6 +102,7 @@ public struct CaptureReceipt: Codable, Equatable, Identifiable, Sendable {
 
     public init(
         id: UUID = UUID(),
+        captureID: UUID? = nil,
         timestamp: Date = Date(),
         method: Provenance.Method,
         externalReaction: String? = nil,
@@ -113,6 +117,7 @@ public struct CaptureReceipt: Codable, Equatable, Identifiable, Sendable {
         errorCode: ErrorCategory? = nil
     ) {
         self.id = id
+        self.captureID = captureID
         self.timestampMilliseconds = timestamp.unixMilliseconds
         self.method = method
         self.externalReaction = externalReaction

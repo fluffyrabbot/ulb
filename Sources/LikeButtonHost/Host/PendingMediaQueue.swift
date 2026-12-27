@@ -90,6 +90,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
     }
 
     package let id: String
+    /// Unified capture identity shared with `CaptureLifecycleStore` and `CaptureReceipt`.
+    package let captureID: UUID?
     package let storePath: String
     package let reactionIdentifier: ReactionID
     package let placeholderItemIdentifier: ItemID
@@ -111,16 +113,22 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
     package let enqueuedAtMilliseconds: Int64
     package var attempts: Int
     package var nextAttemptMilliseconds: Int64
+    /// Durable cross-process lease preventing overlapping coordinators from double-appending
+    /// supplementary media or publishing a job after user dismissal.
+    package var claimToken: UUID?
+    package var claimExpiresAtMilliseconds: Int64?
 
     private enum CodingKeys: String, CodingKey {
-        case id, storePath, reactionIdentifier, placeholderItemIdentifier, placeholderFingerprint
+        case id, captureID, storePath, reactionIdentifier, placeholderItemIdentifier, placeholderFingerprint
         case captureDateMilliseconds, method, externalReactionRawValue, subjectURL, title
         case pageURL, pageTitle, application, product, downloads, replacesPlaceholder
         case enqueuedAtMilliseconds, attempts, nextAttemptMilliseconds
+        case claimToken, claimExpiresAtMilliseconds
     }
 
     package init(
         id: String = UUID().uuidString,
+        captureID: UUID? = nil,
         storePath: String,
         reactionIdentifier: ReactionID,
         placeholderItemIdentifier: ItemID,
@@ -138,9 +146,12 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         replacesPlaceholder: Bool = true,
         enqueuedAtMilliseconds: Int64,
         attempts: Int = 0,
-        nextAttemptMilliseconds: Int64? = nil
+        nextAttemptMilliseconds: Int64? = nil,
+        claimToken: UUID? = nil,
+        claimExpiresAtMilliseconds: Int64? = nil
     ) {
         self.id = id
+        self.captureID = captureID
         self.storePath = storePath
         self.reactionIdentifier = reactionIdentifier
         self.placeholderItemIdentifier = placeholderItemIdentifier
@@ -159,11 +170,14 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         self.enqueuedAtMilliseconds = enqueuedAtMilliseconds
         self.attempts = attempts
         self.nextAttemptMilliseconds = nextAttemptMilliseconds ?? enqueuedAtMilliseconds
+        self.claimToken = claimToken
+        self.claimExpiresAtMilliseconds = claimExpiresAtMilliseconds
     }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
+        captureID = try container.decodeIfPresent(UUID.self, forKey: .captureID)
         storePath = try container.decode(String.self, forKey: .storePath)
         reactionIdentifier = try container.decode(ReactionID.self, forKey: .reactionIdentifier)
         placeholderItemIdentifier = try container.decode(ItemID.self, forKey: .placeholderItemIdentifier)
@@ -182,6 +196,8 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
         enqueuedAtMilliseconds = try container.decode(Int64.self, forKey: .enqueuedAtMilliseconds)
         attempts = try container.decode(Int.self, forKey: .attempts)
         nextAttemptMilliseconds = try container.decode(Int64.self, forKey: .nextAttemptMilliseconds)
+        claimToken = try container.decodeIfPresent(UUID.self, forKey: .claimToken)
+        claimExpiresAtMilliseconds = try container.decodeIfPresent(Int64.self, forKey: .claimExpiresAtMilliseconds)
     }
 }
 
@@ -345,10 +361,66 @@ package struct PendingMediaQueue: Sendable {
                   job.attempts < Self.maximumAttempts,
                   job.nextAttemptMilliseconds <= nowMilliseconds
             else { return false }
+            if let claimExpires = job.claimExpiresAtMilliseconds, claimExpires > nowMilliseconds {
+                return false
+            }
             if let normalizedStorePath {
                 return job.storePath == normalizedStorePath
             }
             return true
+        }
+    }
+
+    /// Atomically claims `jobID` under the queue file lock with a bounded lease so two processes
+    /// (e.g. macOS app + CLI `drain-media`) never concurrently process or double-append the same job.
+    package func claimDueJob(
+        jobID: String,
+        leaseDuration: TimeInterval = 180,
+        now: Date = Date()
+    ) throws -> PendingMediaJob? {
+        let nowMilliseconds = now.unixMilliseconds
+        let leaseExpires = now.addingTimeInterval(max(10, leaseDuration)).unixMilliseconds
+        return try mutate(now: now) { entries in
+            guard let index = entries.jobs.firstIndex(where: { $0.id == jobID }) else { return nil }
+            let job = entries.jobs[index]
+            guard !Self.isExpired(job, nowMilliseconds: nowMilliseconds),
+                  job.attempts < Self.maximumAttempts,
+                  job.nextAttemptMilliseconds <= nowMilliseconds
+            else { return nil }
+            if let existingExpires = job.claimExpiresAtMilliseconds, existingExpires > nowMilliseconds {
+                return nil
+            }
+            let token = UUID()
+            entries.jobs[index].claimToken = token
+            entries.jobs[index].claimExpiresAtMilliseconds = leaseExpires
+            return entries.jobs[index]
+        }
+    }
+
+    /// Returns whether `jobID` is still present in the queue with the exact `claimToken` (not dismissed or stolen).
+    package func hasValidClaim(jobID: String, claimToken: UUID) -> Bool {
+        jobs().contains { $0.id == jobID && $0.claimToken == claimToken }
+    }
+
+    /// Releases an active claim on `jobID` (optionally setting a future retry delay) if `claimToken` matches.
+    package func releaseClaim(
+        jobID: String,
+        claimToken: UUID,
+        deferBy: TimeInterval? = nil,
+        now: Date = Date()
+    ) throws {
+        try mutate(now: now) { entries in
+            guard let index = entries.jobs.firstIndex(where: { $0.id == jobID }),
+                  entries.jobs[index].claimToken == claimToken
+            else { return }
+            entries.jobs[index].claimToken = nil
+            entries.jobs[index].claimExpiresAtMilliseconds = nil
+            if let deferBy, deferBy > 0 {
+                let target = now.addingTimeInterval(deferBy).unixMilliseconds
+                if target > entries.jobs[index].nextAttemptMilliseconds {
+                    entries.jobs[index].nextAttemptMilliseconds = target
+                }
+            }
         }
     }
 
@@ -395,6 +467,8 @@ package struct PendingMediaQueue: Sendable {
             let delayMilliseconds = Int64((Self.retryDelays[delayIndex] * 1000).rounded())
             entries.jobs[index].attempts = nextAttemptCount
             entries.jobs[index].nextAttemptMilliseconds = nowMilliseconds + delayMilliseconds
+            entries.jobs[index].claimToken = nil
+            entries.jobs[index].claimExpiresAtMilliseconds = nil
             return true
         }
     }

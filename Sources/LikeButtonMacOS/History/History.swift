@@ -1002,9 +1002,9 @@ final class History {
     /// Items eligible for a default Move to Trash action on `items`:
     /// - Never includes items in read-only mounted `library` roots.
     /// - Pure writable ULB capture stacks remove all saves in the stack together.
-    /// - Mixed stacks containing read-only library items or un-owned hand-placed files
-    ///   restrict default Delete strictly to the selected cover save's writable items
-    ///   so external library items and hand-placed sibling files are never silently swept.
+    /// `SubjectStack` is strictly visual: default Delete targets only the selected save's
+    /// writable files (`stack.coverSave`), never silently sweeping other saves in other
+    /// reactions, read-only mounted library items, or hand-placed sibling files.
     func removableItems(for items: [Item]) -> [Item] {
         let stacks = queryOutput.stacksByCoverID
         var seen: Set<Item.ID> = []
@@ -1012,12 +1012,7 @@ final class History {
         for item in items {
             let candidates: [Item]
             if let stack = stacks[item.id] {
-                let isPureOwnedWritableStack = stack.items.allSatisfy { member in
-                    canDelete(member) && member.provenance.method != nil
-                }
-                candidates = isPureOwnedWritableStack
-                    ? stack.items
-                    : stack.coverSave.filter { canDelete($0) }
+                candidates = stack.coverSave.filter { canDelete($0) }
             } else {
                 candidates = canDelete(item) ? [item] : []
             }
@@ -1695,10 +1690,19 @@ final class History {
         if visibleItems.count == count { moveSelection(by: 1) }
     }
 
-    /// Moves the reviewed item to the Trash and shows the item that followed it.
+    /// Moves the currently displayed reviewed file to the Trash (never silently sweeping
+    /// other saves in a visual stack or bypassing read-only root protection).
     func removeReviewedItem() async throws {
-        guard let item = reviewedItem else { return }
-        try await remove([item])
+        guard let target = reviewedFile ?? reviewedItem else { return }
+        guard canDelete(target) else {
+            throw RootOperationError.readOnlyRoot(
+                bindingID: ItemLocator(itemID: target.id)?.bindingID,
+                operation: "trash items"
+            )
+        }
+        // When stepping through individual files of a stack in Review, remove only the displayed file;
+        // for a non-stacked item, remove it directly.
+        try await performMutation([.trash(target)])
     }
 
     // MARK: - Dragging within the history

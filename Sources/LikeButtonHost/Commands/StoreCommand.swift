@@ -128,12 +128,17 @@ package enum StoreCommand {
         }
         let options = Array(words.dropFirst())
         var index = 0
+        var resolved: URL?
         while index < options.count {
             let token = options[index]
             if token == "--" { break }
             if token == storeOption {
                 guard index + 1 < options.count, !options[index + 1].isEmpty else { return nil }
-                return URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                // Reject duplicate --store overrides consistently with command parsers.
+                guard resolved == nil else { return nil }
+                resolved = URL(fileURLWithPath: options[index + 1], isDirectory: true)
+                index += 2
+                continue
             }
             if valueTaking.contains(token) {
                 index += 2
@@ -141,7 +146,7 @@ package enum StoreCommand {
                 index += 1
             }
         }
-        return nil
+        return resolved
     }
 
     /// Runs the command the arguments name, and returns the program's exit status.
@@ -294,7 +299,7 @@ package enum StoreCommand {
         while index < options.count {
             let token = options[index]
             if token == storeOption {
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                guard index + 1 < options.count, !options[index + 1].isEmpty, explicitStore == nil else {
                     writeError("Usage:\n\(usage)", to: errorOutput)
                     return 64
                 }
@@ -358,6 +363,20 @@ package enum StoreCommand {
                 data.append(0x0A)
                 if let manifestOutputPath, manifestOutputPath != "-" {
                     let target = URL(fileURLWithPath: manifestOutputPath, isDirectory: false)
+                    let targetDir = target.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL
+                    let overlapsStoreLibrary = itemStore.mountedBindings().contains {
+                        StoreLocation.directoriesOverlap(targetDir, $0.rootDirectory)
+                    }
+                    let defaultBindings = RootBindingStore.defaultStore()
+                    let overlapsRegisteredLibrary = FileManager.default.fileExists(atPath: defaultBindings.file.nativePath)
+                        && defaultBindings.overlapsReadOnlyLibrary(target)
+                    if overlapsStoreLibrary || overlapsRegisteredLibrary {
+                        writeError(
+                            "Refused to write checksum manifest into read-only mounted library '\(target.nativePath)'.",
+                            to: errorOutput
+                        )
+                        return 1
+                    }
                     try VerifiedPath.write(data, to: target)
                     writeError(
                         "Wrote checksum manifest (\(manifest.entries.count) entries, \(manifest.excluded.count) excluded) to \(target.nativePath).",
@@ -390,7 +409,8 @@ package enum StoreCommand {
             incompleteOnly: incompleteOnly,
             linkOnly: linkOnly,
             site: siteFilter,
-            pendingItemIDs: pendingItemIDs
+            pendingItemIDs: pendingItemIDs,
+            includeMountedRoots: includeMountedRoots
         )
 
         do {
@@ -443,7 +463,7 @@ package enum StoreCommand {
         while index < options.count {
             let token = options[index]
             if token == storeOption {
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                guard index + 1 < options.count, !options[index + 1].isEmpty, explicitStore == nil else {
                     writeError("Usage:\n\(usage)", to: errorOutput)
                     return 64
                 }
@@ -534,7 +554,7 @@ package enum StoreCommand {
         while index < options.count {
             let token = options[index]
             if token == storeOption {
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                guard index + 1 < options.count, !options[index + 1].isEmpty, explicitStore == nil else {
                     writeError("Usage:\n\(usage)", to: errorOutput)
                     return 64
                 }
@@ -981,6 +1001,9 @@ package enum StoreCommand {
                 formatSpecified = true
                 index += 1
             case storeOption:
+                guard parsed.storeOverride == nil else {
+                    throw StoreCommandUsageError(message: "Specify \(storeOption) at most once.")
+                }
                 let raw = try nextValue(for: token)
                 parsed.storeOverride = URL(fileURLWithPath: raw, isDirectory: true)
             default:

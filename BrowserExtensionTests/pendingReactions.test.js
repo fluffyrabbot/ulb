@@ -65,6 +65,26 @@ test("what the application took or refused for good is no longer kept; what it c
   const refused = settlePending(taken.list, second, { ok: false, error: "The record of that reaction is turned off." }, start + 3);
   assert.equal(refused.retry, false);
   assert.deepEqual(refused.list, []);
+
+  // Transient host refusals (e.g. store moving, host busy, volume offline) keep the reaction queued.
+  const transient = settlePending(taken.list, second, { ok: false, retryable: true, error: "The browser host is busy." }, start + 3);
+  assert.equal(transient.retry, true);
+  assert.equal(transient.list.length, 1);
+
+  // Bluesky handle and DID URLs for the same rkey share one canonical pending subject.
+  const bskyHandle = {
+    action: "record-external-reaction",
+    externalReaction: "bluesky-like",
+    url: "https://bsky.app/profile/alice.bsky.social/post/3kabcdef123",
+  };
+  const bskyDID = {
+    action: "withdraw-external-reaction",
+    externalReaction: "bluesky-like",
+    url: "https://bsky.app/profile/did:plc:xyz123/post/3kabcdef123",
+  };
+  assert.equal(pendingSubject(bskyHandle), pendingSubject(bskyDID));
+  const keptBsky = keepPending([], bskyHandle, start);
+  assert.deepEqual(forgetPending(keptBsky, pendingSubject(bskyDID), start + 1), []);
 });
 
 test("one taken over by a later transition of its subject is not sent", () => {

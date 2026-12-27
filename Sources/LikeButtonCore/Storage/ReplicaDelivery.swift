@@ -237,6 +237,7 @@ public struct ReplicaLedgerEntry: Codable, Sendable, Equatable, Identifiable {
 /// committed replica ledger entries (`replica-journal.json`, `0o600`, outside archive folders).
 public final class ReplicaJournalStore: Sendable {
     public static let schemaVersion = 1
+    public static let maximumDocumentBytes = 16 * 1024 * 1024
 
     private struct StorageDocument: Codable, Sendable {
         var version: Int = ReplicaJournalStore.schemaVersion
@@ -266,15 +267,42 @@ public final class ReplicaJournalStore: Sendable {
         ReplicaJournalStore(file: defaultFile(environment: environment))
     }
 
+    /// Binding-scoped execution lock file serializing concurrent replica delivery and migration runs.
+    public func deliveryLockURL(for bindingID: RootBindingID) -> URL {
+        file.deletingLastPathComponent()
+            .appending(path: ".\(file.lastPathComponent).delivery-\(bindingID.rawValue).lock")
+    }
+
+    /// Serializes full delivery/reconciliation/migration runs targeting `bindingID`.
+    public func withDeliveryLock<Result>(
+        for bindingID: RootBindingID,
+        _ body: () throws -> Result
+    ) throws -> Result {
+        try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
+        return try FileLock.withLock(at: deliveryLockURL(for: bindingID), body)
+    }
+
     public func activeTransactions(for storeID: StoreID? = nil) -> [ReplicaTransaction] {
-        let all = readDocument().activeTransactions
+        let all = (try? readDocumentThrowing())?.activeTransactions ?? []
+        guard let storeID else { return all }
+        return all.filter { $0.storeID == storeID }
+    }
+
+    public func activeTransactionsThrowing(for storeID: StoreID? = nil) throws -> [ReplicaTransaction] {
+        let all = try readDocumentThrowing().activeTransactions
         guard let storeID else { return all }
         return all.filter { $0.storeID == storeID }
     }
 
     public func ledgerEntries(for storeID: StoreID?, bindingID: RootBindingID? = nil) -> [ReplicaLedgerEntry] {
         guard let storeID else { return [] }
-        return readDocument().ledger.filter { entry in
+        return ((try? readDocumentThrowing())?.ledger ?? []).filter { entry in
+            entry.storeID == storeID && (bindingID == nil || entry.bindingID == bindingID)
+        }
+    }
+
+    public func ledgerEntriesThrowing(for storeID: StoreID, bindingID: RootBindingID? = nil) throws -> [ReplicaLedgerEntry] {
+        try readDocumentThrowing().ledger.filter { entry in
             entry.storeID == storeID && (bindingID == nil || entry.bindingID == bindingID)
         }
     }
@@ -285,7 +313,7 @@ public final class ReplicaJournalStore: Sendable {
         sourceIdentityKey: String,
         rawSHA256: String
     ) -> Bool {
-        readDocument().ledger.contains { entry in
+        ((try? readDocumentThrowing())?.ledger ?? []).contains { entry in
             entry.storeID == storeID
                 && entry.bindingID == bindingID
                 && entry.sourceIdentityKey == sourceIdentityKey
@@ -340,24 +368,43 @@ public final class ReplicaJournalStore: Sendable {
         }
     }
 
-    private func readDocument() -> StorageDocument {
-        guard FileManager.default.fileExists(atPath: file.nativePath),
-              let data = try? VerifiedPath.localData(file, limit: 16 * 1024 * 1024),
-              let decoded = try? JSONDecoder().decode(StorageDocument.self, from: data)
-        else {
+    private func readDocumentThrowing() throws -> StorageDocument {
+        do {
+            let data = try VerifiedPath.localData(file, limit: Self.maximumDocumentBytes)
+            let decoded: StorageDocument
+            do {
+                decoded = try JSONDecoder().decode(StorageDocument.self, from: data)
+            } catch {
+                throw ReplicaDeliveryError.corruptOrUnreadableJournal(error.localizedDescription)
+            }
+            guard decoded.version == Self.schemaVersion else {
+                throw ReplicaDeliveryError.unsupportedJournalVersion(decoded.version)
+            }
+            return decoded
+        } catch let error as ReplicaDeliveryError {
+            throw error
+        } catch LocalFileReadError.fileTooLarge {
+            throw ReplicaDeliveryError.journalByteLimitExceeded(Self.maximumDocumentBytes)
+        } catch let error as POSIXError where error.code == .EFBIG {
+            throw ReplicaDeliveryError.journalByteLimitExceeded(Self.maximumDocumentBytes)
+        } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
             return StorageDocument()
+        } catch {
+            throw ReplicaDeliveryError.corruptOrUnreadableJournal(error.localizedDescription)
         }
-        return decoded
     }
 
     private func withLockedDocument<Result>(_ body: (inout StorageDocument) throws -> Result) throws -> Result {
         try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
         return try FileLock.withLock(at: lockFile) {
-            var doc = readDocument()
+            var doc = try readDocumentThrowing()
             let result = try body(&doc)
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let data = try encoder.encode(doc)
+            guard data.count <= Self.maximumDocumentBytes else {
+                throw ReplicaDeliveryError.journalByteLimitExceeded(Self.maximumDocumentBytes)
+            }
             try VerifiedPath.write(data, to: file)
             return result
         }
@@ -445,6 +492,9 @@ public enum ReplicaDeliveryError: Error, LocalizedError, Equatable, Sendable {
     case sourceChangedDuringRead(ItemID)
     case stagedVerificationFailed(ItemID)
     case companionUnsupportedOnFilesystem
+    case corruptOrUnreadableJournal(String)
+    case unsupportedJournalVersion(Int)
+    case journalByteLimitExceeded(Int)
     case injectedCrash(ReplicaTransactionState)
 
     public var errorDescription: String? {
@@ -465,6 +515,12 @@ public enum ReplicaDeliveryError: Error, LocalizedError, Equatable, Sendable {
             "SHA-256 verification of staged replica failed for '\(id.rawValue)'."
         case .companionUnsupportedOnFilesystem:
             "Destination filesystem does not support extended attributes; enable portable .ulb.json companions."
+        case .corruptOrUnreadableJournal(let detail):
+            "Replica journal could not be read safely (\(detail)); refusing to reset existing replication history."
+        case .unsupportedJournalVersion(let version):
+            "Replica journal schema version \(version) is unsupported by this version of Universal Like Button."
+        case .journalByteLimitExceeded(let limit):
+            "Replica journal exceeded its \(limit)-byte safety limit."
         case .injectedCrash(let state):
             "Injected test failure before state '\(state.rawValue)'."
         }
@@ -491,9 +547,12 @@ public enum ReplicaDeliveryEngine: Sendable {
     ) -> ReplicaBackfillPlan {
         let snapshot = store.snapshot(preparing: false, digestingContent: false)
         let storeID = store.identity ?? binding.storeID
-        let existingLedgerKeys = Set(
-            journal.ledgerEntries(for: storeID, bindingID: binding.bindingID).map(\.sourceIdentityKey)
+        let existingLedgerByKey = Dictionary(
+            journal.ledgerEntries(for: storeID, bindingID: binding.bindingID).map { ($0.sourceIdentityKey, $0) },
+            uniquingKeysWith: { _, latest in latest }
         )
+        let lifecyclePendingIDs = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
+        let combinedPendingIDs = pendingItemIDs.union(lifecyclePendingIDs)
 
         var eligible: [ItemID] = []
         var totalBytes: Int64 = 0
@@ -512,7 +571,7 @@ public enum ReplicaDeliveryEngine: Sendable {
                 skippedDataless += 1
                 continue
             }
-            if item.hasIncompleteMedia || pendingItemIDs.contains(item.id) {
+            if item.hasIncompleteMedia || combinedPendingIDs.contains(item.id) {
                 skippedIncomplete += 1
                 continue
             }
@@ -522,7 +581,10 @@ public enum ReplicaDeliveryEngine: Sendable {
             }
             let itemUUID = store.itemUUID(of: item)
             let identityKey = itemUUID?.uuidString ?? item.id.rawValue
-            if existingLedgerKeys.contains(identityKey) {
+            if let existing = existingLedgerByKey[identityKey],
+               existing.bindingGeneration == binding.generation,
+               snapshot.fileSizes[item.id].map({ Int64($0) == existing.byteLength }) ?? true
+            {
                 skippedAlready += 1
                 continue
             }
@@ -544,10 +606,38 @@ public enum ReplicaDeliveryEngine: Sendable {
         )
     }
 
-    /// Reconciles interrupted transactions in `journal` for `binding` and delivers all eligible items.
+    /// Reconciles interrupted transactions in `journal` for `binding` and delivers all eligible items
+    /// under a binding-scoped delivery lock so concurrent syncs never stomp active transactions.
     /// Never holds the primary `StoreLock` across foreign-root I/O and always retains the canonical
     /// primary copy intact (`Source Retained`).
     public static func deliver(
+        for store: ItemStore,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        pendingItemIDs: Set<ItemID> = [],
+        includePreActivationItems: Bool = false,
+        beforeStateTransition: (@Sendable (ReplicaTransactionState) throws -> Void)? = nil
+    ) -> ReplicaDeliveryReport {
+        do {
+            return try journal.withDeliveryLock(for: binding.bindingID) {
+                deliverLocked(
+                    for: store,
+                    binding: binding,
+                    journal: journal,
+                    pendingItemIDs: pendingItemIDs,
+                    includePreActivationItems: includePreActivationItems,
+                    beforeStateTransition: beforeStateTransition
+                )
+            }
+        } catch {
+            var report = ReplicaDeliveryReport(bindingID: binding.bindingID)
+            report.failedCount = 1
+            report.failureReasons.append(error.localizedDescription)
+            return report
+        }
+    }
+
+    package static func deliverLocked(
         for store: ItemStore,
         binding: ReplicaBindingRecord,
         journal: ReplicaJournalStore,
@@ -560,6 +650,15 @@ public enum ReplicaDeliveryEngine: Sendable {
         guard let storeID = store.identity, storeID == binding.storeID else {
             report.failedCount += 1
             report.failureReasons.append(ReplicaDeliveryError.storeIdentityMissing.localizedDescription)
+            return report
+        }
+
+        // Fail closed immediately if the journal cannot be read safely.
+        do {
+            _ = try journal.activeTransactionsThrowing(for: storeID)
+        } catch {
+            report.failedCount += 1
+            report.failureReasons.append(error.localizedDescription)
             return report
         }
 
@@ -619,10 +718,13 @@ public enum ReplicaDeliveryEngine: Sendable {
     }
 
     /// Crash-recovery reconciliation pass:
-    /// - `.prepared` / `.staged`: removes orphaned `.ulb-replica-tmp-*` staging files and drops transaction cleanly.
+    /// - `.prepared`: removes orphaned `.ulb-replica-tmp-*` staging files and drops transaction cleanly.
+    /// - `.staged`: checks whether the pre-journaled target destination already landed on disk with
+    ///   matching raw SHA-256 (closing the crash window between rename and `.published` persistence);
+    ///   if so, commits the ledger entry without creating duplicates; otherwise cleans staging and drops tx.
     /// - `.published` / `.sourceRetained`: verifies the published destination file's raw SHA-256 matches
-    ///   `sourceRawSHA256`, commits the ledger entry (avoiding duplicate copies!), removes any leftover
-    ///   staging artifacts, and marks `.reconciled`.
+    ///   `sourceRawSHA256` (retaining the transaction unresolved on transient I/O errors), commits the
+    ///   ledger entry, removes any leftover staging artifacts, and marks `.reconciled`.
     /// - `.committed`: cleans up any leftover staging artifacts and finalizes `.reconciled`.
     public static func reconcileInterruptedTransactions(
         for store: ItemStore,
@@ -630,7 +732,12 @@ public enum ReplicaDeliveryEngine: Sendable {
         journal: ReplicaJournalStore
     ) -> (reconciledCount: Int, cleanedStagingCount: Int, failedCount: Int, failureReasons: [String]) {
         guard let storeID = store.identity else { return (0, 0, 0, []) }
-        let pending = journal.activeTransactions(for: storeID).filter { $0.bindingID == binding.bindingID }
+        let pending: [ReplicaTransaction]
+        do {
+            pending = try journal.activeTransactionsThrowing(for: storeID).filter { $0.bindingID == binding.bindingID }
+        } catch {
+            return (0, 0, 1, [error.localizedDescription])
+        }
         var reconciledCount = 0
         var cleanedStagingCount = 0
         var failedCount = 0
@@ -639,19 +746,48 @@ public enum ReplicaDeliveryEngine: Sendable {
         for tx in pending {
             do {
                 switch tx.state {
-                case .prepared, .staged:
+                case .prepared:
                     cleanedStagingCount += removeStagingArtifacts(of: tx, bindingID: binding.bindingID)
                     try journal.markReconciledAndRemoveTransaction(operationID: tx.operationID)
                     reconciledCount += 1
 
-                case .published, .sourceRetained:
-                    cleanedStagingCount += removeStagingArtifacts(of: tx, bindingID: binding.bindingID)
-                    if let publishedName = tx.publishedFileName,
-                       let publishedURL = tx.publishedURL,
-                       let (bytes, hash) = try? streamHashLocal(at: publishedURL, bindingID: binding.bindingID),
-                       bytes == tx.sourceByteLength,
-                       hash == tx.sourceRawSHA256
-                    {
+                case .staged:
+                    // Check whether payload rename succeeded just before a crash prior to `.published` write.
+                    let candidateName = tx.publishedFileName ?? tx.targetFileName
+                    let candidateURL = tx.destinationDirectory.appending(path: candidateName, directoryHint: .notDirectory)
+                    let landedMatch: (byteLength: Int64, rawSHA256: String)?
+                    do {
+                        let hashed = try streamHashLocal(at: candidateURL, bindingID: binding.bindingID)
+                        landedMatch = (hashed.byteLength == tx.sourceByteLength && hashed.rawSHA256 == tx.sourceRawSHA256)
+                            ? hashed
+                            : nil
+                    } catch where VerifiedPath.isMissingFileError(error) {
+                        landedMatch = nil
+                    } catch {
+                        // Transient read/mount failure: retain transaction unresolved rather than dropping it.
+                        failedCount += 1
+                        failureReasons.append("Reconcile \(tx.operationID.uuidString): \(error.localizedDescription)")
+                        continue
+                    }
+
+                    if let (bytes, hash) = landedMatch {
+                        var companionName = tx.publishedCompanionFileName
+                        if binding.metadataMode.writesCompanion, companionName == nil,
+                           let companionStagingURL = tx.companionStagingURL,
+                           FileManager.default.fileExists(atPath: companionStagingURL.nativePath)
+                        {
+                            let expectedCompName = PortableCompanion.companionFileName(for: candidateName)
+                            let compTargetURL = tx.destinationDirectory.appending(path: expectedCompName, directoryHint: .notDirectory)
+                            if !FileManager.default.fileExists(atPath: compTargetURL.nativePath) {
+                                let isUbiquitous = FileAvailability.isUbiquitous(tx.destinationDirectory)
+                                try? RootIOExecutor.shared.perform(for: binding.bindingID) {
+                                    try Self.renameCoordinatedWithoutReplacing(companionStagingURL, to: compTargetURL, coordinate: isUbiquitous)
+                                }
+                            }
+                            if FileManager.default.fileExists(atPath: compTargetURL.nativePath) {
+                                companionName = expectedCompName
+                            }
+                        }
                         let identityKey = tx.sourceItemUUID?.uuidString ?? tx.sourceItemID.rawValue
                         let entry = ReplicaLedgerEntry(
                             storeID: tx.storeID,
@@ -661,15 +797,77 @@ public enum ReplicaDeliveryEngine: Sendable {
                             sourceIdentityKey: identityKey,
                             sourceItemID: tx.sourceItemID,
                             sourceItemUUID: tx.sourceItemUUID,
-                            destinationFileName: publishedName,
-                            companionFileName: tx.publishedCompanionFileName,
+                            destinationFileName: candidateName,
+                            companionFileName: companionName,
                             verifiedRawSHA256: hash,
                             byteLength: bytes,
-                            destinationFileVersion: PhysicalFileVersion.of(publishedURL),
+                            destinationFileVersion: PhysicalFileVersion.of(candidateURL),
                             replicatedAt: Date(),
                             primaryRetired: false
                         )
                         try journal.commitLedgerAndFinalize(entry: entry, operationID: tx.operationID)
+                        Self.recordLifecycleReplicated(
+                            store: store,
+                            binding: binding,
+                            itemID: tx.sourceItemID,
+                            itemUUID: tx.sourceItemUUID,
+                            reactionID: tx.reactionID,
+                            destinationFileName: candidateName,
+                            verifiedRawSHA256: hash
+                        )
+                    }
+                    cleanedStagingCount += removeStagingArtifacts(of: tx, bindingID: binding.bindingID)
+                    try journal.markReconciledAndRemoveTransaction(operationID: tx.operationID)
+                    reconciledCount += 1
+
+                case .published, .sourceRetained:
+                    cleanedStagingCount += removeStagingArtifacts(of: tx, bindingID: binding.bindingID)
+                    if let publishedName = tx.publishedFileName,
+                       let publishedURL = tx.publishedURL
+                    {
+                        let verifiedHash: (byteLength: Int64, rawSHA256: String)?
+                        do {
+                            let hashed = try streamHashLocal(at: publishedURL, bindingID: binding.bindingID)
+                            verifiedHash = (hashed.byteLength == tx.sourceByteLength && hashed.rawSHA256 == tx.sourceRawSHA256)
+                                ? hashed
+                                : nil
+                        } catch where VerifiedPath.isMissingFileError(error) {
+                            verifiedHash = nil
+                        } catch {
+                            // Preserve unresolved transaction when destination is transiently unreadable.
+                            failedCount += 1
+                            failureReasons.append("Reconcile \(tx.operationID.uuidString): \(error.localizedDescription)")
+                            continue
+                        }
+                        if let (bytes, hash) = verifiedHash {
+                            let identityKey = tx.sourceItemUUID?.uuidString ?? tx.sourceItemID.rawValue
+                            let entry = ReplicaLedgerEntry(
+                                storeID: tx.storeID,
+                                bindingID: tx.bindingID,
+                                bindingGeneration: tx.bindingGeneration,
+                                reactionID: tx.reactionID,
+                                sourceIdentityKey: identityKey,
+                                sourceItemID: tx.sourceItemID,
+                                sourceItemUUID: tx.sourceItemUUID,
+                                destinationFileName: publishedName,
+                                companionFileName: tx.publishedCompanionFileName,
+                                verifiedRawSHA256: hash,
+                                byteLength: bytes,
+                                destinationFileVersion: PhysicalFileVersion.of(publishedURL),
+                                replicatedAt: Date(),
+                                primaryRetired: false
+                            )
+                            try journal.commitLedgerAndFinalize(entry: entry, operationID: tx.operationID)
+                            Self.recordLifecycleReplicated(
+                                store: store,
+                                binding: binding,
+                                itemID: tx.sourceItemID,
+                                itemUUID: tx.sourceItemUUID,
+                                reactionID: tx.reactionID,
+                                destinationFileName: publishedName,
+                                verifiedRawSHA256: hash
+                            )
+                        }
                     }
                     try journal.markReconciledAndRemoveTransaction(operationID: tx.operationID)
                     reconciledCount += 1
@@ -801,19 +999,27 @@ public enum ReplicaDeliveryEngine: Sendable {
         tx.updatedAt = Date()
         try journal.upsertTransaction(tx)
 
-        // STATE 3: PUBLISHED (native atomic no-replace rename, optional NSFileCoordinator when ubiquitous)
+        // STATE 3: PUBLISHED (journal candidate destination BEFORE atomic no-replace rename so
+        // crashes immediately after rename reconcile without duplicating files!)
         try beforeStateTransition?(.published)
         let isUbiquitous = FileAvailability.isUbiquitous(destinationDir)
-        let publishedName = try RootIOExecutor.shared.perform(for: binding.bindingID) {
-            try Self.publishAtomicallyNoReplace(
-                stagedURL: stagedURL,
-                in: destinationDir,
-                preferredName: targetFileName,
-                reserveCompanionBudget: binding.metadataMode.writesCompanion,
-                coordinate: isUbiquitous
-            )
-        }
+        let publishedName = try Self.publishAtomicallyNoReplaceJournaling(
+            stagedURL: stagedURL,
+            in: destinationDir,
+            preferredName: targetFileName,
+            reserveCompanionBudget: binding.metadataMode.writesCompanion,
+            coordinate: isUbiquitous,
+            bindingID: binding.bindingID,
+            journalCandidate: { candidateName in
+                tx.publishedFileName = candidateName
+                tx.updatedAt = Date()
+                try journal.upsertTransaction(tx)
+            }
+        )
         tx.publishedFileName = publishedName
+        tx.state = .published
+        tx.updatedAt = Date()
+        try journal.upsertTransaction(tx)
 
         // Publish portable `.ulb.json` companion if requested by metadataMode.
         var publishedCompanionName: String?
@@ -846,11 +1052,9 @@ public enum ReplicaDeliveryEngine: Sendable {
             }
             publishedCompanionName = compName
             tx.publishedCompanionFileName = compName
+            tx.updatedAt = Date()
+            try journal.upsertTransaction(tx)
         }
-
-        tx.state = .published
-        tx.updatedAt = Date()
-        try journal.upsertTransaction(tx)
 
         // STATE 4: SOURCE RETAINED (verify canonical primary copy remains intact)
         try beforeStateTransition?(.sourceRetained)
@@ -884,6 +1088,17 @@ public enum ReplicaDeliveryEngine: Sendable {
             primaryRetired: false
         )
         try journal.commitLedgerAndFinalize(entry: ledgerEntry, operationID: opID)
+        Self.recordLifecycleReplicated(
+            store: store,
+            binding: binding,
+            itemID: item.id,
+            itemUUID: itemUUID,
+            reactionID: binding.reactionID,
+            destinationFileName: publishedName,
+            verifiedRawSHA256: sourceSHA256,
+            externalReaction: item.provenance.externalReaction,
+            subjectKey: item.provenance.externalReaction.flatMap { _ in ExternalReaction.recordedSubject(of: item)?.subject.key }
+        )
 
         // STATE 6: RECONCILED (clean any transient artifacts and close transaction)
         try beforeStateTransition?(.reconciled)
@@ -972,7 +1187,94 @@ public enum ReplicaDeliveryEngine: Sendable {
         #endif
     }
 
-    private static func streamHashLocal(
+    private static func recordLifecycleReplicated(
+        store: ItemStore,
+        binding: ReplicaBindingRecord,
+        itemID: ItemID,
+        itemUUID: UUID?,
+        reactionID: ReactionID,
+        destinationFileName: String,
+        verifiedRawSHA256: String,
+        externalReaction: String? = nil,
+        subjectKey: String? = nil
+    ) {
+        let lifecycle = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory)
+        let destRelative: String
+        switch binding.scope {
+        case .registeredOccurrencesOnly:
+            destRelative = destinationFileName
+        case .managedSubdirectory(let sub):
+            destRelative = "\(sub)/\(destinationFileName)"
+        }
+        if var existing = lifecycle.latestRecord(forItemUUID: itemUUID, primaryItemID: itemID) {
+            existing.primaryItemID = itemID
+            existing.deliveryGeneration = binding.generation
+            existing.destinationBindingID = binding.bindingID
+            existing.destinationRelativePath = destRelative
+            existing.verifiedRawSHA256 = verifiedRawSHA256
+            if existing.disposition == .activePrimary || existing.disposition == .pendingMedia {
+                existing.disposition = .replicated
+            }
+            existing.updatedAt = Date()
+            try? lifecycle.write(existing)
+        } else {
+            let record = CaptureLifecycleRecord(
+                itemUUID: itemUUID,
+                reactionID: reactionID,
+                primaryItemID: itemID,
+                externalReaction: externalReaction,
+                subjectKey: subjectKey,
+                deliveryGeneration: binding.generation,
+                destinationBindingID: binding.bindingID,
+                destinationRelativePath: destRelative,
+                verifiedRawSHA256: verifiedRawSHA256,
+                disposition: .replicated,
+                updatedAt: Date()
+            )
+            try? lifecycle.write(record)
+        }
+    }
+
+    private static func publishAtomicallyNoReplaceJournaling(
+        stagedURL: URL,
+        in directory: URL,
+        preferredName: String,
+        reserveCompanionBudget: Bool,
+        coordinate: Bool,
+        bindingID: RootBindingID,
+        journalCandidate: (String) throws -> Void
+    ) throws -> String {
+        let nsName = preferredName as NSString
+        let stem = nsName.deletingPathExtension
+        let ext = nsName.pathExtension
+        let reserved = reserveCompanionBudget ? PortableCompanion.fileSuffix.utf8.count : 0
+
+        for attempt in 1...10_000 {
+            let suffix = attempt == 1 ? "" : " \(attempt)"
+            let candidateName = PortableFileName.name(
+                stem: stem,
+                suffix: suffix,
+                fileExtension: ext,
+                reservedTrailingUTF8Bytes: reserved
+            )
+            let targetURL = directory.appending(path: candidateName, directoryHint: .notDirectory)
+            if FileManager.default.fileExists(atPath: targetURL.nativePath) {
+                continue
+            }
+            try journalCandidate(candidateName)
+            do {
+                try RootIOExecutor.shared.perform(for: bindingID) {
+                    try renameCoordinatedWithoutReplacing(stagedURL, to: targetURL, coordinate: coordinate)
+                }
+                return candidateName
+            } catch let posix as POSIXError where posix.code == .EEXIST {
+                continue
+            }
+        }
+        throw POSIXError(.EEXIST)
+    }
+
+    package static func streamHashLocal(
         at url: URL,
         bindingID: RootBindingID?
     ) throws -> (byteLength: Int64, rawSHA256: String) {

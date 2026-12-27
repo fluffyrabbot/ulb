@@ -106,7 +106,9 @@ package struct ExternalReactionLedger: Sendable {
         copies: [ExternalReaction.Copy] = [],
         application: SourceApplication? = nil,
         method: Provenance.Method = .externalReaction,
-        date: Date = Date()
+        date: Date = Date(),
+        captureID: UUID = UUID(),
+        reactionGeneration: UInt64? = nil
     ) throws -> [Item] {
         try lock.ensureNotBeingMoved()
         try VerifiedPath.ensureDirectory(rootDirectory, create: true)
@@ -117,13 +119,29 @@ package struct ExternalReactionLedger: Sendable {
             try lock.withLock {
                 let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
                 // An active migrated capture still counts as on record even when its external drive is offline.
-                if lifecycle.hasActiveExternalRecord(external: external, subject: subject) {
+                if lifecycle.hasActiveMigratedExternalRecord(external: external, subject: subject) {
                     return []
                 }
                 try? lifecycle.supersedePendingWithdrawals(external: external, subject: subject)
                 let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
                 guard files(under: reaction, recording: subject, of: external).isEmpty else { return [] }
-                return try publish(staged, in: reaction, subject: subject, isOwnedRecord: method != .archiveImport)
+                let saved = try publish(staged, in: reaction, subject: subject, isOwnedRecord: method != .archiveImport)
+                if method != .archiveImport {
+                    for item in saved {
+                        _ = try? lifecycle.registerPrimaryMember(
+                            captureID: captureID,
+                            itemUUID: items.itemUUID(of: item),
+                            primaryItemID: item.id,
+                            reactionID: reaction.id,
+                            externalReaction: external.rawValue,
+                            subjectKey: subject.key,
+                            reactionGeneration: reactionGeneration,
+                            disposition: .activePrimary,
+                            now: date
+                        )
+                    }
+                }
+                return saved
             }
         }
     }
@@ -158,8 +176,14 @@ package struct ExternalReactionLedger: Sendable {
         _ staged: [ItemRepository.StagedItem], in reaction: Reaction, subject: ExternalReaction.Subject,
         isOwnedRecord: Bool
     ) throws -> [Item] {
-        try items.publish(staged, into: reaction) { files in
-            let saved = try files.map { try items.item(at: $0, reaction: reaction) }
+        let folder = reactions.folder(of: reaction)
+        return try items.publish(staged, into: reaction) { files in
+            let saved = try files.map { file in
+                let relative = Self.relativePath(of: file, inside: folder)
+                let components = relative.split(separator: "/").map(String.init)
+                let metadata = try PlatformFileMetadata.of(file, isFileDataless: isFileDataless)
+                return try items.itemEntry(at: file, relativeComponents: components, metadata: metadata, reaction: reaction).item
+            }
             let folderKey = SnapshotEntryCache.ExternalFolderKey(reactionID: reaction.id, folderName: reaction.folderName)
             for file in files {
                 if let stat = SnapshotEntryCache.FileStat.of(file) {
@@ -172,7 +196,7 @@ package struct ExternalReactionLedger: Sendable {
                             subjectKey: subject.key,
                             isOwnedRecord: isOwnedRecord
                         ),
-                        fileName: file.lastPathComponent,
+                        fileName: Self.relativePath(of: file, inside: folder),
                         in: folderKey
                     )
                 }
@@ -181,9 +205,20 @@ package struct ExternalReactionLedger: Sendable {
         }
     }
 
+    private static func relativePath(of file: URL, inside reactionFolder: URL) -> String {
+        let folderComponents = reactionFolder.standardizedFileURL.pathComponents
+        let fileComponents = file.standardizedFileURL.pathComponents
+        if fileComponents.count > folderComponents.count,
+           Array(fileComponents.prefix(folderComponents.count)) == folderComponents
+        {
+            return fileComponents.dropFirst(folderComponents.count).joined(separator: "/")
+        }
+        return file.lastPathComponent
+    }
+
     func isOnRecord(_ subject: ExternalReaction.Subject, of external: ExternalReaction) -> Bool {
         if CaptureLifecycleStore(storeRootDirectory: rootDirectory)
-            .hasActiveExternalRecord(external: external, subject: subject)
+            .hasActiveMigratedExternalRecord(external: external, subject: subject)
         {
             return true
         }
@@ -226,22 +261,62 @@ package struct ExternalReactionLedger: Sendable {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
             let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
-            let queuedRemote = (try? lifecycle.markExternalRecordsPendingWithdrawal(external: external, subject: subject)) ?? []
+            let queuedRemote = try lifecycle.markExternalRecordsPendingWithdrawal(external: external, subject: subject)
             var removedUUIDs: [UUID] = queuedRemote.compactMap(\.itemUUID)
             var removedCount = queuedRemote.count
 
             guard let reaction = try reactionToWithdrawFrom(holding: external) else {
                 return (removedCount, removedUUIDs)
             }
+            let folder = reactions.folder(of: reaction)
             let matchedFiles = files(under: reaction, recording: subject, of: external, ownedOnly: true)
+            let liveMembers = lifecycle.livePrimaryExternalMembers(external: external, subject: subject)
+
+            // Determine authorized withdrawal targets:
+            // 1. When durable live-capture membership records exist for this subject, restrict
+            //    withdrawal strictly to those registered primary occurrences (`primaryItemID`)
+            //    so independent Finder duplicates carrying copied provenance/UUID are never trashed.
+            // 2. For pre-lifecycle legacy records (no live members recorded yet), fall back to
+            //    `ownedOnly` files while refusing to trash multiple copies sharing an identical UUID.
+            let authorizedFiles: [URL]
+            if !liveMembers.isEmpty {
+                let authorizedItemIDs = Set(liveMembers.compactMap { $0.primaryItemID.map { PortableFileName.composed($0.rawValue) } })
+                authorizedFiles = matchedFiles.filter { file in
+                    let rel = Self.relativePath(of: file, inside: folder)
+                    let itemID = PortableFileName.composed("\(reaction.folderName)/\(rel)")
+                    return authorizedItemIDs.contains(itemID)
+                }
+            } else {
+                var uuidCounts: [UUID: Int] = [:]
+                let fileRecords: [(file: URL, uuid: UUID?)] = matchedFiles.map { file in
+                    let record = StoreCodec.readRecord(of: file)
+                        ?? (isFileDataless(file) ? nil : ImageMetadata.readRecord(of: file))
+                    if let uuid = record?.itemUUID {
+                        uuidCounts[uuid, default: 0] += 1
+                    }
+                    return (file, record?.itemUUID)
+                }
+                authorizedFiles = fileRecords.compactMap { entry in
+                    // If two files share the exact same itemUUID (e.g. Finder Duplicate / cp),
+                    // do not guess which is the user's independent copy.
+                    if let uuid = entry.uuid, (uuidCounts[uuid] ?? 0) > 1 {
+                        return nil
+                    }
+                    return entry.file
+                }
+            }
+
             var removedNames: [String] = []
-            removedNames.reserveCapacity(matchedFiles.count)
-            for file in matchedFiles {
+            removedNames.reserveCapacity(authorizedFiles.count)
+            for file in authorizedFiles {
                 if let uuid = StoreCodec.readRecord(of: file)?.itemUUID {
                     removedUUIDs.append(uuid)
                 }
                 _ = try moveToTrash(file)
-                removedNames.append(file.lastPathComponent)
+                removedNames.append(Self.relativePath(of: file, inside: folder))
+            }
+            if !liveMembers.isEmpty {
+                try lifecycle.markWithdrawnLocal(liveMembers)
             }
             if !removedNames.isEmpty {
                 let folderKey = SnapshotEntryCache.ExternalFolderKey(
@@ -250,7 +325,7 @@ package struct ExternalReactionLedger: Sendable {
                 )
                 snapshotCache.removeExternalEntries(fileNames: removedNames, in: folderKey)
             }
-            removedCount += matchedFiles.count
+            removedCount += authorizedFiles.count
             return (removedCount, removedUUIDs)
         }
     }
@@ -268,7 +343,9 @@ package struct ExternalReactionLedger: Sendable {
             guard let key = entry.subjectKey, external.matchesSubjectKey(key, subject.key) else { return nil }
             guard !ownedOnly || entry.isOwnedRecord else { return nil }
             return name
-        }).map { folder.appending(path: $0) }
+        }).map { relativePath in
+            relativePath.split(separator: "/").reduce(folder) { $0.appending(path: String($1)) }
+        }
     }
 
     func matchingFileNames(
@@ -329,6 +406,23 @@ package struct ExternalReactionLedger: Sendable {
             }
         }
 
+        if reaction.readsRecursively {
+            let walked = DirectoryWalker.walk(
+                rootDirectory: folder,
+                bindingID: nil,
+                options: DirectoryWalker.Options(maxDepth: DirectoryWalker.defaultMaxDepth, filesOnly: false),
+                isFileDataless: usesDefaultDatalessCheck ? nil : isFileDataless
+            )
+            guard walked.isComplete || walked.coverageStatus == .truncated else {
+                return ([:], [], [:])
+            }
+            for entry in walked.entries {
+                let key = entry.relativeComponents.joined(separator: "/")
+                inspect(key, stat: entry.stat, file: entry.url, useStatDataless: usesDefaultDatalessCheck)
+            }
+            return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
+        }
+
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         if !FileAvailability.isUbiquitous(rootDirectory) {
             do {
@@ -343,7 +437,7 @@ package struct ExternalReactionLedger: Sendable {
         }
         #endif
         for file in items.itemFiles(of: reaction) {
-            inspect(file.lastPathComponent, stat: SnapshotEntryCache.FileStat.of(file), file: file, useStatDataless: false)
+            inspect(Self.relativePath(of: file, inside: folder), stat: SnapshotEntryCache.FileStat.of(file), file: file, useStatDataless: false)
         }
         return (updates, cached.keys.filter { !seen.contains($0) }, uncached)
     }

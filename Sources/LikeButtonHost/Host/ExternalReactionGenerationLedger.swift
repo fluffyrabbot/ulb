@@ -51,6 +51,12 @@ package struct ExternalReactionGenerationLedger: Sendable {
         return ExternalReactionGenerationLedger(file: defaultFile(environment: environment))
     }
 
+    package enum LedgerError: Error, Equatable, Sendable {
+        case corruptOrUnreadable(String)
+        case unsupportedVersion(Int)
+        case byteBudgetExceeded
+    }
+
     private struct Storage: Codable {
         struct Entry: Codable {
             var generation: UInt64
@@ -62,51 +68,48 @@ package struct ExternalReactionGenerationLedger: Sendable {
     }
 
     /// Advances and returns the monotonic generation for `(storeKey, externalReaction, subjectKey)`.
+    /// Fails closed (throws) when the ledger cannot be safely read, locked, or persisted so callers
+    /// never bypass cross-process generation verification with a zero sentinel.
     package func stamp(
         storeKey: String,
         reaction: ExternalReaction,
         subjectKey: String,
         now: Date = Date()
-    ) -> UInt64 {
+    ) throws -> UInt64 {
         let compositeKey = Self.compositeKey(reaction: reaction, subjectKey: subjectKey)
-        do {
-            try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
-            return try FileLock.withLock(at: lockURL) {
-                var storage = readUnlocked()
-                var storeMap = storage.stores[storeKey] ?? [:]
-                let next = (storeMap[compositeKey]?.generation ?? 0) &+ 1
-                storeMap[compositeKey] = Storage.Entry(generation: next, updatedAtMilliseconds: now.unixMilliseconds)
-                if storeMap.count > Self.maximumEntriesPerStore {
-                    let overflow = storeMap.count - Self.maximumEntriesPerStore
-                    let oldestKeys = storeMap
-                        .sorted { $0.value.updatedAtMilliseconds < $1.value.updatedAtMilliseconds }
-                        .prefix(overflow)
-                        .map(\.key)
-                    for key in oldestKeys { storeMap.removeValue(forKey: key) }
-                }
-                storage.stores[storeKey] = storeMap
-                try writeUnlocked(storage)
-                return next
+        try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
+        return try FileLock.withLock(at: lockURL) {
+            var storage = try readUnlocked()
+            var storeMap = storage.stores[storeKey] ?? [:]
+            let next = (storeMap[compositeKey]?.generation ?? 0) &+ 1
+            let safeNext = next == 0 ? 1 : next
+            storeMap[compositeKey] = Storage.Entry(generation: safeNext, updatedAtMilliseconds: now.unixMilliseconds)
+            if storeMap.count > Self.maximumEntriesPerStore {
+                let overflow = storeMap.count - Self.maximumEntriesPerStore
+                let oldestKeys = storeMap
+                    .sorted { $0.value.updatedAtMilliseconds < $1.value.updatedAtMilliseconds }
+                    .prefix(overflow)
+                    .map(\.key)
+                for key in oldestKeys { storeMap.removeValue(forKey: key) }
             }
-        } catch {
-            return 0
+            storage.stores[storeKey] = storeMap
+            try writeUnlocked(storage)
+            return safeNext
         }
     }
 
     /// Reads the latest committed generation for `(storeKey, externalReaction, subjectKey)`.
+    /// Returns `0` only when the ledger file or entry is genuinely absent; throws on unreadable
+    /// or corrupt state.
     package func currentGeneration(
         storeKey: String,
         reaction: ExternalReaction,
         subjectKey: String
-    ) -> UInt64 {
+    ) throws -> UInt64 {
         let compositeKey = Self.compositeKey(reaction: reaction, subjectKey: subjectKey)
-        do {
-            guard FileManager.default.fileExists(atPath: file.nativePath) else { return 0 }
-            return try FileLock.withLock(at: lockURL) {
-                readUnlocked().stores[storeKey]?[compositeKey]?.generation ?? 0
-            }
-        } catch {
-            return 0
+        guard FileManager.default.fileExists(atPath: file.nativePath) else { return 0 }
+        return try FileLock.withLock(at: lockURL) {
+            try readUnlocked().stores[storeKey]?[compositeKey]?.generation ?? 0
         }
     }
 
@@ -114,21 +117,37 @@ package struct ExternalReactionGenerationLedger: Sendable {
         "\(reaction.rawValue)|\(reaction.site.subjectIdentity(of: subjectKey))"
     }
 
-    private func readUnlocked() -> Storage {
-        guard let data = try? VerifiedPath.localData(file, limit: Self.maximumFileBytes),
-              let decoded = try? JSONDecoder().decode(Storage.self, from: data),
-              decoded.version == Self.currentVersion
-        else {
+    private func readUnlocked() throws -> Storage {
+        do {
+            let data = try VerifiedPath.localData(file, limit: Self.maximumFileBytes)
+            let decoded: Storage
+            do {
+                decoded = try JSONDecoder().decode(Storage.self, from: data)
+            } catch {
+                throw LedgerError.corruptOrUnreadable(error.localizedDescription)
+            }
+            guard decoded.version == Self.currentVersion else {
+                throw LedgerError.unsupportedVersion(decoded.version)
+            }
+            return decoded
+        } catch let error as LedgerError {
+            throw error
+        } catch LocalFileReadError.fileTooLarge {
+            throw LedgerError.byteBudgetExceeded
+        } catch let error as POSIXError where error.code == .EFBIG {
+            throw LedgerError.byteBudgetExceeded
+        } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
             return Storage(version: Self.currentVersion, stores: [:])
+        } catch {
+            throw LedgerError.corruptOrUnreadable(error.localizedDescription)
         }
-        return decoded
     }
 
     private func writeUnlocked(_ storage: Storage) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(storage)
-        guard data.count <= Self.maximumFileBytes else { return }
+        guard data.count <= Self.maximumFileBytes else { throw LedgerError.byteBudgetExceeded }
         try VerifiedPath.write(data, to: file)
     }
 }

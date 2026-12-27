@@ -150,22 +150,22 @@ import LikeButtonCore
         #expect(history.visibleItems.allSatisfy { history.stack(of: $0) == nil })
     }
 
-    @Test func theTrashTakesEverySaveOfACellAndUndoBringsThemBack() async throws {
+    @Test func theTrashTakesOnlyTheCoverSaveOfACellAndUndoBringsItBack() async throws {
         let (temporary, history) = try storeOfAPostKeptTwice()
         await history.waitUntilShown()
         let cover = try #require(history.visibleItems.first)
         let note = try #require(history.visibleItems.last)
-        #expect(HistoryActions.moveToTrashTitle(of: [cover], in: history) == "Move 5 Files to Trash")
-        #expect(HistoryActions.moveToTrashTitle(of: [cover, note], in: history) == "Move 6 Files to Trash")
+        // SubjectStack is strictly visual: default Delete targets only the cover save (1 link),
+        // leaving the other save's 4 pictures in reactions[0] untouched.
+        #expect(HistoryActions.moveToTrashTitle(of: [cover], in: history) == "Move to Trash")
+        #expect(HistoryActions.moveToTrashTitle(of: [cover, note], in: history) == "Move to Trash")
         #expect(HistoryActions.moveToTrashTitle(of: [note], in: history) == "Move to Trash")
 
         history.select(cover.id)
         try await history.remove(history.selectedItems)
-        #expect(history.visibleItems == [note])
-        #expect(history.selection == [note.id])
-        #expect(try temporary.store.items().map(\.id) == [note.id])
+        #expect(try temporary.store.items().count == 5)
         let trash = temporary.directory.appending(path: "Trash").path(percentEncoded: false)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: trash).count == 5)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash).count == 1)
 
         try await history.undo()
         #expect(try temporary.store.items().count == 6)
@@ -173,6 +173,18 @@ import LikeButtonCore
         let restored = try #require(history.visibleItems.first)
         #expect(history.stack(of: restored)?.items.count == 5)
         #expect(history.selection == [restored.id])
+
+        // Stepping to a specific file inside a stack in Review and deleting removes ONLY that file.
+        history.beginReview()
+        await history.waitUntilShown()
+        #expect(history.reviewFile(by: 1))
+        let steppedFile = try #require(history.reviewedFile)
+        #expect(steppedFile.id != restored.id)
+        try await history.removeReviewedItem()
+        let remainingAfterReviewDelete = try temporary.store.items()
+        #expect(remainingAfterReviewDelete.count == 5)
+        #expect(!remainingAfterReviewDelete.contains(where: { $0.id == steppedFile.id }))
+        #expect(remainingAfterReviewDelete.contains(where: { $0.id == restored.id }))
     }
 
     @Test func movingACellMovesTheSaveItShowsWithEveryFileOfIt() async throws {

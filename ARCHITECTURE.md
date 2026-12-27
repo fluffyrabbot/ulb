@@ -52,17 +52,19 @@ SwiftPM declares macOS 14 and iOS 17. Linux and Windows build `LikeButtonCore`, 
 The store is a folder of ordinary files that the person owns, reads in Finder and can copy anywhere. Nothing else holds a saved item, so nothing else can lose one.
 
 - Every saved item is one file or folder inside a reaction's folder. A reaction is a folder; its stable `ReactionID` is in the folder's `.reaction.json`, so renaming the folder keeps the reaction. A reaction added in the application gets an identifier of its own, not one made from its placeholder title, so no reaction added later is given a removed one's identifier and what was allowed for it. A folder without a record, as one made in Finder, is known by an identifier made from its title.
-- The caches and the queue of media still to download live outside the store, in the system's cache directory: `StoreCatalogCache`, the persisted segments of `SnapshotEntryCache`, the private build's `enrichment.sqlite`, and `PendingMediaQueue`. The caches are rebuilt from the files, and an item whose media is queued is already saved, so deleting any of them loses no saved item.
+- Rebuildable caches live strictly outside the store, in the system's cache directory (`StoreCatalogCache`, the persisted segments of `SnapshotEntryCache`, and the private build's `enrichment.sqlite`); deleting any of them loses no saved item and rebuilds cleanly from the files. Durable local operational state (`PendingMediaQueue`, `root-bindings.json`, `replica-journal.json`, `reaction-generations.json`, and device-local `capture-receipts.json`) lives under Application Support outside OS Caches so clearing caches never erases unresolved downloads, replica journals, or mounted-root configuration.
 - A store has an identity apart from its folder, a `StoreID` kept in `.store.json`, which the application gives a store when it opens it. What is kept outside the store for it is kept by its identity, so it follows the store to another folder and never applies to another store made where it was: its Context Packs, its webhook bindings, and the private build's enrichment. A copy carries the file too, so `KnownStores`, beside the settings, notes the folder each store was last opened or moved to on this computer: a store holding the identifier of a store still in that folder is a copy, has no identity until the application opens it, and is then given its own. The scan caches and the media queue are still kept by folder: a scan cache is checked against each file and rebuilt by one scan, and the queue names the folder to write into.
 - A name beginning with `.` is never an item, on any platform. The store's own files all begin with one:
 
 | Path | Role |
 | --- | --- |
 | `<reaction>/.reaction.json` | The reaction's `ReactionID`, its icon, and the external reaction it records, if any. |
+| `<reaction>/.reaction-display.json` | Optional display, custody (`detachOnly`, `detached`), `archiveOnly`, `writeLayout`, `readsRecursively`, and `namingPreset` flags. |
 | `<reaction>/.reaction.png` | Optional custom artwork, also set as the folder's Finder icon on macOS. |
 | `.reaction-order` | The order of the button's reactions, one `ReactionID` per line. |
 | `.reaction-groups` | Groups of Given Elsewhere reactions shown together; their folders stay separate. |
 | `.store.json` | The store's identity (`StoreID`), by which what is kept outside the store for it is found. |
+| `.ulb-lifecycle/` | Durable per-capture lifecycle records (`captureID`, `memberID`, live withdrawal membership, pending media, replica/migration dispositions). |
 | `.store.lock` | The cross-process lock. |
 | `.incoming/` | Staging for writes not yet placed. |
 | `.moving` | Present while the store is being moved to another volume. |

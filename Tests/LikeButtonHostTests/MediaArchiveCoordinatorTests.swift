@@ -722,16 +722,29 @@ import Testing
     }
 
     @Test func overlappingCoordinatorsPublishOnlyOneUpgrade() async throws {
-        actor DownloadBarrier {
-            var first: CheckedContinuation<Void, Never>?
+        actor DownloadGate {
+            var startedCount = 0
+            var startedContinuation: CheckedContinuation<Void, Never>?
+            var releaseContinuation: CheckedContinuation<Void, Never>?
+            var released = false
 
-            func waitForBothDownloads() async {
-                if let first {
-                    first.resume()
-                    self.first = nil
-                } else {
-                    await withCheckedContinuation { first = $0 }
-                }
+            func waitForFirstStart() async {
+                if startedCount > 0 { return }
+                await withCheckedContinuation { startedContinuation = $0 }
+            }
+
+            func enterDownload() async {
+                startedCount += 1
+                startedContinuation?.resume()
+                startedContinuation = nil
+                if released { return }
+                await withCheckedContinuation { releaseContinuation = $0 }
+            }
+
+            func release() {
+                released = true
+                releaseContinuation?.resume()
+                releaseContinuation = nil
             }
         }
 
@@ -748,24 +761,95 @@ import Testing
             captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
             method: .browserExtension,
             downloads: [.init(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/image.png")!)],
+            replacesPlaceholder: false,
             enqueuedAtMilliseconds: now.unixMilliseconds
         ), now: now)
-        let barrier = DownloadBarrier()
+        let gate = DownloadGate()
         let downloader = MediaDownloader { _ in
-            await barrier.waitForBothDownloads()
+            await gate.enterDownload()
             return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
         }
         let first = MediaArchiveCoordinator(queue: workspace.queue, downloader: downloader, resolveStore: { _ in workspace.store })
         let second = MediaArchiveCoordinator(queue: workspace.queue, downloader: downloader, resolveStore: { _ in workspace.store })
-        async let firstReport = first.drain(now: now)
-        async let secondReport = second.drain(now: now)
-        let reports = await [firstReport, secondReport]
 
-        #expect(reports.map(\.upgradedCount).sorted() == [0, 1])
+        let firstTask = Task { await first.drain(now: now) }
+        await gate.waitForFirstStart()
+        // While first coordinator holds the active lease, second coordinator must NOT duplicate
+        // the download or double-append supplementary media!
+        let secondReport = await second.drain(now: now)
+        #expect(secondReport.upgradedCount == 0)
+        #expect(await gate.startedCount == 1)
+
+        await gate.release()
+        let firstReport = await firstTask.value
+        #expect(firstReport.upgradedCount == 1)
         let items = try workspace.store.items()
-        #expect(items.count == 1)
-        #expect(items.first?.id != placeholder.id)
+        // Original placeholder retained (`replacesPlaceholder: false`) + exactly ONE appended image.
+        #expect(items.count == 2)
         #expect(workspace.queue.jobs().isEmpty)
+    }
+
+    @Test func dismissingJobDuringDownloadPreventsPublicationAndCloudEvictionDefersSafely() async throws {
+        let workspace = try Self.makeWorkspace()
+        defer { try? FileManager.default.removeItem(at: workspace.directory) }
+        let reaction = try #require(workspace.store.reactions().first)
+        let placeholder = try workspace.store.save(Capture(content: .text("keep me")), reaction: reaction, method: .browserExtension)
+        let now = Date()
+        let jobID = "dismiss-in-flight"
+        try workspace.queue.enqueue(PendingMediaJob(
+            id: jobID,
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: reaction.id,
+            placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [.init(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/image.png")!)],
+            replacesPlaceholder: false,
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        ), now: now)
+
+        let coordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { _ in
+                // User dismisses the pending job while the download is in flight.
+                try? workspace.queue.remove(jobID: jobID, now: now)
+                return .image(Self.minimalValidPNG, typeIdentifier: "public.png")
+            },
+            resolveStore: { _ in workspace.store }
+        )
+        let report = await coordinator.drain(now: now)
+        #expect(report.upgradedCount == 0)
+        #expect(report.droppedCount == 1)
+        #expect(try workspace.store.items().map(\.id) == [placeholder.id])
+
+        // Cloud-evicted placeholder must defer rather than dropping the job permanently.
+        let evictedJobID = "evicted-placeholder"
+        try workspace.queue.enqueue(PendingMediaJob(
+            id: evictedJobID,
+            storePath: NativeMessagingHost.storePath(of: workspace.store.rootDirectory),
+            reactionIdentifier: reaction.id,
+            placeholderItemIdentifier: placeholder.id,
+            placeholderFingerprint: try workspace.store.placeholderFingerprint(of: placeholder),
+            captureDateMilliseconds: placeholder.captureDate.unixMilliseconds,
+            method: .browserExtension,
+            downloads: [.init(mediaRawValue: "image", url: URL(string: "https://cdn.example.com/image.png")!)],
+            enqueuedAtMilliseconds: now.unixMilliseconds
+        ), now: now)
+        let evictedStore = ItemStore(
+            rootDirectory: workspace.store.rootDirectory,
+            isFileDataless: { _ in true },
+            catalogCacheDirectory: nil
+        )
+        let evictedCoordinator = MediaArchiveCoordinator(
+            queue: workspace.queue,
+            downloader: MediaDownloader { _ in .image(Self.minimalValidPNG, typeIdentifier: "public.png") },
+            resolveStore: { _ in evictedStore }
+        )
+        let evictedReport = await evictedCoordinator.drain(now: now)
+        #expect(evictedReport.deferredCount == 1)
+        #expect(evictedReport.droppedCount == 0)
+        #expect(workspace.queue.jobs().contains(where: { $0.id == evictedJobID }))
     }
 
     @Test func failedPlaceholderRetirementRollsBackAllPublishedMedia() throws {

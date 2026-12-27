@@ -76,11 +76,12 @@ package enum StoreCodec {
         var detached: Bool?
         var archiveOnly: Bool?
         var writeLayout: BucketWriteLayout?
+        var readsRecursively: Bool?
         var namingPreset: BucketNamingPreset?
         var unknownFields: [String: RawJSONValue] = [:]
 
         private enum CodingKeys: String, CodingKey {
-            case version, detachOnly, detached, archiveOnly, writeLayout, namingPreset
+            case version, detachOnly, detached, archiveOnly, writeLayout, readsRecursively, namingPreset
         }
 
         init(
@@ -89,6 +90,7 @@ package enum StoreCodec {
             detached: Bool? = nil,
             archiveOnly: Bool? = nil,
             writeLayout: BucketWriteLayout? = nil,
+            readsRecursively: Bool? = nil,
             namingPreset: BucketNamingPreset? = nil,
             unknownFields: [String: RawJSONValue] = [:]
         ) {
@@ -97,6 +99,7 @@ package enum StoreCodec {
             self.detached = detached
             self.archiveOnly = archiveOnly
             self.writeLayout = writeLayout
+            self.readsRecursively = readsRecursively
             self.namingPreset = namingPreset
             self.unknownFields = unknownFields
         }
@@ -109,6 +112,7 @@ package enum StoreCodec {
             detached = try container.decodeIfPresent(Bool.self, forKey: .detached)
             archiveOnly = try container.decodeIfPresent(Bool.self, forKey: .archiveOnly)
             writeLayout = try container.decodeIfPresent(BucketWriteLayout.self, forKey: .writeLayout)
+            readsRecursively = try container.decodeIfPresent(Bool.self, forKey: .readsRecursively)
             namingPreset = try container.decodeIfPresent(BucketNamingPreset.self, forKey: .namingPreset)
             unknownFields = raw.filter { CodingKeys(rawValue: $0.key) == nil }
         }
@@ -126,6 +130,7 @@ package enum StoreCodec {
             try container.encodeIfPresent(detached, forKey: .detached)
             try container.encodeIfPresent(archiveOnly, forKey: .archiveOnly)
             try container.encodeIfPresent(writeLayout, forKey: .writeLayout)
+            try container.encodeIfPresent(readsRecursively, forKey: .readsRecursively)
             try container.encodeIfPresent(namingPreset, forKey: .namingPreset)
         }
     }

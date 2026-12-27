@@ -3,25 +3,37 @@
 import Foundation
 
 /// Lifecycle disposition of a captured member recorded durably inside the primary store so
-/// offline drives, cache clears, and secondary devices (including iOS) never mistake a
-/// migrated capture for "never existed".
+/// captures, deferred media retries, live withdrawals, replicas, offline drives, cache clears,
+/// and secondary devices (including iOS) share one durable source of custody truth.
 public enum CaptureLifecycleDisposition: String, Codable, Sendable, Equatable {
     case activePrimary = "active-primary"
+    case pendingMedia = "pending-media"
     case replicated
+    /// Intermediate crash-safe state persisted BEFORE retiring the primary copy during migration.
+    case retiringPrimary = "retiring-primary"
     case migratedPrimaryRetired = "migrated-primary-retired"
+    case withdrawnLocal = "withdrawn-local"
     case withdrawnPendingRemote = "withdrawn-pending-remote"
     case withdrawnReplayed = "withdrawn-replayed"
 
     /// Whether this record still counts as an active archived copy for external-reaction deduplication.
     public var isActiveForDeduplication: Bool {
         switch self {
-        case .activePrimary, .replicated, .migratedPrimaryRetired: true
-        case .withdrawnPendingRemote, .withdrawnReplayed: false
+        case .activePrimary, .pendingMedia, .replicated, .retiringPrimary, .migratedPrimaryRetired: true
+        case .withdrawnLocal, .withdrawnPendingRemote, .withdrawnReplayed: false
+        }
+    }
+
+    /// Whether this record represents a live primary-store member authorized for local withdrawal.
+    public var isLivePrimaryMember: Bool {
+        switch self {
+        case .activePrimary, .pendingMedia, .replicated: true
+        case .retiringPrimary, .migratedPrimaryRetired, .withdrawnLocal, .withdrawnPendingRemote, .withdrawnReplayed: false
         }
     }
 }
 
-/// Small versioned lifecycle record persisted inside `<store>/.ulb-lifecycle/<captureID>.json`.
+/// Small versioned lifecycle record persisted inside `<store>/.ulb-lifecycle/<memberID>.json`.
 /// Moves with the store via `StoreRelocator` and syncs across iCloud/Syncthing alongside the archive.
 public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable {
     public static let schemaVersion = 1
@@ -32,14 +44,28 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
     public var memberID: UUID
     public var itemUUID: UUID?
     public var reactionID: ReactionID
+    /// Exact primary occurrence identifier (`"<reactionFolder>/<relative...>"`), distinguishing the
+    /// registered live capture from any independent Finder duplicate sharing the same `itemUUID`.
+    public var primaryItemID: ItemID?
     public var externalReaction: String?
     public var subjectKey: String?
+    /// Monotonic cross-process generation stamped when this external reaction was recorded.
+    public var reactionGeneration: UInt64?
+    /// Active `PendingMediaJob.id` while deferred media downloads remain unresolved.
+    public var pendingMediaJobID: String?
     public var deliveryGeneration: UInt64
-    public var destinationBindingID: RootBindingID
-    public var destinationRelativePath: String
-    public var verifiedRawSHA256: String
+    public var destinationBindingID: RootBindingID?
+    public var destinationRelativePath: String?
+    public var verifiedRawSHA256: String?
     public var disposition: CaptureLifecycleDisposition
     public var updatedAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, captureID, memberID, itemUUID, reactionID, primaryItemID
+        case externalReaction, subjectKey, reactionGeneration, pendingMediaJobID
+        case deliveryGeneration, destinationBindingID, destinationRelativePath, verifiedRawSHA256
+        case disposition, updatedAt
+    }
 
     public init(
         schemaVersion: Int = CaptureLifecycleRecord.schemaVersion,
@@ -47,12 +73,15 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
         memberID: UUID = UUID(),
         itemUUID: UUID? = nil,
         reactionID: ReactionID,
+        primaryItemID: ItemID? = nil,
         externalReaction: String? = nil,
         subjectKey: String? = nil,
+        reactionGeneration: UInt64? = nil,
+        pendingMediaJobID: String? = nil,
         deliveryGeneration: UInt64 = 1,
-        destinationBindingID: RootBindingID,
-        destinationRelativePath: String,
-        verifiedRawSHA256: String,
+        destinationBindingID: RootBindingID? = nil,
+        destinationRelativePath: String? = nil,
+        verifiedRawSHA256: String? = nil,
         disposition: CaptureLifecycleDisposition,
         updatedAt: Date = Date()
     ) {
@@ -61,14 +90,37 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
         self.memberID = memberID
         self.itemUUID = itemUUID
         self.reactionID = reactionID
+        self.primaryItemID = primaryItemID
         self.externalReaction = externalReaction
         self.subjectKey = subjectKey
+        self.reactionGeneration = reactionGeneration
+        self.pendingMediaJobID = pendingMediaJobID
         self.deliveryGeneration = deliveryGeneration
         self.destinationBindingID = destinationBindingID
         self.destinationRelativePath = destinationRelativePath
         self.verifiedRawSHA256 = verifiedRawSHA256
         self.disposition = disposition
         self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        captureID = try container.decode(UUID.self, forKey: .captureID)
+        memberID = try container.decode(UUID.self, forKey: .memberID)
+        itemUUID = try container.decodeIfPresent(UUID.self, forKey: .itemUUID)
+        reactionID = try container.decode(ReactionID.self, forKey: .reactionID)
+        primaryItemID = try container.decodeIfPresent(ItemID.self, forKey: .primaryItemID)
+        externalReaction = try container.decodeIfPresent(String.self, forKey: .externalReaction)
+        subjectKey = try container.decodeIfPresent(String.self, forKey: .subjectKey)
+        reactionGeneration = try container.decodeIfPresent(UInt64.self, forKey: .reactionGeneration)
+        pendingMediaJobID = try container.decodeIfPresent(String.self, forKey: .pendingMediaJobID)
+        deliveryGeneration = try container.decodeIfPresent(UInt64.self, forKey: .deliveryGeneration) ?? 1
+        destinationBindingID = try container.decodeIfPresent(RootBindingID.self, forKey: .destinationBindingID)
+        destinationRelativePath = try container.decodeIfPresent(String.self, forKey: .destinationRelativePath)
+        verifiedRawSHA256 = try container.decodeIfPresent(String.self, forKey: .verifiedRawSHA256)
+        disposition = try container.decode(CaptureLifecycleDisposition.self, forKey: .disposition)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
 }
 
@@ -96,7 +148,7 @@ public struct CaptureLifecycleStore: Sendable {
     public func write(_ record: CaptureLifecycleRecord) throws {
         try VerifiedPath.ensureDirectory(directory, create: true)
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(record)
         let target = recordFile(for: record.memberID)
         try FileCoordination.write(data, to: target, coordinate: FileAvailability.isUbiquitous(rootDirectory))
@@ -104,21 +156,129 @@ public struct CaptureLifecycleStore: Sendable {
 
     /// Reads all local non-dataless lifecycle records currently present in `.ulb-lifecycle/`.
     public func allRecords() -> [CaptureLifecycleRecord] {
-        guard FileManager.default.fileExists(atPath: directory.nativePath),
-              let names = try? FileManager.default.contentsOfDirectory(atPath: directory.nativePath)
-        else { return [] }
+        (try? allRecordsDetailed().records) ?? []
+    }
+
+    /// Reads all local non-dataless lifecycle records alongside counts of unreadable or
+    /// cloud-evicted records so destructive operations can fail closed on incomplete state.
+    public func allRecordsDetailed() throws -> (records: [CaptureLifecycleRecord], unreadableCount: Int) {
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: directory.nativePath)
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return ([], 0)
+        }
         var records: [CaptureLifecycleRecord] = []
+        var unreadableCount = 0
         for name in names.sorted() where name.hasSuffix(".json") && VerifiedPath.isComponent(name) {
             let file = directory.appending(path: name, directoryHint: .notDirectory)
             guard !FileAvailability.isDataless(file),
-                  !FileAvailability.hasCloudPlaceholder(for: file),
-                  let data = try? VerifiedPath.localData(file, limit: Self.maximumRecordBytes),
+                  !FileAvailability.hasCloudPlaceholder(for: file)
+            else {
+                unreadableCount += 1
+                continue
+            }
+            guard let data = try? VerifiedPath.localData(file, limit: Self.maximumRecordBytes),
                   let decoded = try? JSONDecoder().decode(CaptureLifecycleRecord.self, from: data),
                   decoded.schemaVersion == CaptureLifecycleRecord.schemaVersion
-            else { continue }
+            else {
+                unreadableCount += 1
+                continue
+            }
             records.append(decoded)
         }
-        return records
+        return (records, unreadableCount)
+    }
+
+    /// Looks up the most recently updated lifecycle record matching `itemUUID` or `primaryItemID`.
+    public func latestRecord(forItemUUID itemUUID: UUID?, primaryItemID: ItemID?) -> CaptureLifecycleRecord? {
+        let records = allRecords()
+        if let primaryItemID,
+           let byPath = records
+            .filter({ $0.primaryItemID == primaryItemID })
+            .max(by: { $0.updatedAt < $1.updatedAt })
+        {
+            return byPath
+        }
+        if let itemUUID {
+            return records
+                .filter { $0.itemUUID == itemUUID }
+                .max(by: { $0.updatedAt < $1.updatedAt })
+        }
+        return nil
+    }
+
+    /// Registers a newly saved primary-store capture member inside `.ulb-lifecycle/`.
+    @discardableResult
+    public func registerPrimaryMember(
+        captureID: UUID = UUID(),
+        memberID: UUID = UUID(),
+        itemUUID: UUID?,
+        primaryItemID: ItemID,
+        reactionID: ReactionID,
+        externalReaction: String? = nil,
+        subjectKey: String? = nil,
+        reactionGeneration: UInt64? = nil,
+        pendingMediaJobID: String? = nil,
+        disposition: CaptureLifecycleDisposition = .activePrimary,
+        now: Date = Date()
+    ) throws -> CaptureLifecycleRecord {
+        let record = CaptureLifecycleRecord(
+            captureID: captureID,
+            memberID: memberID,
+            itemUUID: itemUUID,
+            reactionID: reactionID,
+            primaryItemID: primaryItemID,
+            externalReaction: externalReaction,
+            subjectKey: subjectKey,
+            reactionGeneration: reactionGeneration,
+            pendingMediaJobID: pendingMediaJobID,
+            deliveryGeneration: 0,
+            disposition: disposition,
+            updatedAt: now
+        )
+        try write(record)
+        return record
+    }
+
+    /// Updates the pending-media link on an existing primary capture member (or creates one if absent).
+    public func markPendingMedia(
+        itemUUID: UUID?,
+        primaryItemID: ItemID,
+        reactionID: ReactionID,
+        captureID: UUID,
+        jobID: String?,
+        externalReaction: String? = nil,
+        subjectKey: String? = nil,
+        now: Date = Date()
+    ) throws {
+        if var existing = latestRecord(forItemUUID: itemUUID, primaryItemID: primaryItemID) {
+            existing.primaryItemID = primaryItemID
+            existing.pendingMediaJobID = jobID
+            existing.disposition = jobID != nil ? .pendingMedia : .activePrimary
+            existing.updatedAt = now
+            try write(existing)
+        } else if let jobID {
+            _ = try registerPrimaryMember(
+                captureID: captureID,
+                itemUUID: itemUUID,
+                primaryItemID: primaryItemID,
+                reactionID: reactionID,
+                externalReaction: externalReaction,
+                subjectKey: subjectKey,
+                pendingMediaJobID: jobID,
+                disposition: .pendingMedia,
+                now: now
+            )
+        }
+    }
+
+    /// Returns primary `ItemID`s whose durable lifecycle record still awaits pending media completion.
+    public func pendingMediaItemIDs() -> Set<ItemID> {
+        Set(allRecords().compactMap { record in
+            guard record.disposition == .pendingMedia, let id = record.primaryItemID else { return nil }
+            return id
+        })
     }
 
     /// Returns whether an active (non-withdrawn) migrated or replicated lifecycle record matches `(external, subject)`.
@@ -128,6 +288,30 @@ public struct CaptureLifecycleStore: Sendable {
     ) -> Bool {
         allRecords().contains { record in
             record.disposition.isActiveForDeduplication
+                && record.externalReaction == external.rawValue
+                && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
+        }
+    }
+
+    /// Returns whether an active migrated-away (primary retired) record matches `(external, subject)`.
+    public func hasActiveMigratedExternalRecord(
+        external: ExternalReaction,
+        subject: ExternalReaction.Subject
+    ) -> Bool {
+        allRecords().contains { record in
+            (record.disposition == .migratedPrimaryRetired || record.disposition == .retiringPrimary)
+                && record.externalReaction == external.rawValue
+                && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
+        }
+    }
+
+    /// Returns all live primary-store capture members matching `(external, subject)`.
+    public func livePrimaryExternalMembers(
+        external: ExternalReaction,
+        subject: ExternalReaction.Subject
+    ) -> [CaptureLifecycleRecord] {
+        allRecords().filter { record in
+            record.disposition.isLivePrimaryMember
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
         }
@@ -144,6 +328,16 @@ public struct CaptureLifecycleStore: Sendable {
         }
     }
 
+    /// Marks withdrawn local primary records as `.withdrawnLocal`.
+    public func markWithdrawnLocal(_ records: [CaptureLifecycleRecord], now: Date = Date()) throws {
+        for var record in records {
+            record.disposition = .withdrawnLocal
+            record.pendingMediaJobID = nil
+            record.updatedAt = now
+            try write(record)
+        }
+    }
+
     /// Marks active migrated lifecycle records matching `(external, subject)` as `.withdrawnPendingRemote`
     /// so offline withdrawals replay automatically once the destination drive reconnects.
     @discardableResult
@@ -152,7 +346,7 @@ public struct CaptureLifecycleStore: Sendable {
         subject: ExternalReaction.Subject
     ) throws -> [CaptureLifecycleRecord] {
         let matching = allRecords().filter { record in
-            record.disposition == .migratedPrimaryRetired
+            (record.disposition == .migratedPrimaryRetired || record.disposition == .retiringPrimary)
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
         }

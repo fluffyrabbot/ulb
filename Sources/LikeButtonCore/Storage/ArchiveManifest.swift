@@ -856,6 +856,9 @@ public enum ArchiveVerifier: Sendable {
         guard manifest.schemaVersion == ArchiveManifest.schemaVersion else {
             return "Unsupported manifest schemaVersion \(manifest.schemaVersion) (expected \(ArchiveManifest.schemaVersion))."
         }
+        guard !manifest.roots.isEmpty else {
+            return "Manifest declares no roots."
+        }
         var seenRootIDs: Set<String> = []
         for root in manifest.roots {
             if root.rootID != ArchiveManifest.primaryRootID, RootBindingID(rawValue: root.rootID) == nil {
@@ -864,6 +867,9 @@ public enum ArchiveVerifier: Sendable {
             guard seenRootIDs.insert(root.rootID).inserted else {
                 return "Duplicate rootID '\(root.rootID)' in manifest."
             }
+        }
+        guard seenRootIDs.contains(ArchiveManifest.primaryRootID) else {
+            return "Manifest is missing the required '\(ArchiveManifest.primaryRootID)' root."
         }
         var seenCanonicalEntries: Set<String> = []
         for entry in manifest.entries {
@@ -1010,9 +1016,15 @@ public enum ArchiveVerifier: Sendable {
         let walked = DirectoryWalker.walk(
             rootDirectory: packageURL,
             bindingID: bindingID,
-            options: DirectoryWalker.Options(maxDepth: 16, filesOnly: false, packageExtensions: []),
+            options: DirectoryWalker.Options(maxDepth: 16, filesOnly: false, packageExtensions: [], includeHidden: true),
             isFileDataless: isFileDataless
         )
+        if walked.symlinkDetected {
+            return .failure(PackageHashFailure(
+                reason: .symlinkRefused,
+                detail: walked.errorReason ?? "Package contains a symbolic link."
+            ))
+        }
         guard walked.isComplete else {
             return .failure(PackageHashFailure(
                 reason: exclusionReason(for: walked.coverageStatus),

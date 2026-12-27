@@ -581,7 +581,12 @@ package struct NativeMessagingHost: Sendable {
                         guard !lane.submit(message) else { continue }
 
                         rejectionSlots.wait()
-                        let rejection = BrowserReply(ok: false, requestId: requestId, error: "The browser host is busy.")
+                        let rejection = BrowserReply(
+                            ok: false,
+                            requestId: requestId,
+                            error: "The browser host is busy.",
+                            retryable: true
+                        )
                         writer.submit(Self.encode(rejection)) {
                             rejectionSlots.signal()
                             inFlight.leave()

@@ -108,10 +108,24 @@ struct ArchivalM4CoreTests {
         #expect(restored.id == savedMonthly.id)
         #expect(FileManager.default.fileExists(atPath: trashStore.fileURL(of: restored).path))
 
-        // Resetting back to flat on a bucket with no other display fields removes `.reaction-display.json`.
+        // Resetting back to flat on a bucket that STILL has nested subdirectories keeps
+        // `readsRecursively = true` so previously nested items never disappear or collapse.
         try store.setWriteLayout(.flat, of: second.id)
-        let secondDisplayFile = store.folder(of: updatedSecond).appending(path: ".reaction-display.json")
-        #expect(!FileManager.default.fileExists(atPath: secondDisplayFile.path))
+        let afterFlatSwitch = try #require(store.reactions().first(where: { $0.id == second.id }))
+        #expect(afterFlatSwitch.writeLayout == .flat)
+        #expect(afterFlatSwitch.readsRecursively == true)
+        let snapshotAfterFlat = store.snapshot()
+        let idsAfterFlat = Set(snapshotAfterFlat.items.map(\.id))
+        #expect(idsAfterFlat.contains(savedTweet.id))
+        #expect(idsAfterFlat.contains(savedLocal.id))
+        #expect(try store.itemCount(of: afterFlatSwitch) == 2)
+
+        // Resetting back to flat on a bucket with NO nested subdirectories removes `.reaction-display.json`.
+        let third = try #require(reactions.dropFirst(2).first)
+        try store.setWriteLayout(.yearMonth, of: third.id)
+        try store.setWriteLayout(.flat, of: third.id)
+        let thirdDisplayFile = store.folder(of: third).appending(path: ".reaction-display.json")
+        #expect(!FileManager.default.fileExists(atPath: thirdDisplayFile.path))
     }
 
     @Test("Naming presets format Date+Site+ID and Preserve Original Filename on new saves")

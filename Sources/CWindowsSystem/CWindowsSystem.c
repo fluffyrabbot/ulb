@@ -429,8 +429,24 @@ int32_t windows_file_fingerprint(const uint16_t *path, windows_file_fingerprint_
     FILE_BASIC_INFO basic;
     BOOL ok = GetFileInformationByHandle(handle, &identity)
         && GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic));
+    DWORD attrs = basic.FileAttributes | identity.dwFileAttributes;
+    // Detect Windows Cloud Files / OneDrive offline placeholders (which carry reparse points
+    // alongside OFFLINE / RECALL_ON_DATA_ACCESS / RECALL_ON_OPEN) while still rejecting
+    // symlinks and junction mount points.
+    BOOL is_cloud_offline = (attrs & (FILE_ATTRIBUTE_OFFLINE | 0x00400000u | 0x00040000u)) != 0;
+    BOOL is_reparse = (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    if (ok && is_reparse) {
+        FILE_ATTRIBUTE_TAG_INFO tag_info;
+        if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag_info, sizeof(tag_info))) {
+            ok = FALSE;
+        } else if (tag_info.ReparseTag == IO_REPARSE_TAG_SYMLINK || tag_info.ReparseTag == IO_REPARSE_TAG_MOUNT_POINT) {
+            ok = FALSE;
+        } else if (!is_cloud_offline) {
+            ok = FALSE;
+        }
+    }
     CloseHandle(handle);
-    if (!ok || ((basic.FileAttributes | identity.dwFileAttributes) & FILE_ATTRIBUTE_REPARSE_POINT)) return WINDOWS_SYSTEM_FAILED;
+    if (!ok) return WINDOWS_SYSTEM_FAILED;
     result->volume_serial = identity.dwVolumeSerialNumber;
     result->file_index = ((uint64_t)identity.nFileIndexHigh << 32) | identity.nFileIndexLow;
     result->file_size = (int64_t)(((uint64_t)identity.nFileSizeHigh << 32) | identity.nFileSizeLow);
@@ -438,7 +454,7 @@ int32_t windows_file_fingerprint(const uint16_t *path, windows_file_fingerprint_
     result->change_ns = file_time_ns(basic.ChangeTime);
     result->is_directory = (basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     result->is_hidden = (basic.FileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0;
-    result->is_offline = (basic.FileAttributes & FILE_ATTRIBUTE_OFFLINE) != 0;
+    result->is_offline = is_cloud_offline ? 1 : 0;
     return 0;
 }
 #else

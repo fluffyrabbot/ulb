@@ -659,10 +659,16 @@ package struct BrowserRequestDispatcher: Sendable {
         let policy = SitePreservationPolicy.policy(for: event.externalReaction)
         let storeKey = NativeMessagingHost.storePath(of: store.rootDirectory)
         let ledger = generationLedger(store.rootDirectory)
+        let captureID = UUID()
         let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
-        let crossGeneration = ledger?.stamp(
-            storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
-        )
+        let crossGeneration: UInt64?
+        if let ledger {
+            crossGeneration = try ledger.stamp(
+                storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+            )
+        } else {
+            crossGeneration = nil
+        }
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
         let alreadyOnRecord = store.isOnRecord(event.subject, of: event.externalReaction)
@@ -745,7 +751,9 @@ package struct BrowserRequestDispatcher: Sendable {
                 try store.record(
                     event.externalReaction, givenTo: event.subject, title: event.title,
                     pageURL: event.pageURL, pageTitle: event.pageTitle, copies: copies, application: application,
-                    date: event.postedAt ?? Date()
+                    date: event.postedAt ?? Date(),
+                    captureID: captureID,
+                    reactionGeneration: crossGeneration ?? myGeneration
                 )
             }
             (items, anchorItem, anchorFingerprint, wasSuperseded) = try await Self.waitingForDownloads {
@@ -753,8 +761,8 @@ package struct BrowserRequestDispatcher: Sendable {
                 if needsAnchorFingerprint || ledger != nil {
                     try VerifiedPath.ensureDirectory(store.rootDirectory, create: true)
                     return try store.withStoreLock {
-                        if let ledger, let crossGeneration, crossGeneration != 0,
-                           ledger.currentGeneration(
+                        if let ledger, let crossGeneration,
+                           try ledger.currentGeneration(
                                storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
                            ) != crossGeneration
                         {
@@ -812,6 +820,7 @@ package struct BrowserRequestDispatcher: Sendable {
             return BrowserReply(ok: true)
         }
         if let reaction = store.reaction(holding: event.externalReaction) {
+            var enqueuedRetry = false
             if let anchorItem, let anchorFingerprint {
                 if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
                     let addresses = permanentFailures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
@@ -832,7 +841,8 @@ package struct BrowserRequestDispatcher: Sendable {
                     // keep .txt transcripts on keepsWords sites and keep already-saved sibling media.
                     let replacesPlaceholder = succeededMediaCount == 0
                         && (anchorIsLink || !policy.keepsWordsAlongsideMedia)
-                    enqueuePendingMedia(
+                    enqueuedRetry = enqueuePendingMedia(
+                        captureID: captureID,
                         store: store,
                         reaction: reaction,
                         placeholder: anchorItem,
@@ -840,6 +850,7 @@ package struct BrowserRequestDispatcher: Sendable {
                         method: .externalReaction,
                         externalReaction: event.externalReaction,
                         subjectURL: event.subject.address,
+                        subjectKey: event.subject.key,
                         title: event.title,
                         pageURL: event.pageURL,
                         pageTitle: event.pageTitle,
@@ -853,7 +864,7 @@ package struct BrowserRequestDispatcher: Sendable {
             if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
                 receiptOutcome = .partialFailure
             } else if !retryableDownloads.isEmpty {
-                receiptOutcome = succeededMediaCount > 0 ? .partialFailure : .queuedMedia
+                receiptOutcome = (succeededMediaCount == 0 && enqueuedRetry) ? .queuedMedia : .partialFailure
             } else if !downloads.isEmpty && succeededMediaCount == 0 {
                 receiptOutcome = .linkFallback
             } else {
@@ -861,6 +872,7 @@ package struct BrowserRequestDispatcher: Sendable {
             }
             recordReceipt(
                 CaptureReceipt(
+                    captureID: captureID,
                     method: .externalReaction,
                     externalReaction: event.externalReaction.rawValue,
                     reactionID: reaction.id,
@@ -917,23 +929,52 @@ package struct BrowserRequestDispatcher: Sendable {
         return try change()
     }
 
-    /// Withdraws the record of an external reaction that was taken back.
+    /// Withdraws the record of an external reaction that was taken back, validating both
+    /// in-process and cross-process generations inside the store lock so a delayed withdrawal
+    /// can never undo a subsequent re-like.
     private func withdraw(_ event: ExternalReactionEvent, in store: ItemStore) async throws -> BrowserReply {
         let storeKey = NativeMessagingHost.storePath(of: store.rootDirectory)
-        _ = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
-        _ = generationLedger(store.rootDirectory)?.stamp(
-            storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
-        )
-        _ = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
-        let withdrawn: (removedCount: Int, removedUUIDs: [UUID])
+        let ledger = generationLedger(store.rootDirectory)
+        let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
+        let crossGeneration: UInt64?
+        if let ledger {
+            crossGeneration = try ledger.stamp(
+                storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+            )
+        } else {
+            crossGeneration = nil
+        }
+        let latestGeneration = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
+        let withdrawn: (removedCount: Int, removedUUIDs: [UUID], wasSuperseded: Bool)
         do {
+            guard latestGeneration == myGeneration else {
+                await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
+                return BrowserReply(ok: true, removed: 0)
+            }
             withdrawn = try await Self.waitingForDownloads {
-                try store.withdrawDetailed(event.externalReaction, from: event.subject)
+                () throws -> (Int, [UUID], Bool) in
+                if let ledger, let crossGeneration {
+                    try VerifiedPath.ensureDirectory(store.rootDirectory, create: true)
+                    return try store.withStoreLock {
+                        guard try ledger.currentGeneration(
+                            storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+                        ) == crossGeneration else {
+                            return (0, [], true)
+                        }
+                        let result = try store.withdrawDetailed(event.externalReaction, from: event.subject)
+                        return (result.removedCount, result.removedUUIDs, false)
+                    }
+                }
+                let result = try store.withdrawDetailed(event.externalReaction, from: event.subject)
+                return (result.removedCount, result.removedUUIDs, false)
             }
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
         } catch {
             await subjectGate.release(reaction: event.externalReaction, subjectKey: event.subject.key)
             throw error
+        }
+        if withdrawn.wasSuperseded {
+            return BrowserReply(ok: true, removed: 0)
         }
         if !withdrawn.removedUUIDs.isEmpty {
             receiptLog(store.rootDirectory)?.scrub(
@@ -1137,6 +1178,7 @@ package struct BrowserRequestDispatcher: Sendable {
         }
 
         let date = Date()
+        let captureID = UUID()
         var savedItems: [Item] = []
         var anchorItem: Item?
         var placeholderFingerprint: ItemStore.PlaceholderFingerprint?
@@ -1149,6 +1191,7 @@ package struct BrowserRequestDispatcher: Sendable {
             anchorItem = Self.preferredAnchor(among: savedItems)
             placeholderFingerprint = anchorItem.flatMap { try? store.placeholderFingerprint(of: $0) }
         }
+        var enqueuedRetry = false
         if let placeholder = anchorItem, let placeholderFingerprint {
             if !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0 {
                 let addresses = permanentPostFailures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
@@ -1163,7 +1206,8 @@ package struct BrowserRequestDispatcher: Sendable {
                 )
             }
             if !failedDownloads.isEmpty {
-                enqueuePendingMedia(
+                enqueuedRetry = enqueuePendingMedia(
+                    captureID: captureID,
                     store: store,
                     reaction: reaction,
                     placeholder: placeholder,
@@ -1171,6 +1215,7 @@ package struct BrowserRequestDispatcher: Sendable {
                     method: .browserExtension,
                     externalReaction: nil,
                     subjectURL: nil,
+                    subjectKey: nil,
                     title: failedDownloads.first?.title,
                     pageURL: failedDownloads.first?.durablePageURL,
                     pageTitle: failedDownloads.first?.pageTitle,
@@ -1192,7 +1237,7 @@ package struct BrowserRequestDispatcher: Sendable {
         if !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0 {
             receiptOutcome = .partialFailure
         } else if !failedDownloads.isEmpty {
-            receiptOutcome = .queuedMedia
+            receiptOutcome = enqueuedRetry ? .queuedMedia : .partialFailure
         } else if usedDownloadFallback {
             receiptOutcome = .linkFallback
         } else {
@@ -1201,6 +1246,7 @@ package struct BrowserRequestDispatcher: Sendable {
         if let first = savedItems.first {
             recordReceipt(
                 CaptureReceipt(
+                    captureID: captureID,
                     method: .browserExtension,
                     reactionID: reaction.id,
                     itemUUIDs: savedItems.compactMap { store.itemUUID(of: $0) },
@@ -1234,7 +1280,9 @@ package struct BrowserRequestDispatcher: Sendable {
         }
     }
 
+    @discardableResult
     private func enqueuePendingMedia(
+        captureID: UUID = UUID(),
         store: ItemStore,
         reaction: Reaction,
         placeholder: Item,
@@ -1242,17 +1290,19 @@ package struct BrowserRequestDispatcher: Sendable {
         method: Provenance.Method,
         externalReaction: ExternalReaction?,
         subjectURL: URL?,
+        subjectKey: String? = nil,
         title: String?,
         pageURL: URL?,
         pageTitle: String?,
         product: ProductSnapshot? = nil,
         downloads: [BrowserMediaDownload],
         replacesPlaceholder: Bool = true
-    ) {
+    ) -> Bool {
         let persistableDownloads = downloads.filter { !DiscordAddress.containsSignedAttachmentToken($0.url) }
-        guard !persistableDownloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return }
+        guard !persistableDownloads.isEmpty, let queue = pendingMediaQueue(store.rootDirectory) else { return false }
         let now = Date()
         let job = PendingMediaJob(
+            captureID: captureID,
             storePath: NativeMessagingHost.storePath(of: store.rootDirectory),
             reactionIdentifier: reaction.id,
             placeholderItemIdentifier: placeholder.id,
@@ -1272,9 +1322,21 @@ package struct BrowserRequestDispatcher: Sendable {
         )
         do {
             try queue.enqueue(job, now: now)
+            try? CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).markPendingMedia(
+                itemUUID: store.itemUUID(of: placeholder),
+                primaryItemID: placeholder.id,
+                reactionID: reaction.id,
+                captureID: captureID,
+                jobID: job.id,
+                externalReaction: externalReaction?.rawValue,
+                subjectKey: subjectKey,
+                now: now
+            )
             pendingMediaDidChange()
+            return true
         } catch {
             HostLog.error("Enqueueing deferred media upgrade failed: \(String(describing: error))")
+            return false
         }
     }
 }

@@ -35,15 +35,20 @@ public enum DirectoryWalker: Sendable {
         public var maxDepth: Int
         public var filesOnly: Bool
         public var packageExtensions: Set<String>
+        /// When `true`, walks hidden/dot-prefixed files and subdirectories (still skipping `.` and `..`)
+        /// and flags symlinks/non-regular entries explicitly (used for physical package integrity hashing).
+        public var includeHidden: Bool
 
         public init(
             maxDepth: Int = DirectoryWalker.defaultMaxDepth,
             filesOnly: Bool = false,
-            packageExtensions: Set<String> = DirectoryWalker.defaultPackageExtensions
+            packageExtensions: Set<String> = DirectoryWalker.defaultPackageExtensions,
+            includeHidden: Bool = false
         ) {
             self.maxDepth = max(0, maxDepth)
             self.filesOnly = filesOnly
             self.packageExtensions = packageExtensions
+            self.includeHidden = includeHidden
         }
     }
 
@@ -60,8 +65,23 @@ public enum DirectoryWalker: Sendable {
         package let coverageStatus: RootCoverageStatus
         package let truncatedEntryCount: Int
         package let errorReason: String?
+        package let symlinkDetected: Bool
 
-        package var isComplete: Bool { coverageStatus.isComplete }
+        package var isComplete: Bool { coverageStatus.isComplete && !symlinkDetected }
+
+        package init(
+            entries: [Entry],
+            coverageStatus: RootCoverageStatus,
+            truncatedEntryCount: Int,
+            errorReason: String?,
+            symlinkDetected: Bool = false
+        ) {
+            self.entries = entries
+            self.coverageStatus = coverageStatus
+            self.truncatedEntryCount = truncatedEntryCount
+            self.errorReason = errorReason
+            self.symlinkDetected = symlinkDetected
+        }
     }
 
     private struct DirectoryID: Hashable {
@@ -139,6 +159,7 @@ public enum DirectoryWalker: Sendable {
 
         var entries: [Entry] = []
         var truncatedCount = 0
+        var symlinkDetected = false
         var firstError: (status: RootCoverageStatus, reason: String)?
         var ancestorChain: Set<DirectoryID> = [
             DirectoryID(deviceID: rootStat.fingerprint.deviceID, inode: rootStat.fingerprint.inode)
@@ -147,7 +168,11 @@ public enum DirectoryWalker: Sendable {
         func visit(directory: URL, prefix: [String], depth: Int) {
             let children: [(name: String, stat: SnapshotEntryCache.FileStat)]
             do {
-                children = try listVisibleDirectChildren(in: directory)
+                let listed = try listDirectChildren(in: directory, includeHidden: options.includeHidden)
+                children = listed.children
+                if listed.symlinkDetected {
+                    symlinkDetected = true
+                }
             } catch {
                 if firstError == nil {
                     firstError = (classifyError(error), error.localizedDescription)
@@ -215,6 +240,9 @@ public enum DirectoryWalker: Sendable {
         if let firstError {
             status = firstError.status
             reason = firstError.reason
+        } else if symlinkDetected && options.includeHidden {
+            status = .failed
+            reason = "Directory contains a symbolic link, which is refused during physical verification."
         } else if truncatedCount > 0 {
             status = .truncated
             reason = "Stopped at maximum folder depth (\(options.maxDepth)); \(truncatedCount) deeper subfolder(s) were not scanned."
@@ -227,13 +255,15 @@ public enum DirectoryWalker: Sendable {
             entries: entries,
             coverageStatus: status,
             truncatedEntryCount: truncatedCount,
-            errorReason: reason
+            errorReason: reason,
+            symlinkDetected: symlinkDetected
         )
     }
 
-    private static func listVisibleDirectChildren(
-        in directory: URL
-    ) throws -> [(name: String, stat: SnapshotEntryCache.FileStat)] {
+    private static func listDirectChildren(
+        in directory: URL,
+        includeHidden: Bool
+    ) throws -> (children: [(name: String, stat: SnapshotEntryCache.FileStat)], symlinkDetected: Bool) {
         #if canImport(Darwin) || canImport(Glibc) || canImport(Musl)
         let fd = try VerifiedPath.directory(directory, readable: true)
         guard let stream = fdopendir(fd) else {
@@ -244,11 +274,25 @@ public enum DirectoryWalker: Sendable {
         defer { closedir(stream) }
 
         var rawNames: [String] = []
-        while let entry = readdir(stream) {
+        while true {
+            errno = 0
+            guard let entry = readdir(stream) else {
+                let code = errno
+                if code != 0 {
+                    throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+                }
+                break
+            }
             guard let name = withUnsafeBytes(of: &entry.pointee.d_name, {
                 String(validatingCString: $0.baseAddress!.assumingMemoryBound(to: CChar.self))
-            }) else { continue }
-            guard !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
+            }) else {
+                if includeHidden {
+                    throw CocoaError(.fileReadInvalidFileName)
+                }
+                continue
+            }
+            guard name != ".", name != "..", VerifiedPath.isComponent(name) else { continue }
+            if !includeHidden && name.hasPrefix(".") { continue }
             rawNames.append(name)
         }
         // Deterministic UTF-8 codepoint ordering.
@@ -256,30 +300,42 @@ public enum DirectoryWalker: Sendable {
 
         var results: [(String, SnapshotEntryCache.FileStat)] = []
         results.reserveCapacity(rawNames.count)
+        var sawSymlink = false
         for name in rawNames {
             var info = stat()
-            guard fstatat(dirfd(stream), name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+            if fstatat(dirfd(stream), name, &info, AT_SYMLINK_NOFOLLOW) != 0 {
+                let code = errno
+                if code == ENOENT { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
             let kind = info.st_mode & S_IFMT
+            if kind == S_IFLNK {
+                if includeHidden { sawSymlink = true }
+                continue
+            }
             guard kind == S_IFREG || kind == S_IFDIR else { continue }
             #if canImport(Darwin)
-            if (info.st_flags & UInt32(UF_HIDDEN)) != 0 { continue }
+            if !includeHidden && (info.st_flags & UInt32(UF_HIDDEN)) != 0 { continue }
             #endif
             results.append((name, SnapshotEntryCache.FileStat.from(info)))
         }
-        return results
+        return (results, sawSymlink)
         #else
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.nativePath)
-            .filter { !$0.hasPrefix(".") && VerifiedPath.isComponent($0) }
+            .filter { $0 != "." && $0 != ".." && VerifiedPath.isComponent($0) && (includeHidden || !$0.hasPrefix(".")) }
             .sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
         var results: [(String, SnapshotEntryCache.FileStat)] = []
         results.reserveCapacity(names.count)
+        var sawSymlink = false
         for name in names {
             let child = directory.appending(path: name)
             if let stat = SnapshotEntryCache.FileStat.of(child) {
                 results.append((name, stat))
+            } else if includeHidden, FileManager.default.fileExists(atPath: child.nativePath) {
+                sawSymlink = true
             }
         }
-        return results
+        return (results, sawSymlink)
         #endif
     }
 

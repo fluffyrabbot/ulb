@@ -107,7 +107,14 @@ package struct StoreRelocator: Sendable {
         try lock.ensureNotBeingMoved()
         let staging = destination.appending(path: ".moving-" + UUID().uuidString, directoryHint: .isDirectory)
         try VerifiedPath.createDirectory(staging)
-        defer { try? VerifiedPath.removeTree(staging) }
+        var shouldRemoveStagingTree = true
+        defer {
+            if shouldRemoveStagingTree {
+                try? VerifiedPath.removeTree(staging)
+            } else {
+                VerifiedPath.removeEmptyDirectory(staging)
+            }
+        }
         let inventory = try inventory(at: rootDirectory)
         let entries = inventory.keys.filter { $0.count == 1 }.sorted { $0[0] < $1[0] }
         do {
@@ -138,7 +145,15 @@ package struct StoreRelocator: Sendable {
             }
             try publish(entries, from: staging, to: destination)
             guard (try? self.inventory(at: rootDirectory)) == inventory else {
-                try publish(entries, from: destination, to: staging)
+                // Roll back only if the published destination still matches the exact staged inventory.
+                // If Finder or another process introduced a file into the published destination,
+                // preserve the destination intact rather than moving it into a staging tree for deletion.
+                let publishedMatchesStaged = (try? self.inventory(at: destination)) == stagedInventory
+                if publishedMatchesStaged {
+                    try? publish(entries, from: destination, to: staging)
+                } else {
+                    shouldRemoveStagingTree = false
+                }
                 throw StoreRelocationError.sourceChanged(rootDirectory)
             }
             // Remove only inventoried entries. A directory with a late arrival cannot be removed.

@@ -17,6 +17,12 @@ public enum StoreError: Error, Equatable, Sendable {
     /// A file the change depends on is in the cloud and not yet on this computer. It has been
     /// asked for, and the change is refused rather than made from a guess at what it holds.
     case notDownloaded(URL)
+    /// Directory enumeration stopped early (unreadable folder or depth limit), so a destructive
+    /// operation such as reaction relocation was refused rather than risking un-enumerated files.
+    case incompleteEnumeration(String)
+    /// A reaction folder still contained un-moved or hidden files after relocation, so moving
+    /// the folder to Trash was refused.
+    case nonEmptyAfterRelocation(String)
 }
 
 extension StoreError: LocalizedError {
@@ -31,6 +37,10 @@ extension StoreError: LocalizedError {
         case .beingMoved: "Your items are being moved to another folder. Try again when that is done."
         case .notDownloaded(let file):
             "“\(file.deletingLastPathComponent().lastPathComponent)” is still downloading from the cloud. Try again in a moment."
+        case .incompleteEnumeration(let detail):
+            "Could not enumerate every file in the reaction folder safely: \(detail)"
+        case .nonEmptyAfterRelocation(let folder):
+            "“\(folder)” still contains files that were not relocated, so it was not moved to the Trash."
         }
     }
 }

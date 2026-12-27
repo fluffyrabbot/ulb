@@ -623,13 +623,16 @@ struct ReviewControls: View {
                     .help(history.undoHelpText)
                     .accessibilityLabel(history.undoTitle ?? "Undo")
                     .disabled(history.undoTitle == nil)
+                let deleteTarget = history.reviewedFile ?? item
+                let canDeleteReviewed = history.canDelete(deleteTarget)
                 Button(role: .destructive) {
                     HistoryActions.removeReviewedItem(in: history)
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help("\(HistoryActions.moveToTrashTitle(of: [item], in: history)) (Delete)")
-                .accessibilityLabel(HistoryActions.moveToTrashTitle(of: [item], in: history))
+                .help(canDeleteReviewed ? "Move to Trash (Delete)" : "Read-only library item cannot be moved to Trash")
+                .accessibilityLabel("Move to Trash")
+                .disabled(!canDeleteReviewed)
                 .padding(.trailing, 12)
                 Button { history.review(by: -1) } label: { Image(systemName: "chevron.left") }
                     .help("The item before (Left Arrow)")

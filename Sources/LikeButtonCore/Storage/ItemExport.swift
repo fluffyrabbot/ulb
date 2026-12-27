@@ -17,24 +17,31 @@ public enum ItemExport {
         public var site: String?
         /// Item IDs currently queued for background media completion (honored when `incompleteOnly` is true).
         public var pendingItemIDs: Set<ItemID>
+        /// Whether items from mounted external `library` roots are included in JSONL export (`true` by default).
+        public var includeMountedRoots: Bool
 
         public var isEmpty: Bool {
-            !incompleteOnly && !linkOnly && site == nil
+            !incompleteOnly && !linkOnly && site == nil && includeMountedRoots
         }
 
         public init(
             incompleteOnly: Bool = false,
             linkOnly: Bool = false,
             site: String? = nil,
-            pendingItemIDs: Set<ItemID> = []
+            pendingItemIDs: Set<ItemID> = [],
+            includeMountedRoots: Bool = true
         ) {
             self.incompleteOnly = incompleteOnly
             self.linkOnly = linkOnly
             self.site = site?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true ? nil : site
             self.pendingItemIDs = pendingItemIDs
+            self.includeMountedRoots = includeMountedRoots
         }
 
         public func matches(_ item: Item) -> Bool {
+            if !includeMountedRoots, ItemLocator(itemID: item.id)?.isMounted == true {
+                return false
+            }
             if incompleteOnly {
                 guard item.hasIncompleteMedia || pendingItemIDs.contains(item.id) else { return false }
             }
@@ -128,11 +135,15 @@ public enum ItemExport {
             try output.write(contentsOf: line)
             exportedCount += 1
         }
+        let relevantIncompleteRoots = snapshot.rootCoverages.filter { coverage in
+            guard !coverage.isComplete else { return false }
+            return filter.includeMountedRoots || coverage.bindingID == nil
+        }
         return Report(
             exportedCount: exportedCount,
             skippedCount: skippedCount,
             unreadableFolders: snapshot.unreadableFolders,
-            incompleteRoots: snapshot.rootCoverages.filter { !$0.isComplete },
+            incompleteRoots: relevantIncompleteRoots,
             ambiguousItemCount: snapshot.ambiguousItemIDs.count
         )
     }

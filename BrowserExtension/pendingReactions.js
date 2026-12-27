@@ -54,10 +54,19 @@ export function isKeptRequest(request) {
 }
 
 function current(list, now) {
-  return (Array.isArray(list) ? list : []).filter(
-    (entry) => entry && typeof entry.subject === "string" && isKeptRequest(entry.request) &&
-      typeof entry.keptAt === "number" && now - entry.keptAt <= PENDING_REACTION_LIFETIME,
-  );
+  return (Array.isArray(list) ? list : [])
+    .filter(
+      (entry) => entry && typeof entry.subject === "string" && isKeptRequest(entry.request) &&
+        typeof entry.keptAt === "number" && now - entry.keptAt <= PENDING_REACTION_LIFETIME,
+    )
+    .map((entry) => {
+      try {
+        const canonical = pendingSubject(entry.request);
+        return canonical === entry.subject ? entry : { ...entry, subject: canonical };
+      } catch {
+        return entry;
+      }
+    });
 }
 
 /** `list` with `request` kept in place of any earlier one of its subject. */
@@ -91,7 +100,7 @@ export function isStillPending(list, entry) {
  * however often it is sent). `retry` says whether to stop and try the rest later.
  */
 export function settlePending(list, entry, reply, now) {
-  const retry = !reply || reply.notConnected === true || reply.outcomeUnknown === true;
+  const retry = !reply || reply.notConnected === true || reply.outcomeUnknown === true || reply.retryable === true;
   if (retry) return { list: current(list, now), retry };
   return {
     list: current(list, now).filter((each) => !(each.subject === entry.subject && each.keptAt === entry.keptAt)),

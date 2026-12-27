@@ -265,10 +265,15 @@ public struct ItemStore: Sendable {
     }
 
     public func removeReaction(_ identifier: ReactionID, movingItemsTo destination: ReactionID? = nil) throws {
-        try reactionRepository.removeReaction(identifier, movingItemsTo: destination) { source, target in
-            for file in itemRepository.itemFiles(of: source) {
+        try reactionRepository.removeReaction(
+            identifier,
+            movingItemsTo: destination,
+            isPhysicallyEmpty: itemRepository.isPhysicallyEmpty(of:)
+        ) { source, target in
+            for file in try itemRepository.itemFilesForRelocation(of: source) {
                 _ = try itemRepository.move(file, of: try itemRepository.item(at: file, reaction: source), into: target)
             }
+            itemRepository.pruneEmptyNestedSubdirectories(in: source)
         }
     }
 
@@ -529,11 +534,14 @@ public struct ItemStore: Sendable {
         copies: [ExternalReaction.Copy] = [],
         application: SourceApplication? = nil,
         method: Provenance.Method = .externalReaction,
-        date: Date = Date()
+        date: Date = Date(),
+        captureID: UUID = UUID(),
+        reactionGeneration: UInt64? = nil
     ) throws -> [Item] {
         try externalLedger.record(
             external, givenTo: subject, title: title, pageURL: pageURL, pageTitle: pageTitle,
-            copies: copies, application: application, method: method, date: date
+            copies: copies, application: application, method: method, date: date,
+            captureID: captureID, reactionGeneration: reactionGeneration
         )
     }
 

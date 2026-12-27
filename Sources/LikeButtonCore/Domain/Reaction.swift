@@ -200,6 +200,10 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
     public var isArchiveOnly: Bool
     /// Optional per-bucket folder write layout for new saves (default `.flat`).
     public var writeLayout: BucketWriteLayout
+    /// Whether this bucket scans nested subdirectories when reading. Automatically enabled when
+    /// a non-flat write layout is chosen and preserved when returning `writeLayout` to `.flat`
+    /// while nested subdirectories still exist, so previously nested saves never disappear.
+    public var readsRecursively: Bool
     /// Optional per-bucket filename preset for new saves (default `.standard`).
     public var namingPreset: BucketNamingPreset
 
@@ -214,7 +218,7 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
     public init(
         id: ReactionID, emoji: String?, title: String, icon: ReactionIcon, hasImage: Bool = false, folderName: String? = nil,
         externalIdentifier: String? = nil, isDetachOnly: Bool = false, isArchiveOnly: Bool = false,
-        writeLayout: BucketWriteLayout = .flat, namingPreset: BucketNamingPreset = .standard
+        writeLayout: BucketWriteLayout = .flat, readsRecursively: Bool? = nil, namingPreset: BucketNamingPreset = .standard
     ) {
         self.id = id
         self.emoji = emoji
@@ -226,12 +230,13 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
         self.isDetachOnly = isDetachOnly
         self.isArchiveOnly = isArchiveOnly
         self.writeLayout = writeLayout
+        self.readsRecursively = readsRecursively ?? writeLayout.requiresRecursiveRead
         self.namingPreset = namingPreset
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, emoji, title, icon, hasImage, folderName, externalIdentifier
-        case isDetachOnly, isArchiveOnly, writeLayout, namingPreset
+        case isDetachOnly, isArchiveOnly, writeLayout, readsRecursively, namingPreset
     }
 
     public init(from decoder: Decoder) throws {
@@ -246,7 +251,9 @@ public struct Reaction: Codable, Hashable, Identifiable, Sendable {
         externalIdentifier = try container.decodeIfPresent(String.self, forKey: .externalIdentifier)
         isDetachOnly = try container.decodeIfPresent(Bool.self, forKey: .isDetachOnly) ?? false
         isArchiveOnly = try container.decodeIfPresent(Bool.self, forKey: .isArchiveOnly) ?? false
-        writeLayout = try container.decodeIfPresent(BucketWriteLayout.self, forKey: .writeLayout) ?? .flat
+        let decodedLayout = try container.decodeIfPresent(BucketWriteLayout.self, forKey: .writeLayout) ?? .flat
+        writeLayout = decodedLayout
+        readsRecursively = try container.decodeIfPresent(Bool.self, forKey: .readsRecursively) ?? decodedLayout.requiresRecursiveRead
         namingPreset = try container.decodeIfPresent(BucketNamingPreset.self, forKey: .namingPreset) ?? .standard
     }
 

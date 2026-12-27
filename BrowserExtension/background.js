@@ -831,9 +831,9 @@ async function reportExternalReaction(message, tab) {
   let reply = await sendToHostAndSyncMenus(request);
   // A reaction given on the site is kept; one of an archive run is not, as the run stops
   // and is run again.
-  if (reply.notConnected && message.silent !== true) {
+  if ((reply.notConnected || reply.retryable === true) && message.silent !== true) {
     await keepReaction(request);
-    reply = { ...reply, kept: true, error: KEPT_MESSAGE };
+    reply = { ...reply, kept: true, error: reply.notConnected ? KEPT_MESSAGE : (reply.error ?? KEPT_MESSAGE) };
   } else if (!reply.outcomeUnknown) {
     // The application answers again: what was kept of other subjects is sent too.
     if (await forgetReaction(pendingSubject(request))) {

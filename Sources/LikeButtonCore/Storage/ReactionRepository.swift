@@ -193,23 +193,27 @@ package struct ReactionRepository: Sendable {
             let isDetachOnly: Bool
             let isArchiveOnly: Bool
             let writeLayout: BucketWriteLayout
+            let readsRecursively: Bool
             let namingPreset: BucketNamingPreset
             switch loadDisplayRecord(of: folder) {
             case .loaded(let display):
                 isDetachOnly = display.detachOnly == true
                 isArchiveOnly = display.archiveOnly == true
                 writeLayout = display.writeLayout ?? .flat
+                readsRecursively = (display.readsRecursively == true) || writeLayout.requiresRecursiveRead
                 namingPreset = display.namingPreset ?? .standard
             case .missing:
                 isDetachOnly = false
                 isArchiveOnly = false
                 writeLayout = .flat
+                readsRecursively = false
                 namingPreset = .standard
             case .unavailable, .damaged:
                 // Fail closed: an unreadable or cloud-evicted display record never drops protection.
                 isDetachOnly = true
                 isArchiveOnly = false
                 writeLayout = .flat
+                readsRecursively = false
                 namingPreset = .standard
             }
             reactions.append(Reaction(
@@ -223,6 +227,7 @@ package struct ReactionRepository: Sendable {
                 isDetachOnly: isDetachOnly,
                 isArchiveOnly: isArchiveOnly,
                 writeLayout: writeLayout,
+                readsRecursively: readsRecursively,
                 namingPreset: namingPreset
             ))
         }
@@ -454,7 +459,8 @@ package struct ReactionRepository: Sendable {
                 id: existing.id, emoji: edited.emoji, title: title, icon: edited.icon,
                 hasImage: existing.hasImage, folderName: existing.folderName, externalIdentifier: existing.externalIdentifier,
                 isDetachOnly: existing.isDetachOnly, isArchiveOnly: existing.isArchiveOnly,
-                writeLayout: existing.writeLayout, namingPreset: existing.namingPreset
+                writeLayout: existing.writeLayout, readsRecursively: existing.readsRecursively,
+                namingPreset: existing.namingPreset
             )
             let name = Reaction.folderName(emoji: edited.emoji, title: title)
             if name != existing.folderName {
@@ -532,9 +538,23 @@ package struct ReactionRepository: Sendable {
             try verifyRecordForMutation(of: folder)
             var record = try verifyDisplayRecordForMutation(of: folder)
                 ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
-            record.writeLayout = layout == .flat ? nil : layout
+            if layout == .flat {
+                record.writeLayout = nil
+                // Preserve recursive reading whenever nested non-package subdirectories already exist
+                // inside this folder so switching back to Flat never hides previously nested saves.
+                let hasNestedSubdirectories = Self.folderContainsNestedSubdirectories(folder)
+                record.readsRecursively = hasNestedSubdirectories ? true : nil
+            } else {
+                record.writeLayout = layout
+                record.readsRecursively = true
+            }
             try writeOrRemoveDisplayRecord(record, in: folder)
         }
+    }
+
+    private static func folderContainsNestedSubdirectories(_ folder: URL) -> Bool {
+        let entries = FileManager.default.visibleDirectoryEntries(of: folder)
+        return entries.contains { !$0.url.lastPathComponent.hasPrefix(".") && $0.isDirectory && !$0.isPackage }
     }
 
     func setNamingPreset(_ preset: BucketNamingPreset, of identifier: ReactionID) throws {
@@ -556,6 +576,7 @@ package struct ReactionRepository: Sendable {
             && record.detached == nil
             && record.archiveOnly == nil
             && record.writeLayout == nil
+            && record.readsRecursively == nil
             && record.namingPreset == nil
             && record.unknownFields.isEmpty
         {
@@ -574,6 +595,7 @@ package struct ReactionRepository: Sendable {
     func removeReaction(
         _ identifier: ReactionID,
         movingItemsTo destination: ReactionID? = nil,
+        isPhysicallyEmpty: ((Reaction) throws -> Bool)? = nil,
         relocateItems: (_ from: Reaction, _ to: Reaction) throws -> Void
     ) throws {
         try lock.ensureNotBeingMoved()
@@ -610,6 +632,11 @@ package struct ReactionRepository: Sendable {
                     guard destination != identifier else { throw StoreError.unknownReaction(destination) }
                     let target = try currentReaction(destination, among: current)
                     try relocateItems(reaction, target)
+                    if let isPhysicallyEmpty {
+                        guard try isPhysicallyEmpty(reaction) else {
+                            throw StoreError.nonEmptyAfterRelocation(reaction.folderName)
+                        }
+                    }
                 }
                 _ = try moveToTrash(targetFolder)
             }

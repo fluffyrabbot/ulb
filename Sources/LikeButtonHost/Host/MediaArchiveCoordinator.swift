@@ -143,8 +143,19 @@ package actor MediaArchiveCoordinator {
             drainRequestedAgain = false
             _ = try? queue.pruneExpired(now: now)
             let due = queue.dueJobs(storePath: storePath, now: now)
-            for job in due {
-                let outcome = await process(job, now: now)
+            for candidate in due {
+                // Atomically claim the job under the queue file lock before downloading so two
+                // overlapping coordinators (e.g. macOS app + CLI `drain-media`) never concurrently
+                // process or double-append supplementary media.
+                let claimed: PendingMediaJob
+                do {
+                    guard let leased = try queue.claimDueJob(jobID: candidate.id, now: now) else { continue }
+                    claimed = leased
+                } catch {
+                    HostLog.error("Claiming pending media job failed: \(String(describing: error))")
+                    continue
+                }
+                let outcome = await process(claimed, now: now)
                 switch outcome {
                 case .upgraded:
                     report.upgradedCount += 1
@@ -220,17 +231,39 @@ package actor MediaArchiveCoordinator {
                 )
             } catch StoreError.beingMoved {
                 return false
+            } catch LocalFileReadError.datalessCloudFile {
+                return false
             } catch {
+                // Keep the terminal given-up entry queued so transient metadata write failures
+                // never erase incomplete-save disclosure silently.
                 HostLog.error("Marking media that could not be fetched failed: \(String(describing: error))")
+                return false
             }
         }
         try? queue.forgetGivenUp(jobID: job.id, now: now)
+        // Clear pending-media lifecycle disposition once terminal disclosure is settled.
+        let lifecycle = CaptureLifecycleStore(storeRootDirectory: storeDirectory)
+        if var existing = lifecycle.latestRecord(forItemUUID: nil, primaryItemID: job.placeholderItemIdentifier),
+           existing.disposition == .pendingMedia
+        {
+            existing.disposition = .activePrimary
+            existing.pendingMediaJobID = nil
+            existing.updatedAt = now
+            try? lifecycle.write(existing)
+        }
         guard let reaction else { return false }
         onItemsDidChange(storeDirectory, reaction)
         return true
     }
 
     private func process(_ job: PendingMediaJob, now: Date) async -> JobOutcome {
+        let claimToken = job.claimToken
+        func releaseClaim(deferBy: TimeInterval? = nil) {
+            if let claimToken {
+                try? queue.releaseClaim(jobID: job.id, claimToken: claimToken, deferBy: deferBy, now: now)
+            }
+        }
+
         guard !job.storePath.isEmpty else {
             try? queue.remove(jobID: job.id, now: now)
             return .dropped
@@ -241,22 +274,40 @@ package actor MediaArchiveCoordinator {
         guard FileManager.default.fileExists(atPath: storeDirectory.path(percentEncoded: false), isDirectory: &isDirectory),
               isDirectory.boolValue
         else {
-            // An unmounted external volume may return later; leave until expiration with bounded backoff.
+            // An unmounted external volume may return later; release claim with bounded backoff.
+            releaseClaim(deferBy: Self.unavailableStoreRetryDelay)
             return .deferredUnavailable
         }
 
         let store = resolveStore(storeDirectory)
         if store.isBeingMoved() {
+            releaseClaim(deferBy: Self.unavailableStoreRetryDelay)
             return .deferredUnavailable
         }
 
         guard let fingerprint = job.placeholderFingerprint,
               let placeholder = store.item(id: job.placeholderItemIdentifier),
-              placeholder.reaction.id == job.reactionIdentifier,
-              (try? store.placeholderFingerprint(of: placeholder.item)) == fingerprint
+              placeholder.reaction.id == job.reactionIdentifier
         else {
             try? queue.remove(jobID: job.id, now: now)
             return .dropped
+        }
+        do {
+            let currentFingerprint = try store.placeholderFingerprint(of: placeholder.item)
+            guard currentFingerprint == fingerprint else {
+                try? queue.remove(jobID: job.id, now: now)
+                return .dropped
+            }
+        } catch LocalFileReadError.datalessCloudFile, LocalFileReadError.timedOut {
+            // Cloud-evicted or transiently unreadable placeholder is NOT gone; defer with backoff!
+            releaseClaim(deferBy: Self.unavailableStoreRetryDelay)
+            return .deferredUnavailable
+        } catch where VerifiedPath.isMissingFileError(error) {
+            try? queue.remove(jobID: job.id, now: now)
+            return .dropped
+        } catch {
+            releaseClaim(deferBy: Self.unavailableStoreRetryDelay)
+            return .deferredUnavailable
         }
 
         let externalReaction: ExternalReaction?
@@ -344,6 +395,7 @@ package actor MediaArchiveCoordinator {
         }
 
         if Task.isCancelled || batch.outcomes.contains(where: \.isCancelled) {
+            releaseClaim()
             return .deferred
         }
         guard !captures.isEmpty else {
@@ -364,7 +416,13 @@ package actor MediaArchiveCoordinator {
         }
 
         if store.isBeingMoved() {
-            return .deferred
+            releaseClaim(deferBy: Self.unavailableStoreRetryDelay)
+            return .deferredUnavailable
+        }
+
+        // Fence publication against user dismissal or stolen lease while downloads were in flight.
+        if let claimToken, !queue.hasValidClaim(jobID: job.id, claimToken: claimToken) {
+            return .dropped
         }
 
         do {
@@ -394,7 +452,8 @@ package actor MediaArchiveCoordinator {
             }
             if !retryablePending.isEmpty {
                 let continuation = PendingMediaJob(
-                    id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
+                    id: job.id, captureID: job.captureID, storePath: job.storePath,
+                    reactionIdentifier: job.reactionIdentifier,
                     placeholderItemIdentifier: anchorID, placeholderFingerprint: anchorFingerprint,
                     captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
                     externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
@@ -404,6 +463,17 @@ package actor MediaArchiveCoordinator {
                     attempts: job.attempts, nextAttemptMilliseconds: job.nextAttemptMilliseconds
                 )
                 _ = reschedule(continuation, retaining: retryablePending, replacingJobID: job.id, expectedOnDisk: job, now: now)
+                if let anchor = upgraded.anchorItem {
+                    try? CaptureLifecycleStore(storeRootDirectory: storeDirectory).markPendingMedia(
+                        itemUUID: store.itemUUID(of: anchor),
+                        primaryItemID: anchor.id,
+                        reactionID: upgraded.reaction.id,
+                        captureID: job.captureID ?? UUID(),
+                        jobID: job.id,
+                        externalReaction: job.externalReactionRawValue,
+                        now: now
+                    )
+                }
             } else {
                 do {
                     try queue.remove(jobID: job.id, now: now)
@@ -426,6 +496,7 @@ package actor MediaArchiveCoordinator {
                 }
                 receiptLog.append(
                     CaptureReceipt(
+                        captureID: job.captureID ?? UUID(),
                         timestamp: now,
                         method: job.method,
                         externalReaction: job.externalReactionRawValue,
@@ -444,6 +515,7 @@ package actor MediaArchiveCoordinator {
             onItemsDidChange(storeDirectory, upgraded.reaction)
             return .upgraded
         } catch StoreError.beingMoved {
+            releaseClaim(deferBy: Self.unavailableStoreRetryDelay)
             return .deferredUnavailable
         } catch {
             HostLog.error("Saving background media upgrade failed: \(String(describing: error))")
@@ -476,7 +548,8 @@ package actor MediaArchiveCoordinator {
                     if job.placeholderItemIdentifier != expected.placeholderItemIdentifier {
                         try queue.remove(jobID: lookupID, now: now)
                         try queue.enqueue(PendingMediaJob(
-                            id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
+                            id: job.id, captureID: job.captureID, storePath: job.storePath,
+                            reactionIdentifier: job.reactionIdentifier,
                             placeholderItemIdentifier: job.placeholderItemIdentifier,
                             placeholderFingerprint: job.placeholderFingerprint,
                             captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
@@ -498,7 +571,8 @@ package actor MediaArchiveCoordinator {
                     try queue.remove(jobID: lookupID, now: now)
                 }
                 try queue.enqueue(PendingMediaJob(
-                    id: job.id, storePath: job.storePath, reactionIdentifier: job.reactionIdentifier,
+                    id: job.id, captureID: job.captureID, storePath: job.storePath,
+                    reactionIdentifier: job.reactionIdentifier,
                     placeholderItemIdentifier: job.placeholderItemIdentifier, placeholderFingerprint: job.placeholderFingerprint,
                     captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
                     externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,

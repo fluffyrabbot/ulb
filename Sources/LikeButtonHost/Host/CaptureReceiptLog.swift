@@ -102,16 +102,46 @@ package final class CaptureReceiptLog: @unchecked Sendable {
         }) ?? []
     }
 
-    /// Scrubs receipts referencing any trashed or withdrawn `itemUUIDs` so deleted captures leave no trace.
+    /// Scrubs receipts referencing any trashed or withdrawn `itemUUIDs` so deleted captures leave
+    /// no trace — including partial deletions of multi-item batches (updating remaining UUIDs and
+    /// removing the receipt completely once all batch items are gone).
     package func scrub(itemUUIDs: Set<UUID>, storeID: StoreID?, sessionKey: String) {
         guard !itemUUIDs.isEmpty else { return }
+        func scrubList(_ list: inout [CaptureReceipt]) -> Bool {
+            var changed = false
+            var next: [CaptureReceipt] = []
+            next.reserveCapacity(list.count)
+            for var receipt in list {
+                guard !receipt.itemUUIDs.isEmpty else {
+                    next.append(receipt)
+                    continue
+                }
+                let remaining = receipt.itemUUIDs.filter { !itemUUIDs.contains($0) }
+                if remaining.count == receipt.itemUUIDs.count {
+                    next.append(receipt)
+                    continue
+                }
+                changed = true
+                if remaining.isEmpty {
+                    continue
+                }
+                let removedHere = receipt.itemUUIDs.count - remaining.count
+                receipt.itemUUIDs = remaining
+                receipt.itemCount = max(remaining.count, receipt.itemCount - removedHere)
+                next.append(receipt)
+            }
+            if changed {
+                list = next
+            }
+            return changed
+        }
+
         guard let storeID else {
             sessionLock.withLock {
                 guard var list = sessionOnlyReceipts[sessionKey] else { return }
-                list.removeAll { receipt in
-                    !receipt.itemUUIDs.isEmpty && receipt.itemUUIDs.allSatisfy(itemUUIDs.contains)
+                if scrubList(&list) {
+                    sessionOnlyReceipts[sessionKey] = list
                 }
-                sessionOnlyReceipts[sessionKey] = list
             }
             return
         }
@@ -121,11 +151,7 @@ package final class CaptureReceiptLog: @unchecked Sendable {
             try FileLock.withLock(at: lockURL) {
                 var storage = readUnlocked()
                 guard var list = storage.stores[key] else { return }
-                let beforeCount = list.count
-                list.removeAll { receipt in
-                    !receipt.itemUUIDs.isEmpty && receipt.itemUUIDs.allSatisfy(itemUUIDs.contains)
-                }
-                guard list.count != beforeCount else { return }
+                guard scrubList(&list) else { return }
                 storage.stores[key] = list
                 try writeUnlocked(storage)
             }

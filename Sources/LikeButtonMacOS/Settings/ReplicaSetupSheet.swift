@@ -177,6 +177,19 @@ struct ReplicaSetupSheet: View {
         selectedDirectory = url
         probeResult = nil
         errorMessage = nil
+
+        // Enforce protected-root and read-only library non-overlap BEFORE running any write probe
+        // so selecting an already-adopted read-only library writes zero bytes and zero xattrs.
+        do {
+            try bindingStore.validateNonProtectedReplicaDirectory(
+                url,
+                primaryStoreDirectory: store.rootDirectory
+            )
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+
         isProbing = true
         Task.detached(priority: .userInitiated) {
             let result = ReplicaCapabilityProbe.probe(directory: url)

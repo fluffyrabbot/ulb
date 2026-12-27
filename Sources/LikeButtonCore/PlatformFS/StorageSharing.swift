@@ -81,7 +81,24 @@ enum StorageSharing {
         let replacement = staging.appending(path: "shared-\(UUID().uuidString)", directoryHint: .notDirectory)
         guard try VerifiedPath.cloneRegularFile(originalFile, to: replacement) else { return .unsupported }
         do {
-            guard try holdSameBytes(originalFile, duplicateFile) else {
+            // Compare the actual staged replacement bytes (not the live original FD) against
+            // duplicateFile so an in-place edit to originalFile between clone and comparison
+            // can never substitute mismatched bytes into duplicate.
+            let replacementFile = try VerifiedPath.openFile(replacement, flags: O_RDONLY)
+            let bytesMatch: Bool
+            do {
+                defer { close(replacementFile) }
+                var replacementInfo = stat()
+                guard fstat(replacementFile, &replacementInfo) == 0,
+                      replacementInfo.st_mode & S_IFMT == S_IFREG,
+                      replacementInfo.st_size == duplicateInfo.st_size
+                else {
+                    try VerifiedPath.removeFile(replacement)
+                    return .notDuplicates
+                }
+                bytesMatch = try holdSameBytes(replacementFile, duplicateFile)
+            }
+            guard bytesMatch else {
                 try VerifiedPath.removeFile(replacement)
                 return .notDuplicates
             }

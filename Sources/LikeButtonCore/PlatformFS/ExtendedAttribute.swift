@@ -126,7 +126,14 @@ enum ExtendedAttribute {
 
     /// Copies named extended attributes from `source` (and any descendants) onto `copy`
     /// on platforms where `FileManager.copyItem` does not preserve attributes automatically.
-    static func copyPreservedAttributes(named names: [String], from source: URL, to copy: URL) throws {
+    /// Attributes listed in `requiredNames` fail closed on `lackOfRoom` so canonical records
+    /// are never silently dropped during cross-volume relocation before source cleanup.
+    static func copyPreservedAttributes(
+        named names: [String],
+        requiredNames: Set<String> = [StoreCodec.recordAttributeName],
+        from source: URL,
+        to copy: URL
+    ) throws {
         #if !canImport(Darwin)
         var pairs = [(source, copy)]
         if let enumerator = FileManager.default.enumerator(atPath: source.path(percentEncoded: false)) {
@@ -139,7 +146,7 @@ enum ExtendedAttribute {
                 guard let value = value(name, of: from) else { continue }
                 do {
                     try set(name, to: value, on: to)
-                } catch Failure.lackOfRoom {
+                } catch Failure.lackOfRoom where !requiredNames.contains(name) {
                     continue
                 }
             }

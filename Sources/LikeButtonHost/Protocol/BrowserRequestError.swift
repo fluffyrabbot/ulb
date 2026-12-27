@@ -63,6 +63,17 @@ package enum BrowserRequestError: Error, Equatable, Sendable {
     /// Backlog Scroll Rescue requires a Pro license.
     case backlogRescueUnavailable
 
+    /// Whether the failure is transient so a browser extension's pending replay queue should
+    /// keep the transition and retry later instead of discarding it permanently.
+    package var isRetryable: Bool {
+        switch self {
+        case .storeMissing, .storeBeingMoved, .storeNotAnswering:
+            true
+        default:
+            false
+        }
+    }
+
     /// The text shown to the person in the browser.
     package var message: String {
         switch self {
