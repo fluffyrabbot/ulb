@@ -456,9 +456,6 @@ public protocol StoreIndexing: Sendable {
         rootCoverages: [RootCoverage],
         explicitRemovals: Set<ItemID>
     ) async throws
-    /// Reconciles old-to-new occurrence mappings after moves or migrations so derived indexes
-    /// (`enrichment.sqlite`) transfer OCR, link text, embeddings, and transcripts without re-indexing.
-    func reconcileOccurrences(_ mappings: [OccurrenceMapping], of store: ItemStore) async throws
     /// Stops indexing until `resume`, as while an import writes many items at once.
     func pause() async
     func resume() async
@@ -483,8 +480,6 @@ extension StoreIndexing {
         guard primaryComplete && allMountedComplete else { return }
         try await update(snapshot, of: store)
     }
-
-    public func reconcileOccurrences(_ mappings: [OccurrenceMapping], of store: ItemStore) async throws {}
 
     public func refreshPolicy() async {}
     public var currentStatus: StoreIndexStatus { get async { .idle } }
@@ -573,16 +568,6 @@ public struct NoOpLinkSnapshotter: LinkSnapshotting {
     ) async throws -> LinkSnapshotResult {
         throw ProCapabilityError.unconfigured
     }
-}
-
-/// Gates saved smart searches behind a Pro entitlement while leaving open-source builds free of Pro chrome.
-public protocol SmartSearchProviding: Sendable {
-    var isAvailable: Bool { get }
-}
-
-public struct NoOpSmartSearchProvider: SmartSearchProviding {
-    public init() {}
-    public var isAvailable: Bool { false }
 }
 
 /// First-party external reaction sources supported by opt-in Pro API backfill.
@@ -720,10 +705,9 @@ public struct NoOpEntityProvider: EntityProviding {
     public var isAvailable: Bool { false }
 }
 
-/// Gates deny-by-default scoped MCP Context Packs (`mcp-policy.json`), per-client `0o600`
-/// bearer tokens for the warm `127.0.0.1` localhost MCP server, append-only local MCP audit logs,
-/// "Ask Your Archive" (`⌘K`) grounded local Q&A, and named Multi-Vault workspaces behind
-/// `v2` `.mcpContextPacks`.
+/// Gates deny-by-default scoped MCP Context Packs (`mcp-policy.json`), bearer token verification
+/// for the warm `127.0.0.1` localhost MCP server, append-only local MCP audit entry recording,
+/// and named Multi-Vault workspaces behind `v2` `.mcpContextPacks`.
 public protocol ContextPackProviding: Sendable {
     var isAvailable: Bool { get }
 
@@ -734,32 +718,9 @@ public protocol ContextPackProviding: Sendable {
     func saveContextPacks(_ packs: [MCPContextPack]) throws
 
     func warmServerConfiguration() -> WarmMCPServerConfiguration
-    func saveWarmServerConfiguration(_ configuration: WarmMCPServerConfiguration) throws
-
-    func clientTokens() -> [MCPClientTokenSummary]
-    func mintClientToken(clientLabel: String, packName: String) throws -> MintedMCPClientToken
-    func revokeClientToken(id: UUID) throws
     func verifyBearerToken(_ rawToken: String) -> VerifiedMCPClientToken?
-
     func recordAuditEntry(_ entry: MCPAuditEntry)
-    func recentAuditEntries(limit: Int) -> [MCPAuditEntry]
-    func clearAuditLog() throws
-
-    func localLLMSettings() -> LocalLLMSettings
-    func saveLocalLLMSettings(_ settings: LocalLLMSettings) throws
-    func askArchive(
-        question: String,
-        packName: String?,
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        enrichment: any EnrichmentReading,
-        semantic: any SemanticScoring,
-        entities: any EntityProviding
-    ) async throws -> ArchiveAnswer
-
     func namedVaults() -> [NamedVault]
-    func saveNamedVaults(_ vaults: [NamedVault]) throws
-    func defaultMCPPackName(for storeDirectory: URL) -> String?
 }
 
 extension ContextPackProviding {
@@ -769,40 +730,9 @@ extension ContextPackProviding {
     public func saveContextPacks(_ packs: [MCPContextPack]) throws { throw ProCapabilityError.unconfigured }
 
     public func warmServerConfiguration() -> WarmMCPServerConfiguration { .disabled }
-    public func saveWarmServerConfiguration(_ configuration: WarmMCPServerConfiguration) throws {
-        throw ProCapabilityError.unconfigured
-    }
-
-    public func clientTokens() -> [MCPClientTokenSummary] { [] }
-    public func mintClientToken(clientLabel: String, packName: String) throws -> MintedMCPClientToken {
-        throw ProCapabilityError.unconfigured
-    }
-    public func revokeClientToken(id: UUID) throws { throw ProCapabilityError.unconfigured }
     public func verifyBearerToken(_ rawToken: String) -> VerifiedMCPClientToken? { nil }
-
     public func recordAuditEntry(_ entry: MCPAuditEntry) {}
-    public func recentAuditEntries(limit: Int) -> [MCPAuditEntry] { [] }
-    public func clearAuditLog() throws { throw ProCapabilityError.unconfigured }
-
-    public func localLLMSettings() -> LocalLLMSettings { .default }
-    public func saveLocalLLMSettings(_ settings: LocalLLMSettings) throws {
-        throw ProCapabilityError.unconfigured
-    }
-    public func askArchive(
-        question: String,
-        packName: String?,
-        snapshot: StoreSnapshot,
-        in store: ItemStore,
-        enrichment: any EnrichmentReading,
-        semantic: any SemanticScoring,
-        entities: any EntityProviding
-    ) async throws -> ArchiveAnswer {
-        throw ProCapabilityError.unconfigured
-    }
-
     public func namedVaults() -> [NamedVault] { [] }
-    public func saveNamedVaults(_ vaults: [NamedVault]) throws { throw ProCapabilityError.unconfigured }
-    public func defaultMCPPackName(for storeDirectory: URL) -> String? { nil }
 }
 
 public struct NoOpContextPackProvider: ContextPackProviding {
@@ -833,7 +763,7 @@ public struct ProContext: Sendable {
 }
 
 /// What the open code asks of a private build: the text it finds in items, semantic
-/// retrieval, durable link snapshots, smart searches, the index it keeps, its license,
+/// retrieval, durable link snapshots, the index it keeps, its license,
 /// Markdown export, entities, backlog backfill, and MCP context packs.
 /// A protocol belongs here only while open code calls it. A workflow only the private
 /// build has keeps its protocol and vocabulary there and is added to the application
@@ -847,7 +777,6 @@ public struct ProCapabilities: Sendable {
     public var markdownExport: any MarkdownExporting
     public var semantic: any SemanticScoring
     public var linkSnapshotting: any LinkSnapshotting
-    public var smartSearches: any SmartSearchProviding
     public var backlogRescue: any BacklogRescuing
     public var entities: any EntityProviding
     public var contextPacks: any ContextPackProviding
@@ -861,7 +790,6 @@ public struct ProCapabilities: Sendable {
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         semantic: any SemanticScoring = NoOpSemanticScorer(),
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
-        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         backlogRescue: any BacklogRescuing = NoOpBacklogRescuer(),
         entities: any EntityProviding = NoOpEntityProvider(),
         contextPacks: any ContextPackProviding = NoOpContextPackProvider()
@@ -872,7 +800,6 @@ public struct ProCapabilities: Sendable {
         self.markdownExport = markdownExport
         self.semantic = semantic
         self.linkSnapshotting = linkSnapshotting
-        self.smartSearches = smartSearches
         self.backlogRescue = backlogRescue
         self.entities = entities
         self.contextPacks = contextPacks

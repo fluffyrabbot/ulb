@@ -73,7 +73,6 @@ final class ProFeatures {
     var isMediaTranscriptionAvailable: Bool { allows { capabilities.enrichment.isMediaTranscriptionAvailable } }
     var isEntityExtractionAvailable: Bool { allows { capabilities.entities.isAvailable } }
     var isLinkSnapshottingAvailable: Bool { allows { capabilities.linkSnapshotting.isAvailable } }
-    var isSmartSearchesAvailable: Bool { allows { capabilities.smartSearches.isAvailable } }
     var isMarkdownExportAvailable: Bool { allows { capabilities.markdownExport.isAvailable } }
     var isBacklogRescueAvailable: Bool { allows { capabilities.backlogRescue.isAvailable } }
     var isContextPacksAvailable: Bool { allows { capabilities.contextPacks.isAvailable } }

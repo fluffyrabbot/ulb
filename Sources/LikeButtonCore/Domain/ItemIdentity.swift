@@ -174,37 +174,3 @@ public struct LogicalMemberIdentity: Hashable, Codable, Sendable {
         self.itemUUID = itemUUID
     }
 }
-
-/// Old-to-new occurrence mapping emitted when an item moves or migrates across roots so
-/// `HistoryUndoStack` can rebase inverses and Pro `StoreIndexing` (`enrichment.sqlite`) can
-/// re-key derived OCR/embeddings/transcripts without silent loss or redundant re-indexing.
-public struct OccurrenceMapping: Codable, Sendable, Equatable {
-    public let oldLocator: ItemLocator
-    public let newLocator: ItemLocator
-    public let itemUUID: UUID?
-    public let oldFileVersion: PhysicalFileVersion?
-    public let newFileVersion: PhysicalFileVersion?
-    public let verifiedRawSHA256: String
-    public let logicalContentSHA256: String?
-    public let migratedAt: Date
-
-    public init(
-        oldLocator: ItemLocator,
-        newLocator: ItemLocator,
-        itemUUID: UUID?,
-        oldFileVersion: PhysicalFileVersion?,
-        newFileVersion: PhysicalFileVersion?,
-        verifiedRawSHA256: String,
-        logicalContentSHA256: String? = nil,
-        migratedAt: Date = Date()
-    ) {
-        self.oldLocator = oldLocator
-        self.newLocator = newLocator
-        self.itemUUID = itemUUID
-        self.oldFileVersion = oldFileVersion
-        self.newFileVersion = newFileVersion
-        self.verifiedRawSHA256 = verifiedRawSHA256
-        self.logicalContentSHA256 = logicalContentSHA256
-        self.migratedAt = migratedAt
-    }
-}

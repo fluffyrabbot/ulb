@@ -41,7 +41,7 @@ struct SearchRankingBar: View {
                 }
                 .controlSize(.small)
                 .accessibilityIdentifier("edit-smart-search-button")
-            } else if history.features.isSmartSearchesAvailable, history.hasActiveSearchWords {
+            } else if history.hasActiveSearchWords {
                 Button("Save Search…") {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
@@ -226,7 +226,7 @@ struct VisualFilterActiveBar: View {
                     }
                 }
             }
-            if history.features.isSmartSearchesAvailable, !history.hasActiveSearchWords {
+            if !history.hasActiveSearchWords {
                 Button("Save Search…") {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
@@ -293,7 +293,7 @@ struct EntityFilterActiveBar: View {
             .padding(.vertical, 3)
             .background(Color.secondary.opacity(0.14), in: Capsule())
             Spacer(minLength: 4)
-            if history.features.isSmartSearchesAvailable, !history.hasActiveSearchWords, !history.hasActiveVisualFilter {
+            if !history.hasActiveSearchWords, !history.hasActiveVisualFilter {
                 Button("Save Search…") {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }

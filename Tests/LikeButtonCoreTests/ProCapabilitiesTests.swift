@@ -129,6 +129,24 @@ import LikeButtonCore
         let report = MarkdownExportReport(writtenCount: 3, mediaCopiedCount: 1, destinationDirectory: tempDir)
         #expect(report.writtenCount == 3)
         #expect(report.mediaCopiedCount == 1)
+
+        #expect(!openSource.contextPacks.isAvailable)
+        #expect(openSource.contextPacks.contextPacks().isEmpty)
+        #expect(openSource.contextPacks.contextPack(named: "eng") == nil)
+        #expect(openSource.contextPacks.contextPack(id: UUID()) == nil)
+        #expect(throws: ProCapabilityError.unconfigured) {
+            try openSource.contextPacks.saveContextPacks([])
+        }
+        #expect(openSource.contextPacks.warmServerConfiguration() == .disabled)
+        #expect(openSource.contextPacks.verifyBearerToken("tok") == nil)
+        #expect(openSource.contextPacks.namedVaults().isEmpty)
+        openSource.contextPacks.recordAuditEntry(MCPAuditEntry(
+            transport: "stdio",
+            packName: nil,
+            method: "tools/call",
+            target: "items",
+            storePath: storeDir.path
+        ))
     }
 
     @Test func searchCoverageContractDefaultsAndAggregation() {

@@ -265,57 +265,6 @@ public struct MCPContextPack: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// Metadata for a minted per-client bearer token (never stores raw secret after initial minting).
-///
-/// A token authorizes exactly one Context Pack: the pack of identifier `packID`, made for the
-/// store `storeID`. Both are fixed when the token is minted and never follow a name, so a pack
-/// deleted or renamed and another given its name is never reached by the old pack's token.
-/// `packName` is display metadata only. Tokens minted before packs were bound by identifier
-/// have neither and are refused.
-public struct MCPClientTokenSummary: Codable, Sendable, Equatable, Identifiable {
-    public var id: UUID
-    public var clientLabel: String
-    public var packName: String
-    public var packID: UUID?
-    public var storeID: StoreID?
-    public var tokenPrefix: String
-    public var createdAt: Date
-    public var revokedAt: Date?
-
-    public init(
-        id: UUID = UUID(),
-        clientLabel: String,
-        packName: String,
-        packID: UUID?,
-        storeID: StoreID?,
-        tokenPrefix: String,
-        createdAt: Date = Date(),
-        revokedAt: Date? = nil
-    ) {
-        self.id = id
-        self.clientLabel = clientLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.packName = MCPContextPack.normalizedSlug(packName)
-        self.packID = packID
-        self.storeID = storeID
-        self.tokenPrefix = tokenPrefix
-        self.createdAt = createdAt
-        self.revokedAt = revokedAt
-    }
-
-    public var isRevoked: Bool { revokedAt != nil }
-}
-
-/// Returned exactly once when minting a new per-client localhost MCP bearer token.
-public struct MintedMCPClientToken: Sendable, Equatable {
-    public var summary: MCPClientTokenSummary
-    public var rawBearerToken: String
-
-    public init(summary: MCPClientTokenSummary, rawBearerToken: String) {
-        self.summary = summary
-        self.rawBearerToken = rawBearerToken
-    }
-}
-
 /// Authenticated client identity resolved from a valid bearer token on the warm localhost MCP endpoint.
 ///
 /// The token's authority is the immutable pair (`packID`, `storeID`); `packName` is the name the

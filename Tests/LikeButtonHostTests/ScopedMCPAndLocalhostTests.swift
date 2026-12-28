@@ -45,7 +45,7 @@ import Glibc
         func recordAuditEntry(_ entry: MCPAuditEntry) {
             lock.withLock { auditLog.append(entry) }
         }
-        func recentAuditEntries(limit: Int) -> [MCPAuditEntry] {
+        func recordedAuditEntries(limit: Int) -> [MCPAuditEntry] {
             lock.withLock { Array(auditLog.suffix(limit).reversed()) }
         }
     }
@@ -171,7 +171,7 @@ import Glibc
         #expect(!promptMsg.contains("sk-proj-"))
 
         // 7. Audit log recorded every read, redaction count, and denial!
-        let entries = provider.recentAuditEntries(limit: 20)
+        let entries = provider.recordedAuditEntries(limit: 20)
         #expect(entries.count >= 5)
         #expect(entries.contains { $0.target == "items" && $0.redactionCount >= 2 && !$0.wasDenied })
         #expect(entries.contains { $0.target == "item" && $0.wasDenied })
@@ -245,7 +245,7 @@ import Glibc
             "params": ["uri": "ulb://reactions"],
         ])
         #expect(resource["error"] != nil)
-        #expect(provider.recentAuditEntries(limit: 1).first?.wasDenied == true)
+        #expect(provider.recordedAuditEntries(limit: 1).first?.wasDenied == true)
     }
 
     #if !os(Windows)
@@ -317,7 +317,7 @@ import Glibc
         #expect(validResp.body.contains(like.id.rawValue))
 
         // Audit log captured both the 401 denial and the authorized "Cursor" read!
-        let audit = provider.recentAuditEntries(limit: 10)
+        let audit = provider.recordedAuditEntries(limit: 10)
         #expect(audit.contains { $0.wasDenied && $0.method == "http/auth" })
         #expect(audit.contains { !$0.wasDenied && $0.clientLabel == "Cursor" && $0.packName == "eng" })
     }
@@ -385,7 +385,7 @@ import Glibc
         provider.replacePacks([moved])
         #expect(try post().contains("403"))
 
-        let denials = provider.recentAuditEntries(limit: 20).filter { $0.wasDenied && $0.method == "http/auth" }
+        let denials = provider.recordedAuditEntries(limit: 20).filter { $0.wasDenied && $0.method == "http/auth" }
         #expect(denials.count == 3)
     }
 

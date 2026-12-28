@@ -85,10 +85,6 @@ import Testing
         }
     }
 
-    private struct StubSmartSearchProvider: SmartSearchProviding {
-        var isAvailable = true
-    }
-
     private struct StubSemantic: SemanticScoring {
         var isAvailable = true
         var isVisualIntelligenceAvailable = false
@@ -642,8 +638,7 @@ import Testing
             store: temporary.store,
             catalog: catalog,
             settings: temporary.settings,
-            enrichment: enrichment,
-            smartSearches: StubSmartSearchProvider(isAvailable: true)
+            enrichment: enrichment
         )
         await history.waitUntilShown()
 
@@ -711,8 +706,7 @@ import Testing
             store: temporary.store,
             catalog: catalog,
             settings: temporary.settings,
-            enrichment: enrichment,
-            smartSearches: StubSmartSearchProvider(isAvailable: true)
+            enrichment: enrichment
         )
         await reloadedHistory.waitUntilShown()
         #expect(reloadedHistory.savedSmartSearches.map(\.name) == [
@@ -771,8 +765,7 @@ import Testing
         let history = History(
             store: temporary.store,
             catalog: catalog,
-            semantic: semanticV2,
-            smartSearches: StubSmartSearchProvider(isAvailable: true)
+            semantic: semanticV2
         )
         await history.waitUntilShown()
 

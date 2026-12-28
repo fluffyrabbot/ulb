@@ -87,49 +87,47 @@ struct HistorySidebar: View {
                     .tag(HistorySection.incomplete)
                     .contextMenu { reviewButton(of: .incomplete) }
             }
-            if history.features.isSmartSearchesAvailable {
-                Section {
-                    if history.savedSmartSearches.isEmpty {
-                        Button {
-                            history.beginNewSmartSearch(fromCurrentState: false)
-                        } label: {
-                            Label("New Smart Search…", systemImage: "plus.magnifyingglass")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("sidebar-new-smart-search")
-                    } else {
-                        ForEach(history.savedSmartSearches) { smartSearch in
-                            Label(smartSearch.name, systemImage: smartSearch.symbolName)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .badge(history.count(in: .smartSearch(smartSearch.id)))
-                                .tag(HistorySection.smartSearch(smartSearch.id))
-                                .contextMenu {
-                                    reviewButton(of: .smartSearch(smartSearch.id))
-                                    Divider()
-                                    Button("Edit Smart Search…") {
-                                        history.beginEditSmartSearch(smartSearch)
-                                    }
-                                    Button("Delete", role: .destructive) {
-                                        history.deleteSmartSearch(id: smartSearch.id)
-                                    }
+            Section {
+                if history.savedSmartSearches.isEmpty {
+                    Button {
+                        history.beginNewSmartSearch(fromCurrentState: false)
+                    } label: {
+                        Label("New Smart Search…", systemImage: "plus.magnifyingglass")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sidebar-new-smart-search")
+                } else {
+                    ForEach(history.savedSmartSearches) { smartSearch in
+                        Label(smartSearch.name, systemImage: smartSearch.symbolName)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .badge(history.count(in: .smartSearch(smartSearch.id)))
+                            .tag(HistorySection.smartSearch(smartSearch.id))
+                            .contextMenu {
+                                reviewButton(of: .smartSearch(smartSearch.id))
+                                Divider()
+                                Button("Edit Smart Search…") {
+                                    history.beginEditSmartSearch(smartSearch)
                                 }
-                        }
+                                Button("Delete", role: .destructive) {
+                                    history.deleteSmartSearch(id: smartSearch.id)
+                                }
+                            }
                     }
-                } header: {
-                    HStack {
-                        Text("Smart Searches")
-                        Spacer()
-                        Button {
-                            history.beginNewSmartSearch(fromCurrentState: false)
-                        } label: {
-                            Image(systemName: "plus")
-                        }
-                        .buttonStyle(.borderless)
-                        .help("New Smart Search")
-                        .accessibilityLabel("New Smart Search")
+                }
+            } header: {
+                HStack {
+                    Text("Smart Searches")
+                    Spacer()
+                    Button {
+                        history.beginNewSmartSearch(fromCurrentState: false)
+                    } label: {
+                        Image(systemName: "plus")
                     }
+                    .buttonStyle(.borderless)
+                    .help("New Smart Search")
+                    .accessibilityLabel("New Smart Search")
                 }
             }
             Section {

@@ -472,10 +472,6 @@ final class History {
     /// shows with what it allows now.
     private func followLicenseChange() {
         withBatchedQueryRefresh {
-            if !features.isSmartSearchesAvailable {
-                if case .smartSearch = section { section = .all }
-                if case .smartSearch = activeSheet { activeSheet = nil }
-            }
             if !features.isVisualIntelligenceAvailable && !visualFilter.isEmpty {
                 visualFilter = VisualFilter()
             }
@@ -742,7 +738,7 @@ final class History {
         HistoryQuery.Input(
             sessionID: sessionID, generation: contents.generation, index: contents.index, store: store,
             fileSizes: contents.fileSizes, reactions: contents.reactions + catalog.externalReactions, groups: catalog.groups,
-            savedSmartSearches: features.isSmartSearchesAvailable ? savedSmartSearches : [],
+            savedSmartSearches: savedSmartSearches,
             rediscoverItemIDs: rediscoverEntries.map(\.itemID),
             pendingMediaItemIDs: pendingMediaItemIDs,
             section: section, searchText: searchText, visualFilter: hasActiveVisualFilter ? visualFilter : nil,

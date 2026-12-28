@@ -200,7 +200,6 @@ extension History {
         indexing: any StoreIndexing = NoOpStoreIndexer(),
         markdownExport: any MarkdownExporting = NoOpMarkdownExporter(),
         linkSnapshotting: any LinkSnapshotting = NoOpLinkSnapshotter(),
-        smartSearches: any SmartSearchProviding = NoOpSmartSearchProvider(),
         entities: any EntityProviding = NoOpEntityProvider(),
         additions: HistoryWindowAdditions = .none,
         webhooks: DiscordWebhookController? = nil,
@@ -223,7 +222,6 @@ extension History {
                 markdownExport: markdownExport,
                 semantic: semantic,
                 linkSnapshotting: linkSnapshotting,
-                smartSearches: smartSearches,
                 entities: entities
             )),
             additions: additions,
