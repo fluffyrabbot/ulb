@@ -156,12 +156,6 @@ package struct ExternalReactionLedger: Sendable {
                     return ([], nil, true)
                 }
                 let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
-                let lifecycleRecords = lifecycle.allRecords()
-                // An active migrated capture still counts as on record even when its external drive is offline.
-                if CaptureLifecycleStore.hasActiveMigratedExternalRecord(in: lifecycleRecords, external: external, subject: subject) {
-                    return ([], try afterPublishUnderLock([]), false)
-                }
-                try? lifecycle.supersedePendingWithdrawals(in: lifecycleRecords, external: external, subject: subject)
                 let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
                 guard files(under: reaction, recording: subject, of: external).isEmpty else {
                     return ([], try afterPublishUnderLock([]), false)
@@ -259,11 +253,6 @@ package struct ExternalReactionLedger: Sendable {
     }
 
     func isOnRecord(_ subject: ExternalReaction.Subject, of external: ExternalReaction) -> Bool {
-        if CaptureLifecycleStore(storeRootDirectory: rootDirectory)
-            .hasActiveMigratedExternalRecord(external: external, subject: subject)
-        {
-            return true
-        }
         guard let reaction = reaction(holding: external) else { return false }
         return !files(under: reaction, recording: subject, of: external).isEmpty
     }
@@ -302,17 +291,12 @@ package struct ExternalReactionLedger: Sendable {
     ) throws -> (removedCount: Int, removedUUIDs: [UUID]) {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
+            guard let reaction = try reactionToWithdrawFrom(holding: external) else {
+                return (0, [])
+            }
             let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
             let lifecycleRecords = lifecycle.allRecords()
-            let queuedRemote = try lifecycle.markExternalRecordsPendingWithdrawal(
-                in: lifecycleRecords, external: external, subject: subject
-            )
-            var removedUUIDs: [UUID] = queuedRemote.compactMap(\.itemUUID)
-            var removedCount = queuedRemote.count
-
-            guard let reaction = try reactionToWithdrawFrom(holding: external) else {
-                return (removedCount, removedUUIDs)
-            }
+            var removedUUIDs: [UUID] = []
             let folder = reactions.folder(of: reaction)
             let matchedFiles = files(under: reaction, recording: subject, of: external, ownedOnly: true)
             let liveMembers = CaptureLifecycleStore.livePrimaryExternalMembers(
@@ -372,8 +356,7 @@ package struct ExternalReactionLedger: Sendable {
                 )
                 snapshotCache.removeExternalEntries(fileNames: removedNames, in: folderKey)
             }
-            removedCount += authorizedFiles.count
-            return (removedCount, removedUUIDs)
+            return (authorizedFiles.count, removedUUIDs)
         }
     }
 

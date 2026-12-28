@@ -308,8 +308,7 @@ public enum ReplicaDeliveryEngine: Sendable {
                             verifiedRawSHA256: hash,
                             byteLength: bytes,
                             destinationFileVersion: PhysicalFileVersion.of(candidateURL),
-                            replicatedAt: Date(),
-                            primaryRetired: false
+                            replicatedAt: Date()
                         )
                         try journal.commitLedgerAndFinalize(entry: entry, operationID: tx.operationID)
                         Self.recordLifecycleReplicated(
@@ -361,8 +360,7 @@ public enum ReplicaDeliveryEngine: Sendable {
                                 verifiedRawSHA256: hash,
                                 byteLength: bytes,
                                 destinationFileVersion: PhysicalFileVersion.of(publishedURL),
-                                replicatedAt: Date(),
-                                primaryRetired: false
+                                replicatedAt: Date()
                             )
                             try journal.commitLedgerAndFinalize(entry: entry, operationID: tx.operationID)
                             Self.recordLifecycleReplicated(
@@ -626,8 +624,7 @@ public enum ReplicaDeliveryEngine: Sendable {
             verifiedRawSHA256: sourceSHA256,
             byteLength: sourceBytes,
             destinationFileVersion: destVersion,
-            replicatedAt: Date(),
-            primaryRetired: false
+            replicatedAt: Date()
         )
         try journal.commitLedgerAndFinalize(entry: ledgerEntry, operationID: opID)
         Self.recordLifecycleReplicated(

@@ -195,32 +195,7 @@ extension ReplicaDeliveryEngine {
                 sourceIdentityKey: identityKey,
                 destinationFileName: entry.destinationFileName,
                 expectedSHA256: primarySHA,
-                isMigratedRetired: false,
                 primaryChangedSinceLedger: primarySHA != entry.verifiedRawSHA256,
-                verifiedCount: &verifiedCount,
-                datalessCount: &datalessCount,
-                missingCount: &missingCount,
-                changedCount: &changedCount,
-                entries: &entries
-            )
-        }
-
-        // Also verify retired-primary (M3b) ledger entries against their committed SHA-256.
-        for entry in ledgerEntries where entry.primaryRetired && !visitedLedgerKeys.contains(entry.sourceIdentityKey) {
-            let probe = verifyDestinationFile(
-                for: binding,
-                destinationFileName: entry.destinationFileName,
-                companionFileName: entry.companionFileName,
-                expectedSHA256: entry.verifiedRawSHA256
-            )
-            recordDriftProbe(
-                probe,
-                sourceItemID: entry.sourceItemID,
-                sourceIdentityKey: entry.sourceIdentityKey,
-                destinationFileName: entry.destinationFileName,
-                expectedSHA256: entry.verifiedRawSHA256,
-                isMigratedRetired: true,
-                primaryChangedSinceLedger: false,
                 verifiedCount: &verifiedCount,
                 datalessCount: &datalessCount,
                 missingCount: &missingCount,
@@ -529,7 +504,6 @@ extension ReplicaDeliveryEngine {
         sourceIdentityKey: String,
         destinationFileName: String,
         expectedSHA256: String,
-        isMigratedRetired: Bool,
         primaryChangedSinceLedger: Bool,
         verifiedCount: inout Int,
         datalessCount: inout Int,
@@ -537,7 +511,6 @@ extension ReplicaDeliveryEngine {
         changedCount: inout Int,
         entries: inout [ReplicaDriftEntry]
     ) {
-        let copyLabel = isMigratedRetired ? "Migrated replica copy" : "Replica copy"
         switch probe {
         case .verified:
             verifiedCount += 1
@@ -556,7 +529,7 @@ extension ReplicaDeliveryEngine {
                 sourceIdentityKey: sourceIdentityKey,
                 destinationFileName: destinationFileName,
                 status: .dataless,
-                detail: "\(copyLabel) is cloud-evicted; skipped verification without downloading.",
+                detail: "Replica copy is cloud-evicted; skipped verification without downloading.",
                 expectedSHA256: expectedSHA256
             ))
         case .missing:
@@ -566,7 +539,7 @@ extension ReplicaDeliveryEngine {
                 sourceIdentityKey: sourceIdentityKey,
                 destinationFileName: destinationFileName,
                 status: .missing,
-                detail: "\(copyLabel) '\(destinationFileName)' is missing at destination.",
+                detail: "Replica copy '\(destinationFileName)' is missing at destination.",
                 expectedSHA256: expectedSHA256
             ))
         case .companionMissing(let actualSHA):
@@ -576,9 +549,7 @@ extension ReplicaDeliveryEngine {
                 sourceIdentityKey: sourceIdentityKey,
                 destinationFileName: destinationFileName,
                 status: .changed,
-                detail: isMigratedRetired
-                    ? "Portable .ulb.json companion is missing for migrated copy."
-                    : "Portable .ulb.json companion is missing at destination.",
+                detail: "Portable .ulb.json companion is missing at destination.",
                 expectedSHA256: expectedSHA256,
                 actualDestinationSHA256: actualSHA,
                 companionMissing: true
@@ -588,8 +559,6 @@ extension ReplicaDeliveryEngine {
             let detail: String
             if let reason {
                 detail = reason
-            } else if isMigratedRetired {
-                detail = "Migrated replica copy '\(destinationFileName)' hash differs from committed SHA-256."
             } else if primaryChangedSinceLedger {
                 detail = "Primary item changed since last replica sync."
             } else {

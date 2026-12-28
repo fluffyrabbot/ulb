@@ -83,9 +83,6 @@ var targets: [Target] = [
 
 #if os(macOS)
 products += [
-    .library(name: "ArchiveQuery", targets: ["ArchiveQuery"]),
-    .executable(name: "browser-history", targets: ["BrowserHistoryCommand"]),
-    .library(name: "BrowserHistory", targets: ["BrowserHistory"]),
     .library(name: "LikeButtonApplicationInterface", targets: ["LikeButtonApplicationInterface"]),
     .library(name: "LikeButtonMacOS", targets: ["LikeButtonMacOS"]),
     .library(name: "LikeButtonShare", targets: ["LikeButtonShare"]),
@@ -96,11 +93,6 @@ dependencies += [
     .package(url: "https://github.com/fluffyrabbot/permissionguide", from: "0.2.0"),
 ]
 targets += [
-    .target(name: "BrowserHistory", dependencies: ["LikeButtonCore"]),
-    .target(name: "ArchiveQuery", dependencies: ["BrowserHistory", "LikeButtonCore"]),
-    // Neither native messaging nor the MCP host links the visit archive.
-    .executableTarget(name: "BrowserHistoryCommand", dependencies: ["ArchiveQuery", "BrowserHistory", "LikeButtonCore"]),
-    .testTarget(name: "BrowserHistoryTests", dependencies: ["ArchiveQuery", "BrowserHistory", "LikeButtonCore"]),
     // What a share brings in, read and saved the same way through Services on the Mac and
     // through the Share extension of the iOS application.
     .target(

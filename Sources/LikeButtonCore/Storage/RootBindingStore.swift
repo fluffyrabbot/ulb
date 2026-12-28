@@ -402,8 +402,7 @@ public final class RootBindingStore: Sendable {
                 supportsReliableTrash: capabilities.supportsReliableTrash,
                 activatedAt: activatedAt,
                 isPaused: false,
-                autoReplicateOnCapture: autoReplicateOnCapture,
-                retiresPrimaryAfterCommit: false
+                autoReplicateOnCapture: autoReplicateOnCapture
             )
             document.replicas.append(created)
             return created
@@ -412,17 +411,15 @@ public final class RootBindingStore: Sendable {
     }
 
     /// Updates mutable configuration on an existing replica binding.
-    /// Structural changes (`metadataMode`, `retiresPrimaryAfterCommit`, `recoveryDirectoryPath`)
-    /// increment `generation`; operational toggles (`isPaused`, `autoReplicateOnCapture`) do not
-    /// invalidate previously committed replica ledger entries.
+    /// Structural changes (`metadataMode`) increment `generation`; operational toggles
+    /// (`isPaused`, `autoReplicateOnCapture`) do not invalidate previously committed replica
+    /// ledger entries.
     @discardableResult
     public func updateReplica(
         bindingID: RootBindingID,
         isPaused: Bool? = nil,
         autoReplicateOnCapture: Bool? = nil,
-        metadataMode: ReplicaMetadataMode? = nil,
-        retiresPrimaryAfterCommit: Bool? = nil,
-        recoveryDirectoryPath: String?? = nil
+        metadataMode: ReplicaMetadataMode? = nil
     ) throws -> ReplicaBindingRecord {
         try withLockedDocument { document in
             guard let index = document.replicas.firstIndex(where: { $0.bindingID == bindingID }) else {
@@ -438,18 +435,6 @@ public final class RootBindingStore: Sendable {
                 }
                 if updated.metadataMode != metadataMode {
                     updated.metadataMode = metadataMode
-                    structuralChange = true
-                }
-            }
-            if let retiresPrimaryAfterCommit {
-                if updated.retiresPrimaryAfterCommit != retiresPrimaryAfterCommit {
-                    updated.retiresPrimaryAfterCommit = retiresPrimaryAfterCommit
-                    structuralChange = true
-                }
-            }
-            if let recoveryDirectoryPath {
-                if updated.recoveryDirectoryPath != recoveryDirectoryPath {
-                    updated.recoveryDirectoryPath = recoveryDirectoryPath
                     structuralChange = true
                 }
             }

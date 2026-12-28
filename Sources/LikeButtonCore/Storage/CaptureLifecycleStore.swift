@@ -9,18 +9,13 @@ public enum CaptureLifecycleDisposition: String, Codable, Sendable, Equatable {
     case activePrimary = "active-primary"
     case pendingMedia = "pending-media"
     case replicated
-    /// Intermediate crash-safe state persisted BEFORE retiring the primary copy during migration.
-    case retiringPrimary = "retiring-primary"
-    case migratedPrimaryRetired = "migrated-primary-retired"
     case withdrawnLocal = "withdrawn-local"
-    case withdrawnPendingRemote = "withdrawn-pending-remote"
-    case withdrawnReplayed = "withdrawn-replayed"
 
     /// Whether this record still counts as an active archived copy for external-reaction deduplication.
     public var isActiveForDeduplication: Bool {
         switch self {
-        case .activePrimary, .pendingMedia, .replicated, .retiringPrimary, .migratedPrimaryRetired: true
-        case .withdrawnLocal, .withdrawnPendingRemote, .withdrawnReplayed: false
+        case .activePrimary, .pendingMedia, .replicated: true
+        case .withdrawnLocal: false
         }
     }
 
@@ -28,7 +23,7 @@ public enum CaptureLifecycleDisposition: String, Codable, Sendable, Equatable {
     public var isLivePrimaryMember: Bool {
         switch self {
         case .activePrimary, .pendingMedia, .replicated: true
-        case .retiringPrimary, .migratedPrimaryRetired, .withdrawnLocal, .withdrawnPendingRemote, .withdrawnReplayed: false
+        case .withdrawnLocal: false
         }
     }
 }
@@ -189,7 +184,7 @@ public struct CaptureLifecycleStore: Sendable {
     }
 
     /// In-memory O(1) index of lifecycle records loaded once for a batch operation
-    /// (preventing O(M * N) `.ulb-lifecycle/` directory rescans in replication and migration).
+    /// (preventing O(M * N) `.ulb-lifecycle/` directory rescans during replication).
     package struct RecordIndex: Sendable {
         private var latestByPrimaryID: [ItemID: CaptureLifecycleRecord] = [:]
         private var latestByUUID: [UUID: CaptureLifecycleRecord] = [:]
@@ -333,33 +328,13 @@ public struct CaptureLifecycleStore: Sendable {
         })
     }
 
-    /// Returns whether an active (non-withdrawn) migrated or replicated lifecycle record matches `(external, subject)`.
+    /// Returns whether an active (non-withdrawn) lifecycle record matches `(external, subject)`.
     public func hasActiveExternalRecord(
         external: ExternalReaction,
         subject: ExternalReaction.Subject
     ) -> Bool {
         allRecords().contains { record in
             record.disposition.isActiveForDeduplication
-                && record.externalReaction == external.rawValue
-                && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
-        }
-    }
-
-    /// Returns whether an active migrated-away (primary retired) record matches `(external, subject)`.
-    public func hasActiveMigratedExternalRecord(
-        external: ExternalReaction,
-        subject: ExternalReaction.Subject
-    ) -> Bool {
-        Self.hasActiveMigratedExternalRecord(in: allRecords(), external: external, subject: subject)
-    }
-
-    package static func hasActiveMigratedExternalRecord(
-        in records: [CaptureLifecycleRecord],
-        external: ExternalReaction,
-        subject: ExternalReaction.Subject
-    ) -> Bool {
-        records.contains { record in
-            (record.disposition == .migratedPrimaryRetired || record.disposition == .retiringPrimary)
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
         }
@@ -403,70 +378,6 @@ public struct CaptureLifecycleStore: Sendable {
             record.pendingMediaJobID = nil
             record.updatedAt = now
             try write(record)
-        }
-    }
-
-    /// Marks active migrated lifecycle records matching `(external, subject)` as `.withdrawnPendingRemote`
-    /// so offline withdrawals replay automatically once the destination drive reconnects.
-    @discardableResult
-    public func markExternalRecordsPendingWithdrawal(
-        external: ExternalReaction,
-        subject: ExternalReaction.Subject
-    ) throws -> [CaptureLifecycleRecord] {
-        try markExternalRecordsPendingWithdrawal(in: allRecords(), external: external, subject: subject)
-    }
-
-    @discardableResult
-    package func markExternalRecordsPendingWithdrawal(
-        in records: [CaptureLifecycleRecord],
-        external: ExternalReaction,
-        subject: ExternalReaction.Subject
-    ) throws -> [CaptureLifecycleRecord] {
-        let matching = records.filter { record in
-            (record.disposition == .migratedPrimaryRetired || record.disposition == .retiringPrimary)
-                && record.externalReaction == external.rawValue
-                && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
-        }
-        var updated: [CaptureLifecycleRecord] = []
-        for var record in matching {
-            record.disposition = .withdrawnPendingRemote
-            record.updatedAt = Date()
-            try write(record)
-            updated.append(record)
-        }
-        return updated
-    }
-
-    /// Cancels any `.withdrawnPendingRemote` records for `(external, subject)` when the user re-likes
-    /// the same subject before the offline withdrawal replays.
-    public func supersedePendingWithdrawals(
-        external: ExternalReaction,
-        subject: ExternalReaction.Subject
-    ) throws {
-        try supersedePendingWithdrawals(in: allRecords(), external: external, subject: subject)
-    }
-
-    package func supersedePendingWithdrawals(
-        in records: [CaptureLifecycleRecord],
-        external: ExternalReaction,
-        subject: ExternalReaction.Subject
-    ) throws {
-        let pending = records.filter { record in
-            record.disposition == .withdrawnPendingRemote
-                && record.externalReaction == external.rawValue
-                && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
-        }
-        for var record in pending {
-            record.disposition = .withdrawnReplayed
-            record.updatedAt = Date()
-            try write(record)
-        }
-    }
-
-    /// Returns all records awaiting remote withdrawal replay for `bindingID`.
-    public func pendingWithdrawals(for bindingID: RootBindingID) -> [CaptureLifecycleRecord] {
-        allRecords().filter {
-            $0.destinationBindingID == bindingID && $0.disposition == .withdrawnPendingRemote
         }
     }
 }

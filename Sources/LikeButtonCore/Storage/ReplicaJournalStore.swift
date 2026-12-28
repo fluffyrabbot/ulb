@@ -36,13 +36,13 @@ public final class ReplicaJournalStore: Sendable {
         ReplicaJournalStore(file: defaultFile(environment: environment))
     }
 
-    /// Binding-scoped execution lock file serializing concurrent replica delivery and migration runs.
+    /// Binding-scoped execution lock file serializing concurrent replica delivery runs.
     public func deliveryLockURL(for bindingID: RootBindingID) -> URL {
         file.deletingLastPathComponent()
             .appending(path: ".\(file.lastPathComponent).delivery-\(bindingID.rawValue).lock")
     }
 
-    /// Serializes full delivery/reconciliation/migration runs targeting `bindingID`.
+    /// Serializes full delivery and reconciliation runs targeting `bindingID`.
     public func withDeliveryLock<Result>(
         for bindingID: RootBindingID,
         _ body: () throws -> Result
@@ -120,20 +120,6 @@ public final class ReplicaJournalStore: Sendable {
     public func markReconciledAndRemoveTransaction(operationID: UUID) throws {
         try withLockedDocument { doc in
             doc.activeTransactions.removeAll { $0.operationID == operationID }
-        }
-    }
-
-    public func updateLedgerPrimaryRetired(
-        storeID: StoreID,
-        bindingID: RootBindingID,
-        sourceIdentityKey: String
-    ) throws {
-        try withLockedDocument { doc in
-            if let index = doc.ledger.firstIndex(where: {
-                $0.storeID == storeID && $0.bindingID == bindingID && $0.sourceIdentityKey == sourceIdentityKey
-            }) {
-                doc.ledger[index].primaryRetired = true
-            }
         }
     }
 

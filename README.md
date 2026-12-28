@@ -22,7 +22,7 @@ For a first save, drop a file onto a reaction on the floating button. With the b
 
 Open **Getting Started…** from the menu bar or Settings → General. Choosing a card applies its settings immediately, including site recording. Reopening the window keeps your current choices. The last applied setup remains marked after you edit reactions. In General, **Reveal App in Finder** shows the copy you launched and **Show in Finder** opens the archive. This helps when a development build and the installed app share preferences and saved files.
 
-The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, and security invariants, [SCALING_AND_EXPANSION_ARCHITECTURE.md](SCALING_AND_EXPANSION_ARCHITECTURE.md) for scale caching, multiplexed IPC, and Safari/iOS/multimodal expansion, [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release verification, and [SECURITY.md](SECURITY.md) for the threat model and vulnerability reporting.
+The desktop button and History window target macOS 14+. The storage engine (`LikeButtonCore`) and native messaging / MCP host (`like-button-host`) also build and run natively on Linux and Windows, saving into the same portable folder layout. See [ARCHITECTURE.md](ARCHITECTURE.md) for module boundaries, storage codecs, scale caching, archival custody, Discord constraints, and security invariants, [CAPTURE_BAR_ARCHITECTURE.md](CAPTURE_BAR_ARCHITECTURE.md) for the pointer capture bar and site recognizers, [RELEASE.md](RELEASE.md) for code signing, packaging, and Chrome Web Store release verification, and [SECURITY.md](SECURITY.md) for the threat model and vulnerability reporting.
 
 ## Capabilities
 
@@ -191,9 +191,6 @@ When a build supplies a semantic index (Pro), `items` with `sort: "relevance"` a
 | `Sources/SafariBridgeTransport` | Resource-free Safari App Group socket client (`SafariBridgeLocation`/`SafariBridgeClient`) and native messaging size limits; the only module the Safari `.appex` links. |
 | `Sources/LikeButtonHost` | Native Messaging v2 protocol, Safari App Group socket server (`SafariBridgeServer`), `SafeFetch`-backed `MediaDownloader`, `PendingMediaQueue` + `MediaArchiveCoordinator` (`drain-media`), `HostSettingsStore`, browser registration/uninstallation (`storeExtensionIdentifier` `ebolahjpimdoggellhhphincnkkgnfaj`), `StoreCommand` (`export`, `share-storage`, `search`), `AdditionalStoreCommand` (the public registration point through which a private build adds commands of its own), `ModelContextServer` (`serve-mcp`), and `LocalhostMCPServer` (`127.0.0.1` Streamable HTTP MCP). |
 | `Sources/LikeButtonHostCommand` | Standalone `like-button-host` CLI executable (`install`, `uninstall`, `export`, `share-storage`, `search`, `serve-mcp`, `drain-media`, plus native-messaging stdio loop). |
-| `Sources/BrowserHistory` | Standalone macOS library reading Chromium `History`, Firefox `places.sqlite`, and Safari `History.db` snapshots into a rebuildable cache outside the reaction store. |
-| `Sources/ArchiveQuery` | Joins imported browser visit archives with saved `ItemStore` items (`sameSubject` and `capturedFromPage`). |
-| `Sources/BrowserHistoryCommand` | Unbundled development CLI (`browser-history`) for querying local browser visits alongside saved items on macOS. |
 | `Sources/LikeButtonApplicationInterface` | `ApplicationAdditions`: what a private build adds to the macOS application (its `ProCapabilities`, its `AdditionalStoreCommand`s, and its `HistoryWindowAdditions`: commands placed in the History window, given the window as `HistoryWindowContext`, which present their own sheets), given to `runApplication(makeAdditions:)`. `MIT`, so that a private build is made against this module and never against the `GPL-3.0-only` application. |
 | `Sources/LikeButtonScriptGenerator` | Development-time generator emitting `docs/{tablerIconPaths,reactionRegistry,archiveProfiles}.js` from `LikeButtonCore` and `BrowserExtension/requestDefinition.js` from `BrowserRequest` (excluded from runtime app/host binaries). |
 | `Sources/LikeButtonScriptGeneratorCommand` | `like-button-script-generator` CLI entry point. |
@@ -215,22 +212,3 @@ Source files carry explicit `SPDX-License-Identifier` headers matching the direc
 
 **Trademarks:** The name "Universal Like Button", bundle identifier `com.memorysynchub.universal-like-button`, and official app icon are reserved by Memory Sync Hub LLC for official builds.
 Redistributed forks or modified builds must rename themselves and use a distinct bundle identifier and app icon.
-
-## Appendix: Unbundled `browser-history` CLI (macOS Development Tool)
-
-From a source checkout on macOS, the standalone `browser-history` command (not bundled in the desktop app, extension, or `serve-mcp`) searches imported browser visits alongside saved items. Choose a dedicated local folder outside your reaction store, and supply a standalone database copy made after the browser has closed and written pending changes to disk. The reader opens only the selected file and never reads a companion write-ahead log.
-
-```sh
-archive="$HOME/Browser History"
-store="$HOME/Universal Like Button"
-swift run browser-history import "$archive" "Chrome Personal" "/path/to/copied/History"
-swift run browser-history visits "$archive" --search "sqlite" --limit 20
-swift run browser-history activity "$archive" "$store" --subject "https://example.org/page"
-swift run browser-history activity "$archive" "$store" --all > "$HOME/activity.jsonl"
-```
-
-The reader recognizes Chromium `History`, Firefox `places.sqlite`, and Safari-family `History.db` schemas. Reuse the same label for later copies of one profile and distinct labels for different profiles. Repeated files are identified by SHA-256 and repeated visits by browser family, normalized profile label, and native ID; an inconsistent ID stops the import. Each copy is capped at 100 MiB, 250,000 accepted visits, and 32 MiB of decoded address and title text.
-
-Queries return JSON Lines, newest first (default 50 events; `--limit` for 1–1,000 or `--all` to stream every match). A visit's `sameSubject` lists saved items about that page or post; `capturedFromPage` lists other items captured there. Matching preserves the original visit addresses, and any archive change during export stops the command with an error.
-
-Keep the original numbered JSON Lines files together in the archive folder; they let the command reconstruct its SQLite index under `~/Library/Caches/UniversalLikeButton/BrowserHistory/`. Both the archive and the cache contain plaintext browsing data; delete the cache directory when the command is stopped to remove it.

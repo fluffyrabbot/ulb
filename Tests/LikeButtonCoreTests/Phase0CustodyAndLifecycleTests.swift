@@ -6,54 +6,6 @@ import Testing
 
 /// Phase 0 Custody & Data-Safety + Unified Lifecycle Core regression suite.
 @Suite struct Phase0CustodyAndLifecycleTests {
-    @Test func migrationRefusesToRetirePrimaryModifiedAfterReplication() throws {
-        let temporary = try TemporaryStore()
-        try temporary.store.establishIdentity()
-        let storeID = try #require(temporary.store.identity)
-        let like = try #require(temporary.store.reactions().first)
-        let destRoot = temporary.directory.appending(path: "Dest", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: destRoot, withIntermediateDirectories: true)
-
-        let bindingStore = RootBindingStore(file: temporary.directory.appending(path: "bindings.json"))
-        let journal = ReplicaJournalStore(file: temporary.directory.appending(path: "journal.json"))
-        let (replica, _) = try bindingStore.attachReplica(
-            directory: destRoot,
-            to: storeID,
-            reactionID: like.id,
-            primaryStoreDirectory: temporary.store.rootDirectory,
-            activatedAt: Date(timeIntervalSinceNow: -60)
-        )
-        let migrationBinding = try bindingStore.updateReplica(
-            bindingID: replica.bindingID,
-            retiresPrimaryAfterCommit: true
-        )
-        let saved = try temporary.store.save(
-            Capture(content: .text("Version A — original replicated bytes"), title: "Note"),
-            reaction: like,
-            method: .clipboard,
-            date: Date()
-        )
-        // Replicate Version A under the current migration binding generation.
-        let delivered = ReplicaDeliveryEngine.deliver(for: temporary.store, binding: migrationBinding, journal: journal)
-        #expect(delivered.replicatedCount == 1)
-
-        // Mutate the primary file in-place with identical byte length (preserving UUID & size!)
-        // so planDelivery sees the historical ledger entry and MigrationEngine MUST catch the
-        // changed primary digest and refuse to retire Version B against Version A's replica.
-        let primaryURL = temporary.store.fileURL(of: saved)
-        try Data("Version B — EDITED UNREPLICATED bytes".utf8).write(to: primaryURL)
-
-        let report = try MigrationEngine.migrate(
-            for: temporary.store,
-            binding: migrationBinding,
-            journal: journal
-        )
-        #expect(report.migratedCount == 0)
-        #expect(report.failedCount >= 1)
-        #expect(FileManager.default.fileExists(atPath: primaryURL.nativePath))
-        #expect(try String(contentsOf: primaryURL, encoding: .utf8) == "Version B — EDITED UNREPLICATED bytes")
-    }
-
     @Test func operationalDocumentsFailClosedOnCorruptionInsteadOfResettingToEmpty() throws {
         let temporary = try TemporaryStore()
         try temporary.store.establishIdentity()
@@ -282,56 +234,6 @@ import Testing
         #expect(try temporary.store.record(.likeOnX, givenTo: nestedSubject, title: "Dup").isEmpty)
         #expect(try temporary.store.withdraw(.likeOnX, from: nestedSubject) == 1)
         #expect(!temporary.store.isOnRecord(nestedSubject, of: .likeOnX))
-    }
-
-    @Test func replayPendingWithdrawalsRefusesMissingVolumeAndRecoveryPreservesExtendedAttributes() throws {
-        let temporary = try TemporaryStore()
-        try temporary.store.establishIdentity()
-        let storeID = try #require(temporary.store.identity)
-        let postURL = URL(string: "https://x.com/ada/status/111222333")!
-        let subject = try #require(ExternalReaction.likeOnX.subject(at: postURL))
-        let recorded = try temporary.store.record(.likeOnX, givenTo: subject, title: "Offline NAS Test", date: Date())
-        let saved = try #require(recorded.first)
-
-        // RecoveryDirectory preserves ULB extended attributes (itemUUID + provenance) on moveToRecovery + restore.
-        let recoveryURL = temporary.directory.appending(path: "Recovery", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: recoveryURL, withIntermediateDirectories: true)
-        let recoveryDir = RecoveryDirectory(rootDirectory: recoveryURL)
-        let originalURL = temporary.store.fileURL(of: saved)
-        let originalUUID = temporary.store.itemUUID(of: saved)
-        let entry = try recoveryDir.moveToRecovery(
-            originalURL,
-            originalRootDirectory: temporary.store.rootDirectory,
-            relativeComponents: [originalURL.deletingLastPathComponent().lastPathComponent, originalURL.lastPathComponent],
-            bindingID: nil
-        )
-        let restoredURL = try recoveryDir.restore(recoveryID: entry.recoveryID)
-        #expect(StoreCodec.readRecord(of: restoredURL)?.itemUUID == originalUUID)
-
-        // Disconnected NAS root must fail closed (throw destinationUnavailable) instead of marking `.withdrawnReplayed`.
-        let missingNAS = temporary.directory.appending(path: "UnmountedNAS", directoryHint: .isDirectory)
-        let missingBinding = ReplicaBindingRecord(
-            bindingID: RootBindingID.generate(),
-            storeID: storeID,
-            reactionID: saved.reactionIdentifier,
-            destinationPath: missingNAS.nativePath,
-            volumeIdentity: PhysicalVolumeIdentity.of(temporary.store.rootDirectory)
-        )
-        let lifecycle = CaptureLifecycleStore(storeRootDirectory: temporary.store.rootDirectory)
-        try lifecycle.write(CaptureLifecycleRecord(
-            itemUUID: originalUUID,
-            reactionID: saved.reactionIdentifier,
-            externalReaction: ExternalReaction.likeOnX.rawValue,
-            subjectKey: subject.key,
-            destinationBindingID: missingBinding.bindingID,
-            destinationRelativePath: "Universal Like Button/post.webloc",
-            verifiedRawSHA256: String(repeating: "a", count: 64),
-            disposition: .withdrawnPendingRemote
-        ))
-        #expect(throws: (any Error).self) {
-            _ = try MigrationEngine.replayPendingWithdrawals(for: temporary.store, binding: missingBinding)
-        }
-        #expect(lifecycle.pendingWithdrawals(for: missingBinding.bindingID).count == 1)
     }
 
     @Test func itemExportPrimaryOnlyExcludesMountedLibraryItemsAndCoverages() throws {

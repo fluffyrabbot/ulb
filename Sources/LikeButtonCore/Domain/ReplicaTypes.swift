@@ -58,8 +58,8 @@ public enum ReplicaMetadataMode: String, Codable, Sendable, Equatable, CaseItera
     }
 }
 
-/// Durable host-local binding for one verified external replica destination (`M3a`) or
-/// opt-in migration destination (`M3b`). Stored outside archive folders in `root-bindings.json`.
+/// Durable host-local binding for one verified external replica destination.
+/// Stored outside archive folders in `root-bindings.json`.
 public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
     public var id: RootBindingID { bindingID }
     public var bindingID: RootBindingID
@@ -78,11 +78,6 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
     public var isPaused: Bool
     /// Opt-in event-driven auto-replication after finalized captures or volume mount (default `false`; zero polling).
     public var autoReplicateOnCapture: Bool
-    /// Always `false` for `M3a` verified replica delivery (canonical primary copy retained).
-    /// Explicitly opted in for `M3b` migration mode.
-    public var retiresPrimaryAfterCommit: Bool
-    /// Optional separately disclosed recovery directory path on volumes without reliable Trash (`M3b`).
-    public var recoveryDirectoryPath: String?
 
     public var destinationRootDirectory: URL {
         URL(fileURLWithPath: destinationPath, isDirectory: true)
@@ -105,9 +100,7 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
         supportsReliableTrash: Bool = true,
         activatedAt: Date = Date(),
         isPaused: Bool = false,
-        autoReplicateOnCapture: Bool = false,
-        retiresPrimaryAfterCommit: Bool = false,
-        recoveryDirectoryPath: String? = nil
+        autoReplicateOnCapture: Bool = false
     ) {
         self.bindingID = bindingID
         self.generation = max(1, generation)
@@ -122,14 +115,12 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
         self.activatedAt = activatedAt
         self.isPaused = isPaused
         self.autoReplicateOnCapture = autoReplicateOnCapture
-        self.retiresPrimaryAfterCommit = retiresPrimaryAfterCommit
-        self.recoveryDirectoryPath = recoveryDirectoryPath
     }
 
     private enum CodingKeys: String, CodingKey {
         case bindingID, generation, storeID, reactionID, destinationPath, scope, metadataMode
         case volumeIdentity, supportsExtendedAttributes, supportsReliableTrash, activatedAt
-        case isPaused, autoReplicateOnCapture, retiresPrimaryAfterCommit, recoveryDirectoryPath
+        case isPaused, autoReplicateOnCapture
     }
 
     public init(from decoder: Decoder) throws {
@@ -147,12 +138,10 @@ public struct ReplicaBindingRecord: Codable, Sendable, Equatable, Identifiable {
         activatedAt = try container.decode(Date.self, forKey: .activatedAt)
         isPaused = try container.decodeIfPresent(Bool.self, forKey: .isPaused) ?? false
         autoReplicateOnCapture = try container.decodeIfPresent(Bool.self, forKey: .autoReplicateOnCapture) ?? false
-        retiresPrimaryAfterCommit = try container.decodeIfPresent(Bool.self, forKey: .retiresPrimaryAfterCommit) ?? false
-        recoveryDirectoryPath = try container.decodeIfPresent(String.self, forKey: .recoveryDirectoryPath)
     }
 }
 
-/// Explicit 6-state crash-safe transfer lifecycle (`ARCHIVAL_CAMPAIGN_ARCHITECTURE.md` §6).
+/// Explicit 6-state crash-safe transfer lifecycle for verified replica delivery.
 public enum ReplicaTransactionState: String, Codable, Sendable, Equatable, CaseIterable {
     case prepared
     case staged
@@ -220,7 +209,6 @@ public struct ReplicaLedgerEntry: Codable, Sendable, Equatable, Identifiable {
     public var byteLength: Int64
     public var destinationFileVersion: PhysicalFileVersion?
     public var replicatedAt: Date
-    public var primaryRetired: Bool
 
     public init(
         storeID: StoreID,
@@ -235,8 +223,7 @@ public struct ReplicaLedgerEntry: Codable, Sendable, Equatable, Identifiable {
         verifiedRawSHA256: String,
         byteLength: Int64,
         destinationFileVersion: PhysicalFileVersion? = nil,
-        replicatedAt: Date = Date(),
-        primaryRetired: Bool = false
+        replicatedAt: Date = Date()
     ) {
         self.storeID = storeID
         self.bindingID = bindingID
@@ -251,7 +238,6 @@ public struct ReplicaLedgerEntry: Codable, Sendable, Equatable, Identifiable {
         self.byteLength = byteLength
         self.destinationFileVersion = destinationFileVersion
         self.replicatedAt = replicatedAt
-        self.primaryRetired = primaryRetired
     }
 }
 

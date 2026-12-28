@@ -119,7 +119,6 @@ import Testing
         #expect(ledger.count == 1)
         let entry = try #require(ledger.first)
         #expect(entry.destinationFileName != sourceName)
-        #expect(!entry.primaryRetired)
         let deliveredURL = binding.targetDirectory.appending(path: entry.destinationFileName)
         #expect(try String(contentsOf: deliveredURL, encoding: .utf8) == "New post-activation capture")
         let compName = try #require(entry.companionFileName)

@@ -171,7 +171,6 @@ package enum StoreCustodyBuilder {
             let ledgerEntries = resolvedJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID)
             let committedCount = ledgerEntries.count
             let committedBytes = ledgerEntries.reduce(Int64(0)) { $0 + $1.byteLength }
-            let modeLabel = replica.retiresPrimaryAfterCommit ? "Opt-in migration" : "Verified replica (primary retained)"
             let pauseLabel = replica.isPaused ? " · Paused" : ""
             locations.append(CustodyLocation(
                 id: "replica-\(replica.bindingID.rawValue)",
@@ -181,7 +180,7 @@ package enum StoreCustodyBuilder {
                 exists: FileManager.default.fileExists(atPath: replica.destinationPath),
                 byteCount: committedBytes,
                 itemCount: committedCount,
-                note: "\(modeLabel) · \(replica.scope.displayDescription)\(pauseLabel)."
+                note: "Verified replica (primary retained) · \(replica.scope.displayDescription)\(pauseLabel)."
             ))
         }
 
