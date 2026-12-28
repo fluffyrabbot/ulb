@@ -2,6 +2,7 @@
 
 import Foundation
 import LikeButtonCore
+import SafeFetch
 
 /// The commands that work on the store without a browser or a window, run from the
 /// application's executable on a Mac and from `like-button-host` elsewhere:
@@ -347,9 +348,6 @@ package enum StoreCommand {
             } else if token == "--primary-only" {
                 includeMountedRoots = false
                 index += 1
-            } else if token == "--include-mounted" {
-                includeMountedRoots = true
-                index += 1
             } else if token == "--incomplete" {
                 incompleteOnly = true
                 index += 1
@@ -372,13 +370,12 @@ package enum StoreCommand {
             writeError("Export filters (--incomplete, --link-only, --site) cannot be combined with --manifest.", to: errorOutput)
             return 64
         }
-        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
-        if let dir = explicitStore {
-            location = { HostSettingsStore.explicitStoreLocation(dir) }
-        } else {
-            location = storeDirectory
-        }
-        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(
+            override: explicitStore,
+            defaultDirectory: storeDirectory,
+            rootBindingStore: rootBindingStore,
+            errorOutput: errorOutput
+        ) else {
             return 1
         }
 
@@ -387,10 +384,8 @@ package enum StoreCommand {
                 for: itemStore,
                 includeMountedRoots: includeMountedRoots
             )
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             do {
-                var data = try encoder.encode(manifest)
+                var data = try prettyJSONEncoder.encode(manifest)
                 data.append(0x0A)
                 if let manifestOutputPath, manifestOutputPath != "-" {
                     let target = URL(fileURLWithPath: manifestOutputPath, isDirectory: false)
@@ -427,15 +422,7 @@ package enum StoreCommand {
             }
         }
 
-        var pendingItemIDs: Set<ItemID> = []
-        if incompleteOnly, let pendingQueue = PendingMediaQueue.defaultQueue(for: itemStore.rootDirectory) {
-            let storePath = NativeMessagingHost.storePath(of: itemStore.rootDirectory)
-            pendingItemIDs = Set(
-                pendingQueue.jobs()
-                    .filter { $0.storePath == storePath }
-                    .map(\.placeholderItemIdentifier)
-            )
-        }
+        let pendingItemIDs = incompleteOnly ? PendingMediaQueue.pendingItemIDs(for: itemStore.rootDirectory) : []
         let filter = ItemExport.Filter(
             incompleteOnly: incompleteOnly,
             linkOnly: linkOnly,
@@ -516,23 +503,23 @@ package enum StoreCommand {
             writeError("Usage:\n\(usage)", to: errorOutput)
             return 64
         }
-        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
-        if let dir = explicitStore {
-            location = { HostSettingsStore.explicitStoreLocation(dir) }
-        } else {
-            location = storeDirectory
-        }
-        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(
+            override: explicitStore,
+            defaultDirectory: storeDirectory,
+            rootBindingStore: rootBindingStore,
+            errorOutput: errorOutput
+        ) else {
             return 1
         }
 
         let manifestData: Data
+        let manifestByteLimit = 64 * 1024 * 1024
         do {
             if manifestPath == "-" {
-                manifestData = input.readDataToEndOfFile()
+                manifestData = try readBoundedData(from: input, limit: manifestByteLimit)
             } else {
                 let url = URL(fileURLWithPath: manifestPath, isDirectory: false)
-                manifestData = try VerifiedPath.localData(url, limit: 64 * 1024 * 1024)
+                manifestData = try VerifiedPath.localData(url, limit: manifestByteLimit)
             }
         } catch {
             writeError("Could not read manifest '\(manifestPath)': \(error.localizedDescription)", to: errorOutput)
@@ -542,9 +529,7 @@ package enum StoreCommand {
         let report = ArchiveVerifier.verify(manifestData: manifestData, against: itemStore)
         do {
             if asJSON {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-                var data = try encoder.encode(report)
+                var data = try prettyJSONEncoder.encode(report)
                 data.append(0x0A)
                 try output.write(contentsOf: data)
             } else {
@@ -624,25 +609,21 @@ package enum StoreCommand {
             writeError("--verify is already read-only and cannot be combined with --dry-run.\nUsage:\n\(usage)", to: errorOutput)
             return 64
         }
-        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
-        if let dir = explicitStore {
-            location = { HostSettingsStore.explicitStoreLocation(dir) }
-        } else {
-            location = storeDirectory
-        }
-        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(
+            override: explicitStore,
+            defaultDirectory: storeDirectory,
+            rootBindingStore: rootBindingStore,
+            errorOutput: errorOutput
+        ) else {
             return 1
         }
         let bindingStore = rootBindingStore ?? RootBindingStore.defaultStore()
         let journal = replicaJournal ?? ReplicaJournalStore.defaultStore()
         let replicas = bindingStore.replicas(for: itemStore.identity)
-        let pendingQueue = PendingMediaQueue.defaultQueue(for: itemStore.rootDirectory)
-        let storePath = NativeMessagingHost.storePath(of: itemStore.rootDirectory)
-        let pendingIDs = Set((pendingQueue?.jobs() ?? []).filter { $0.storePath == storePath }.map(\.placeholderItemIdentifier))
+        let pendingIDs = PendingMediaQueue.pendingItemIDs(for: itemStore.rootDirectory)
 
         do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            let encoder = prettyJSONEncoder
 
             if verifyMode {
                 let driftReports = replicas.map { binding in
@@ -779,18 +760,22 @@ package enum StoreCommand {
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         errorOutput: FileHandle
     ) -> Int32 {
-        let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
+        let explicitStore: URL?
         switch options.count {
         case 0:
-            location = storeDirectory
+            explicitStore = nil
         case 2 where options[0] == storeOption && !options[1].isEmpty:
-            let directory = URL(fileURLWithPath: options[1], isDirectory: true)
-            location = { HostSettingsStore.explicitStoreLocation(directory) }
+            explicitStore = URL(fileURLWithPath: options[1], isDirectory: true)
         default:
             writeError("Usage:\n\(usage)", to: errorOutput)
             return 64
         }
-        guard let itemStore = openReadyStore(from: location, rootBindingStore: rootBindingStore, errorOutput: errorOutput) else {
+        guard let itemStore = openReadyStore(
+            override: explicitStore,
+            defaultDirectory: storeDirectory,
+            rootBindingStore: rootBindingStore,
+            errorOutput: errorOutput
+        ) else {
             return 1
         }
         do {
@@ -844,7 +829,7 @@ package enum StoreCommand {
                 httpPort = parsed
                 index += 2
             case storeOption:
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                guard index + 1 < options.count, !options[index + 1].isEmpty, storeOverride == nil else {
                     writeError("\(storeOption) requires a folder path.", to: errorOutput)
                     return 64
                 }
@@ -1219,7 +1204,7 @@ package enum StoreCommand {
                     store: itemStore,
                     fileSize: snapshot.fileSizes[match.item.id]
                 )
-                let bestSnippet = includeSearchMetadata ? preferredSnippet(for: match) : nil
+                let bestSnippet = includeSearchMetadata ? ModelContextServer.preferredSnippet(for: match) : nil
 
                 switch parsed.format {
                 case .jsonl:
@@ -1288,7 +1273,7 @@ package enum StoreCommand {
                 asJSON = true
                 index += 1
             case storeOption:
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
+                guard index + 1 < options.count, !options[index + 1].isEmpty, storeOverride == nil else {
                     writeError("\(storeOption) requires a folder path.\nUsage:\n\(usage)", to: errorOutput)
                     return 64
                 }
@@ -1551,11 +1536,16 @@ package enum StoreCommand {
         throw StoreCommandUsageError(message: "'\(text)' is neither a day written YYYY-MM-DD nor an ISO 8601 timestamp.")
     }
 
-    private static func preferredSnippet(for match: QueryMatch) -> String? {
-        for field in [MatchField.textBody, .ocr, .transcript, .product, .linkText, .title, .pageTitle] {
-            if let snippet = match.snippets[field] { return snippet }
+    private static func readBoundedData(from input: FileHandle, limit: Int) throws -> Data {
+        var result = Data()
+        let chunkSize = 64 * 1024
+        while let chunk = try readAvailableBytes(from: input, maximumCount: chunkSize), !chunk.isEmpty {
+            guard result.count + chunk.count <= limit else {
+                throw CocoaError(.fileReadTooLarge)
+            }
+            result.append(chunk)
         }
-        return nil
+        return result
     }
 
     private static func renderSearchHitMarkdown(

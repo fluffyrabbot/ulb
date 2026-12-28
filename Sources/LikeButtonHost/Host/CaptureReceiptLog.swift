@@ -23,19 +23,16 @@ package final class CaptureReceiptLog: @unchecked Sendable {
         self.file = file
     }
 
-    package var lockURL: URL {
-        file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
-    }
+    package var lockURL: URL { LockedJSONFile.lockURL(for: file) }
 
     package static func defaultFile(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
-        if let explicit = environment[environmentKey], !explicit.isEmpty {
-            return URL(fileURLWithPath: explicit, isDirectory: false)
-        }
-        return StoreLocation.supportDirectory(environment: environment)
-            .appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
-            .appending(path: "capture-receipts.json", directoryHint: .notDirectory)
+        LockedJSONFile.defaultSupportFile(
+            named: "capture-receipts.json",
+            environmentKey: environmentKey,
+            environment: environment
+        )
     }
 
     /// Returns the default log for `storeDirectory`, or `nil` when `storeDirectory` lives in a
@@ -44,14 +41,12 @@ package final class CaptureReceiptLog: @unchecked Sendable {
         for storeDirectory: URL,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> CaptureReceiptLog? {
-        if let explicit = environment[environmentKey], !explicit.isEmpty {
-            return CaptureReceiptLog(file: URL(fileURLWithPath: explicit, isDirectory: false))
-        }
-        let storePath = StoreLocation.comparablePath(of: storeDirectory.resolvingSymlinksInPath())
-        if StoreCatalogCache.isTemporaryDirectoryPath(storePath, environment: environment) {
-            return nil
-        }
-        return CaptureReceiptLog(file: defaultFile(environment: environment))
+        LockedJSONFile.defaultStoreScopedFile(
+            for: storeDirectory,
+            fileName: "capture-receipts.json",
+            environmentKey: environmentKey,
+            environment: environment
+        ).map(CaptureReceiptLog.init(file:))
     }
 
     private struct Storage: Codable {

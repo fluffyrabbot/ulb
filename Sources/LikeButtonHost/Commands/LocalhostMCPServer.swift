@@ -71,6 +71,7 @@ package final class LocalhostMCPServer: @unchecked Sendable {
     private let capabilities: ProCapabilities
     private let requestedPort: UInt16
     private let lock = NSLock()
+    private let stopCondition = NSCondition()
     private let snapshotLock = NSLock()
     private let workerQueue = DispatchQueue(
         label: "com.memorysynchub.ulb.localhost-mcp.workers",
@@ -190,6 +191,9 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             close(fdToClose)
         }
         snapshotLock.withLock { cachedSnapshot = nil }
+        stopCondition.lock()
+        stopCondition.broadcast()
+        stopCondition.unlock()
         #endif
     }
 
@@ -208,10 +212,9 @@ package final class LocalhostMCPServer: @unchecked Sendable {
             return hit
         }
         let fresh = store.snapshot()
-        let refreshedKey = Self.snapshotCacheKey(for: store)
         let expiresAt = ContinuousClock.now + Self.snapshotCacheTTL
         snapshotLock.withLock {
-            cachedSnapshot = CachedSnapshotEntry(key: refreshedKey, snapshot: fresh, expiresAt: expiresAt)
+            cachedSnapshot = CachedSnapshotEntry(key: key, snapshot: fresh, expiresAt: expiresAt)
         }
         return fresh
     }
@@ -244,8 +247,10 @@ package final class LocalhostMCPServer: @unchecked Sendable {
 
     /// Blocks the current thread until `stop()` is called (used by CLI `serve-mcp --http`).
     package func waitUntilStopped() {
+        stopCondition.lock()
+        defer { stopCondition.unlock() }
         while isRunning {
-            Thread.sleep(forTimeInterval: 0.1)
+            stopCondition.wait()
         }
     }
 
@@ -585,6 +590,7 @@ package final class LocalhostMCPServer: @unchecked Sendable {
                 let flags: Int32 = Int32(MSG_NOSIGNAL)
                 #endif
                 let n = send(fd, base.advanced(by: sent), rawBuffer.count - sent, flags)
+                if n < 0 && errno == EINTR { continue }
                 if n <= 0 { break }
                 sent += n
             }

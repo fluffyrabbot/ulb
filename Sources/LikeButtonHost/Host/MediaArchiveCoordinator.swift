@@ -409,14 +409,12 @@ package actor MediaArchiveCoordinator {
             // Commit any newly permanent rejections before retaining only retryable downloads,
             // so mixed all-failed retry batches never drop permanent failures silently.
             if !permanentlyRejected.isEmpty && !retryablePending.isEmpty {
-                let addresses = permanentlyRejected.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
-                let kinds = Dictionary(
-                    permanentlyRejected.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
-                    uniquingKeysWith: { first, _ in first }
-                )
-                _ = try? store.markMediaNotFetched(
-                    job.placeholderItemIdentifier, reaction: job.reactionIdentifier, fingerprint: fingerprint,
-                    addresses: addresses, kinds: kinds
+                BrowserRequestDispatcher.markPermanentMediaFailures(
+                    permanentlyRejected,
+                    on: job.placeholderItemIdentifier,
+                    reaction: job.reactionIdentifier,
+                    fingerprint: fingerprint,
+                    in: store
                 )
             }
             return reschedule(job, retaining: retryablePending, now: now)
@@ -458,18 +456,14 @@ package actor MediaArchiveCoordinator {
                 )
             }
             if !retryablePending.isEmpty {
-                let continuation = PendingMediaJob(
-                    id: job.id, captureID: job.captureID, storePath: job.storePath,
-                    reactionIdentifier: job.reactionIdentifier,
-                    placeholderItemIdentifier: anchorID, placeholderFingerprint: anchorFingerprint,
-                    captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
-                    externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
-                    title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
-                    product: job.product, downloads: job.downloads, replacesPlaceholder: false,
-                    enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
-                    attempts: job.attempts, nextAttemptMilliseconds: job.nextAttemptMilliseconds
+                _ = reschedule(
+                    job,
+                    retaining: retryablePending,
+                    updatedAnchorID: anchorID,
+                    updatedAnchorFingerprint: anchorFingerprint,
+                    replacesPlaceholder: false,
+                    now: now
                 )
-                _ = reschedule(continuation, retaining: retryablePending, replacingJobID: job.id, expectedOnDisk: job, now: now)
                 if let anchor = upgraded.anchorItem {
                     try? CaptureLifecycleStore(storeRootDirectory: storeDirectory).markPendingMedia(
                         itemUUID: store.itemUUID(of: anchor),
@@ -490,17 +484,8 @@ package actor MediaArchiveCoordinator {
             }
             if let receiptLog {
                 let uuids = upgraded.savedItems.compactMap { store.itemUUID(of: $0) }
-                let bytes = upgraded.savedItems.reduce(Int64(0)) { sum, item in
-                    let size = (try? FileManager.default.attributesOfItem(atPath: store.fileURL(of: item).nativePath)[.size] as? NSNumber)?.int64Value ?? 0
-                    return sum + size
-                }
-                let kind: String = switch upgraded.savedItems.first?.payload {
-                case .image: "image"
-                case .file: "file"
-                case .link: "link"
-                case .text: "text"
-                case nil: "item"
-                }
+                let bytes = BrowserRequestDispatcher.totalBytes(of: upgraded.savedItems, in: store)
+                let kind = upgraded.savedItems.first.map { BrowserRequestDispatcher.stored($0.payload) } ?? "item"
                 receiptLog.append(
                     CaptureReceipt(
                         captureID: job.captureID ?? UUID(),
@@ -530,66 +515,27 @@ package actor MediaArchiveCoordinator {
         }
     }
 
-    /// Keeps only viable attachments in a retry. The queue lock covers the read and
-    /// replacement so a second coordinator cannot revive a completed or superseded job.
+    /// Keeps only viable attachments in a retry inside a single locked queue read-modify-write
+    /// so a second coordinator cannot revive a completed or superseded job.
     private func reschedule(
         _ job: PendingMediaJob,
         retaining downloads: [PendingMediaJob.Download],
-        replacingJobID: String? = nil,
-        expectedOnDisk: PendingMediaJob? = nil,
+        updatedAnchorID: ItemID? = nil,
+        updatedAnchorFingerprint: ItemStore.PlaceholderFingerprint? = nil,
+        replacesPlaceholder: Bool? = nil,
         now: Date
     ) -> JobOutcome {
-        let lookupID = replacingJobID ?? job.id
-        let expected = expectedOnDisk ?? job
         do {
-            return try FileLock.withLock(at: queue.lockURL) {
-                guard let current = queue.jobs().first(where: { $0.id == lookupID }) else { return .dropped }
-                guard current == expected else { return .deferred }
-                if downloads == expected.downloads && job.placeholderItemIdentifier == expected.placeholderItemIdentifier
-                    && job.replacesPlaceholder == expected.replacesPlaceholder
-                {
-                    return try queue.recordFailure(jobID: lookupID, now: now) ? .deferred : .dropped
-                }
-                let attempts = job.attempts + 1
-                guard !downloads.isEmpty, attempts < PendingMediaQueue.maximumAttempts else {
-                    if job.placeholderItemIdentifier != expected.placeholderItemIdentifier {
-                        try queue.remove(jobID: lookupID, now: now)
-                        try queue.enqueue(PendingMediaJob(
-                            id: job.id, captureID: job.captureID, storePath: job.storePath,
-                            reactionIdentifier: job.reactionIdentifier,
-                            placeholderItemIdentifier: job.placeholderItemIdentifier,
-                            placeholderFingerprint: job.placeholderFingerprint,
-                            captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
-                            externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
-                            title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
-                            product: job.product, downloads: downloads.isEmpty ? expected.downloads : downloads,
-                            replacesPlaceholder: job.replacesPlaceholder,
-                            enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
-                            attempts: attempts, nextAttemptMilliseconds: job.nextAttemptMilliseconds
-                        ), now: now)
-                    }
-                    try queue.giveUp(jobID: lookupID, now: now)
-                    return .dropped
-                }
-                let delays = PendingMediaQueue.retryDelays
-                let delay = delays[min(attempts - 1, delays.count - 1)]
-                let nextAttempt = now.addingTimeInterval(delay).unixMilliseconds
-                if job.placeholderItemIdentifier != expected.placeholderItemIdentifier {
-                    try queue.remove(jobID: lookupID, now: now)
-                }
-                try queue.enqueue(PendingMediaJob(
-                    id: job.id, captureID: job.captureID, storePath: job.storePath,
-                    reactionIdentifier: job.reactionIdentifier,
-                    placeholderItemIdentifier: job.placeholderItemIdentifier, placeholderFingerprint: job.placeholderFingerprint,
-                    captureDateMilliseconds: job.captureDateMilliseconds, method: job.method,
-                    externalReactionRawValue: job.externalReactionRawValue, subjectURL: job.subjectURL,
-                    title: job.title, pageURL: job.pageURL, pageTitle: job.pageTitle, application: job.application,
-                    product: job.product, downloads: downloads, replacesPlaceholder: job.replacesPlaceholder,
-                    enqueuedAtMilliseconds: job.enqueuedAtMilliseconds,
-                    attempts: attempts, nextAttemptMilliseconds: nextAttempt
-                ), now: now)
-                return .deferred
-            }
+            let outcome = try queue.reschedule(
+                jobID: job.id,
+                expectedOnDisk: job,
+                updatedAnchorID: updatedAnchorID ?? job.placeholderItemIdentifier,
+                updatedAnchorFingerprint: updatedAnchorFingerprint ?? job.placeholderFingerprint,
+                replacesPlaceholder: replacesPlaceholder ?? job.replacesPlaceholder,
+                retaining: downloads,
+                now: now
+            )
+            return outcome == .deferred ? .deferred : .dropped
         } catch {
             HostLog.error("Rescheduling pending media failed: \(String(describing: error))")
             return .deferred

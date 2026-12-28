@@ -21,19 +21,16 @@ package struct ExternalReactionGenerationLedger: Sendable {
         self.file = file
     }
 
-    package var lockURL: URL {
-        file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
-    }
+    package var lockURL: URL { LockedJSONFile.lockURL(for: file) }
 
     package static func defaultFile(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
-        if let explicit = environment[environmentKey], !explicit.isEmpty {
-            return URL(fileURLWithPath: explicit, isDirectory: false)
-        }
-        return StoreLocation.supportDirectory(environment: environment)
-            .appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
-            .appending(path: "reaction-generations.json", directoryHint: .notDirectory)
+        LockedJSONFile.defaultSupportFile(
+            named: "reaction-generations.json",
+            environmentKey: environmentKey,
+            environment: environment
+        )
     }
 
     /// Returns the default ledger for `storeDirectory`, or `nil` for temporary test stores unless overridden.
@@ -41,14 +38,12 @@ package struct ExternalReactionGenerationLedger: Sendable {
         for storeDirectory: URL,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> ExternalReactionGenerationLedger? {
-        if let explicit = environment[environmentKey], !explicit.isEmpty {
-            return ExternalReactionGenerationLedger(file: URL(fileURLWithPath: explicit, isDirectory: false))
-        }
-        let storePath = StoreLocation.comparablePath(of: storeDirectory.resolvingSymlinksInPath())
-        if StoreCatalogCache.isTemporaryDirectoryPath(storePath, environment: environment) {
-            return nil
-        }
-        return ExternalReactionGenerationLedger(file: defaultFile(environment: environment))
+        LockedJSONFile.defaultStoreScopedFile(
+            for: storeDirectory,
+            fileName: "reaction-generations.json",
+            environmentKey: environmentKey,
+            environment: environment
+        ).map(ExternalReactionGenerationLedger.init(file:))
     }
 
     package enum LedgerError: Error, Equatable, Sendable {

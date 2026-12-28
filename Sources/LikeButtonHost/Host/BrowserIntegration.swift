@@ -247,9 +247,15 @@ package enum BrowserIntegration {
         URL(fileURLWithPath: path).standardizedFileURL.path(percentEncoded: false)
     }
 
+    private static let manifestEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
+
     private static func manifest(at file: URL) -> HostManifest? {
         guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(HostManifest.self, from: data)
+        return try? StoreCodec.decoder.decode(HostManifest.self, from: data)
     }
 
     private enum RegistrationTarget: Hashable {
@@ -429,9 +435,7 @@ package enum BrowserIntegration {
             type: "stdio",
             allowedOrigins: allowedOrigins(for: extensionIdentifiers)
         )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(manifest)
+        return try manifestEncoder.encode(manifest)
     }
 
     /// Registers the executable with every listed browser that has a profile directory:

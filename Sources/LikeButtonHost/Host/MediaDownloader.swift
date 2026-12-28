@@ -109,20 +109,6 @@ package struct MediaDownloader: Sendable {
         }
     }
 
-    static func downloadLive(
-        _ download: BrowserMediaDownload,
-        allowLoopback: Bool,
-        timeout: TimeInterval = totalTimeout
-    ) async -> DownloadedMedia? {
-        await downloadResultLive(
-            download,
-            allowLoopback: allowLoopback,
-            timeout: timeout,
-            resolveAddresses: SafeAddressValidator.resolveAllowedAddresses(for:allowLoopback:),
-            executeHop: nil
-        ).media
-    }
-
     package static func downloadLive(
         _ download: BrowserMediaDownload,
         allowLoopback: Bool,
@@ -235,18 +221,7 @@ package struct MediaDownloader: Sendable {
             return .policyRejected
         }
 
-        let directory = temporaryDirectory
-            .appending(path: "LikeButtonDownload-\(UUID().uuidString)", directoryHint: .isDirectory)
-        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil else {
-            return .transportError
-        }
-        var keepsDirectory = false
-        defer { if !keepsDirectory { try? FileManager.default.removeItem(at: directory) } }
-
         let maximumSize = maximumBytesOverride ?? maximumSize(of: download.media)
-        let file = directory.appending(path: "download")
-        let sink = FileDownloadSink(destination: file, maximumSize: Int64(maximumSize))
-
         let remaining = deadline.secondsRemaining(from: .now)
         guard remaining > 0 else { return .transportError }
         let policy = SafeHTTPFetchPolicy(
@@ -264,19 +239,55 @@ package struct MediaDownloader: Sendable {
             bodylessSuccessStatuses: []
         )
 
+        let videoDirectory: URL?
+        let videoFile: URL?
+        let videoSink: FileDownloadSink?
+        var keepsDirectory = false
+        let imageBuffer: BoundedDataBuffer?
+
+        switch download.media {
+        case .image:
+            videoDirectory = nil
+            videoFile = nil
+            videoSink = nil
+            imageBuffer = BoundedDataBuffer(maximumBytes: maximumSize)
+        case .video:
+            let directory = temporaryDirectory
+                .appending(path: "LikeButtonDownload-\(UUID().uuidString)", directoryHint: .isDirectory)
+            guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])) != nil else {
+                return .transportError
+            }
+            let file = directory.appending(path: "download")
+            videoDirectory = directory
+            videoFile = file
+            videoSink = FileDownloadSink(destination: file, maximumSize: Int64(maximumSize))
+            imageBuffer = nil
+        }
+        defer {
+            if !keepsDirectory, let videoDirectory {
+                try? FileManager.default.removeItem(at: videoDirectory)
+            }
+        }
+
         let result: SafeHTTPFetchResult
         do {
             result = try await SafeHTTPTransport.run(
                 url: download.url,
                 policy: policy,
-                onBodyChunk: { chunk in try sink.append(chunk) },
+                onBodyChunk: { chunk in
+                    if let imageBuffer {
+                        try imageBuffer.append(chunk)
+                    } else if let videoSink {
+                        try videoSink.append(chunk)
+                    }
+                },
                 resolveAddresses: resolveAddresses,
                 executeHop: executeHop,
                 deadline: deadline
             )
-            try sink.close()
+            try videoSink?.close()
         } catch let error as SafeFetchError {
-            try? sink.close()
+            try? videoSink?.close()
             switch error {
             case .unexpectedStatusCode(let status):
                 return .httpError(status)
@@ -288,7 +299,7 @@ package struct MediaDownloader: Sendable {
                 return .transportError
             }
         } catch {
-            try? sink.close()
+            try? videoSink?.close()
             return error is CancellationError ? .cancelled : .transportError
         }
         guard !Task.isCancelled else { return .cancelled }
@@ -297,20 +308,22 @@ package struct MediaDownloader: Sendable {
               (200..<300).contains(result.head.statusCode)
         else { return .httpError(result.head.statusCode) }
 
-        guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size > 0
-        else { return .invalidFormat }
-        guard size <= maximumSize else { return .sizeExceeded }
-
         let mimeType = result.head.contentTypeComponents.mimeType
         guard !isXMLType(mimeType) else { return .invalidFormat }
         switch download.media {
         case .image:
-            guard let data = try? Data(contentsOf: file),
-                  let typeIdentifier = rasterImageType(of: data)
-            else { return .invalidFormat }
+            let data = imageBuffer?.snapshot() ?? Data()
+            guard !data.isEmpty else { return .invalidFormat }
+            guard data.count <= maximumSize else { return .sizeExceeded }
+            guard let typeIdentifier = rasterImageType(of: data) else { return .invalidFormat }
             return .downloaded(.image(data, typeIdentifier: typeIdentifier))
         case .video:
+            guard let directory = videoDirectory,
+                  let file = videoFile,
+                  let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size > 0
+            else { return .invalidFormat }
+            guard size <= maximumSize else { return .sizeExceeded }
             guard let handle = try? FileHandle(forReadingFrom: file) else { return .transportError }
             let start = (try? handle.read(upToCount: 64)) ?? Data()
             try? handle.close()
@@ -360,13 +373,45 @@ package struct MediaDownloader: Sendable {
     }
 
     private static func containsXMLMarkup(_ data: Data) -> Bool {
-        var bytes = data[...]
-        while let index = bytes.firstIndex(of: 60) {
-            bytes = bytes[bytes.index(after: index)...]
-            let prefix = String(decoding: bytes.prefix(8), as: UTF8.self).lowercased()
-            if prefix.hasPrefix("svg") || prefix.hasPrefix("?xml") || prefix.hasPrefix("!doctype") { return true }
+        data.withUnsafeBytes { rawBuffer in
+            let bytes = rawBuffer.bindMemory(to: UInt8.self)
+            let count = bytes.count
+            guard count >= 4 else { return false }
+            var i = 0
+            while i < count - 3 {
+                if bytes[i] == 60 { // '<'
+                    let b1 = bytes[i + 1]
+                    let lower1 = (b1 >= 65 && b1 <= 90) ? b1 | 0x20 : b1
+                    if lower1 == 0x73 { // 's' -> "svg"
+                        let b2 = bytes[i + 2]
+                        let b3 = bytes[i + 3]
+                        if ((b2 | 0x20) == 0x76) && ((b3 | 0x20) == 0x67) {
+                            return true
+                        }
+                    } else if b1 == 0x3F, i + 4 < count { // '?' -> "?xml"
+                        if ((bytes[i + 2] | 0x20) == 0x78)
+                            && ((bytes[i + 3] | 0x20) == 0x6D)
+                            && ((bytes[i + 4] | 0x20) == 0x6C)
+                        {
+                            return true
+                        }
+                    } else if b1 == 0x21, i + 8 < count { // '!' -> "!doctype"
+                        if ((bytes[i + 2] | 0x20) == 0x64)
+                            && ((bytes[i + 3] | 0x20) == 0x6F)
+                            && ((bytes[i + 4] | 0x20) == 0x63)
+                            && ((bytes[i + 5] | 0x20) == 0x74)
+                            && ((bytes[i + 6] | 0x20) == 0x79)
+                            && ((bytes[i + 7] | 0x20) == 0x70)
+                            && ((bytes[i + 8] | 0x20) == 0x65)
+                        {
+                            return true
+                        }
+                    }
+                }
+                i += 1
+            }
+            return false
         }
-        return false
     }
 
     private static func isSVG(_ data: Data) -> Bool {

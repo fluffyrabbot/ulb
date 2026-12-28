@@ -221,7 +221,7 @@ package struct HostSettingsStore: Sendable {
     }
 
     package var lockURL: URL {
-        file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
+        LockedJSONFile.lockURL(for: file)
     }
 
     /// Separate heartbeat file for browser connection timestamps so native-messaging traffic
@@ -248,21 +248,21 @@ package struct HostSettingsStore: Sendable {
     }
 
     package var contactsLockURL: URL {
-        contactsFile.deletingLastPathComponent().appending(path: ".\(contactsFile.lastPathComponent).lock")
+        LockedJSONFile.lockURL(for: contactsFile)
     }
 
-    private static func makeEncoder() -> JSONEncoder {
+    private static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .secondsSince1970
         return encoder
-    }
+    }()
 
-    private static func makeDecoder() -> JSONDecoder {
+    private static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return decoder
-    }
+    }()
 
     package enum ReadResult: Sendable {
         case firstLaunchAbsent
@@ -281,7 +281,7 @@ package struct HostSettingsStore: Sendable {
     package func readResult() -> ReadResult {
         do {
             guard let data = try file.dataIfPresent() else { return .firstLaunchAbsent }
-            return .loaded(try Self.makeDecoder().decode(HostSettings.self, from: data))
+            return .loaded(try Self.decoder.decode(HostSettings.self, from: data))
         } catch {
             return .unreadable(error)
         }
@@ -311,7 +311,7 @@ package struct HostSettingsStore: Sendable {
 
     private func write(_ settings: HostSettings) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Self.makeEncoder().encode(settings).write(to: file, options: .atomic)
+        try Self.encoder.encode(settings).write(to: file, options: .atomic)
     }
 
     @discardableResult
@@ -342,7 +342,7 @@ package struct HostSettingsStore: Sendable {
         }
         guard let data = try contactsFile.dataIfPresent() else { return [:] }
         do {
-            return try Self.makeDecoder().decode([String: JSONValue].self, from: data)
+            return try Self.decoder.decode([String: JSONValue].self, from: data)
         } catch is DecodingError {
             HostLog.error("Rebuilding corrupt browser contact timestamps.")
             return [:]
@@ -376,7 +376,7 @@ package struct HostSettingsStore: Sendable {
             }
             updated[key] = .double(date.timeIntervalSince1970)
             try FileManager.default.createDirectory(at: contactsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Self.makeEncoder().encode(updated).write(to: contactsFile, options: .atomic)
+            try Self.encoder.encode(updated).write(to: contactsFile, options: .atomic)
             return true
         }
     }

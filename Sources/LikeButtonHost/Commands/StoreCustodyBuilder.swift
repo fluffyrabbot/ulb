@@ -12,10 +12,14 @@ package enum StoreCustodyBuilder {
         settings: HostSettingsStore = .resolved(),
         queue: PendingMediaQueue? = nil,
         receiptLog: CaptureReceiptLog? = nil,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        preloadedSnapshot: StoreSnapshot? = nil,
+        bindingStore: RootBindingStore? = nil,
+        replicaJournal: ReplicaJournalStore? = nil,
+        preloadedQueueSnapshot: (active: [PendingMediaJob], givenUp: [PendingMediaJob])? = nil
     ) -> StoreCustodyReport {
         let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        let snapshot = store.snapshot(preparing: false, digestingContent: false)
+        let snapshot = preloadedSnapshot ?? store.snapshot(preparing: false, digestingContent: false)
         let hygiene = store.storageHygieneReport(snapshot: snapshot)
         let provenanceAudit = store.auditImageProvenance(snapshot: snapshot)
         let loadedSettings = settings.read()
@@ -24,24 +28,23 @@ package enum StoreCustodyBuilder {
         let notFoundBySite = Dictionary(uniqueKeysWithValues: siteChecks.map { ($0.site, $0.evidence.since.description) })
 
         let resolvedQueue = queue ?? PendingMediaQueue.defaultQueue(for: store.rootDirectory, environment: environment)
-        let activeJobs = resolvedQueue?.jobs().filter { $0.storePath == storePath } ?? []
-        let givenUpJobs = resolvedQueue?.givenUpJobs(storePath: storePath) ?? []
+        let queueSnapshot = preloadedQueueSnapshot ?? resolvedQueue?.snapshot(storePath: storePath) ?? ([], [])
+        let activeJobs = queueSnapshot.active
+        let givenUpJobs = queueSnapshot.givenUp
         let queuedItemIDs = Set(activeJobs.map(\.placeholderItemIdentifier))
         let incompleteItemCount = snapshot.items.count { item in
             item.hasIncompleteMedia || queuedItemIDs.contains(item.id)
         }
 
+        // Compute per-reaction counts in memory from `snapshot.items` so status/inspect/doctor
+        // never re-walk every primary folder and mounted library tree a second time.
+        var itemCountsByReaction: [ReactionID: Int] = [:]
+        for item in snapshot.items {
+            itemCountsByReaction[item.reactionIdentifier, default: 0] += 1
+        }
         let reactionSummaries = snapshot.reactions.map { reaction -> ReactionStatusSummary in
             let folder = store.folder(of: reaction)
-            let count: Int?
-            let reason: String?
-            do {
-                count = try store.itemCount(of: reaction)
-                reason = nil
-            } catch {
-                count = nil
-                reason = error.localizedDescription
-            }
+            let unreadable = snapshot.unreadableFolders[reaction.folderName]
             return ReactionStatusSummary(
                 id: reaction.id,
                 title: reaction.title,
@@ -49,8 +52,8 @@ package enum StoreCustodyBuilder {
                 folderPath: folder.nativePath,
                 isExternal: reaction.isExternal,
                 isDetachOnly: reaction.isDetachOnly,
-                itemCount: count,
-                unreadableReason: reason ?? snapshot.unreadableFolders[reaction.folderName]
+                itemCount: unreadable == nil ? (itemCountsByReaction[reaction.id] ?? 0) : nil,
+                unreadableReason: unreadable
             )
         }
 
@@ -162,10 +165,10 @@ package enum StoreCustodyBuilder {
                 note: statusNote
             ))
         }
-        let bindingStore = RootBindingStore.defaultStore(environment: environment)
-        let replicaJournal = ReplicaJournalStore.defaultStore(environment: environment)
-        for replica in bindingStore.replicas(for: store.identity) {
-            let ledgerEntries = replicaJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID)
+        let resolvedBindings = bindingStore ?? RootBindingStore.defaultStore(environment: environment)
+        let resolvedJournal = replicaJournal ?? ReplicaJournalStore.defaultStore(environment: environment)
+        for replica in resolvedBindings.replicas(for: store.identity) {
+            let ledgerEntries = resolvedJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID)
             let committedCount = ledgerEntries.count
             let committedBytes = ledgerEntries.reduce(Int64(0)) { $0 + $1.byteLength }
             let modeLabel = replica.retiresPrimaryAfterCommit ? "Opt-in migration" : "Verified replica (primary retained)"

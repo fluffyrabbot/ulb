@@ -106,12 +106,9 @@ package actor ReplicaAutoSyncCoordinator {
 
         let store = self.store
         let journal = self.journal
-        let queue = pendingQueueProvider(store.rootDirectory)
-        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        let pendingIDs = Set(
-            (queue?.jobs() ?? [])
-                .filter { $0.storePath == storePath }
-                .map(\.placeholderItemIdentifier)
+        let pendingIDs = PendingMediaQueue.pendingItemIDs(
+            for: store.rootDirectory,
+            queue: pendingQueueProvider(store.rootDirectory)
         )
 
         let reports = await Task.detached(priority: .utility) { () -> [ReplicaDeliveryReport] in

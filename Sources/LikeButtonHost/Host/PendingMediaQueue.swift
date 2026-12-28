@@ -36,6 +36,17 @@ package struct PendingMediaJob: Codable, Sendable, Equatable {
             self.product = product
         }
 
+        package init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            mediaRawValue = try container.decode(String.self, forKey: .mediaRawValue)
+            url = try container.decode(URL.self, forKey: .url)
+            title = try container.decodeIfPresent(String.self, forKey: .title)
+            pageURL = (try container.decodeIfPresent(URL.self, forKey: .pageURL)).map(DiscordAddress.sanitizingProvenanceURL)
+            pageTitle = try container.decodeIfPresent(String.self, forKey: .pageTitle)
+            externalReactionRawValue = try container.decodeIfPresent(String.self, forKey: .externalReactionRawValue)
+            product = try container.decodeIfPresent(ProductSnapshot.self, forKey: .product)
+        }
+
         package init(_ download: BrowserMediaDownload) {
             self.init(
                 mediaRawValue: download.media.rawValue,
@@ -223,9 +234,7 @@ package struct PendingMediaQueue: Sendable {
         self.file = file
     }
 
-    package var lockURL: URL {
-        file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
-    }
+    package var lockURL: URL { LockedJSONFile.lockURL(for: file) }
 
     /// Legacy OS-cache location used by pre-M0 builds, consulted on read for seamless migration.
     package static func legacyCacheFile(
@@ -242,12 +251,11 @@ package struct PendingMediaQueue: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL? {
         if environment[disableEnvironmentKey] == "1" { return nil }
-        if let explicit = environment[environmentKey], !explicit.isEmpty {
-            return URL(fileURLWithPath: explicit, isDirectory: false)
-        }
-        return StoreLocation.supportDirectory(environment: environment)
-            .appending(path: StoreLocation.reverseDomainName, directoryHint: .isDirectory)
-            .appending(path: "pending-media.json", directoryHint: .notDirectory)
+        return LockedJSONFile.defaultSupportFile(
+            named: "pending-media.json",
+            environmentKey: environmentKey,
+            environment: environment
+        )
     }
 
     /// Returns the default queue for `storeDirectory`, or `nil` when disabled or when
@@ -257,14 +265,105 @@ package struct PendingMediaQueue: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> PendingMediaQueue? {
         if environment[disableEnvironmentKey] == "1" { return nil }
-        if let explicit = environment[environmentKey], !explicit.isEmpty {
-            return PendingMediaQueue(file: URL(fileURLWithPath: explicit, isDirectory: false))
+        return LockedJSONFile.defaultStoreScopedFile(
+            for: storeDirectory,
+            fileName: "pending-media.json",
+            environmentKey: environmentKey,
+            environment: environment
+        ).map(PendingMediaQueue.init(file:))
+    }
+
+    /// Returns placeholder `ItemID`s with active pending media retries for `storeDirectory`.
+    package static func pendingItemIDs(
+        for storeDirectory: URL,
+        queue: PendingMediaQueue? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Set<ItemID> {
+        guard let resolved = queue ?? defaultQueue(for: storeDirectory, environment: environment) else {
+            return []
         }
-        let storePath = StoreLocation.comparablePath(of: storeDirectory.resolvingSymlinksInPath())
-        if StoreCatalogCache.isTemporaryDirectoryPath(storePath, environment: environment) {
-            return nil
+        let storePath = NativeMessagingHost.storePath(of: storeDirectory)
+        return Set(resolved.jobs().filter { $0.storePath == storePath }.map(\.placeholderItemIdentifier))
+    }
+
+    /// Single-read snapshot of both active and given-up jobs for `storePath`.
+    package func snapshot(storePath: String, now: Date = Date()) -> (active: [PendingMediaJob], givenUp: [PendingMediaJob]) {
+        guard let entries = try? read() else { return ([], []) }
+        let nowMs = now.unixMilliseconds
+        var active: [PendingMediaJob] = []
+        var givenUp = entries.givenUp.filter { $0.storePath == storePath }
+        for job in entries.jobs where job.storePath == storePath {
+            if Self.isExpired(job, nowMilliseconds: nowMs) || job.attempts >= Self.maximumAttempts {
+                givenUp.append(job)
+            } else {
+                active.append(job)
+            }
         }
-        return defaultFile(environment: environment).map(PendingMediaQueue.init(file:))
+        return (active, givenUp)
+    }
+
+    package enum RescheduleResult: Sendable, Equatable {
+        case deferred
+        case dropped
+    }
+
+    /// Atomically updates, retries, or gives up on `lookupID` inside a single locked read-modify-write,
+    /// avoiding multi-pass read/remove/enqueue/giveUp I/O amplification.
+    package func reschedule(
+        jobID lookupID: String,
+        expectedOnDisk expected: PendingMediaJob,
+        updatedAnchorID: ItemID,
+        updatedAnchorFingerprint: ItemStore.PlaceholderFingerprint?,
+        replacesPlaceholder: Bool,
+        retaining downloads: [PendingMediaJob.Download],
+        now: Date = Date()
+    ) throws -> RescheduleResult {
+        try mutate(now: now) { entries in
+            guard let index = entries.jobs.firstIndex(where: { $0.id == lookupID }) else {
+                return .dropped
+            }
+            let current = entries.jobs[index]
+            guard current == expected else { return .deferred }
+            let nextAttempts = current.attempts + 1
+            let changedAnchor = updatedAnchorID != expected.placeholderItemIdentifier
+            if downloads.isEmpty || nextAttempts >= Self.maximumAttempts {
+                if changedAnchor {
+                    entries.jobs[index] = PendingMediaJob(
+                        id: current.id, captureID: current.captureID, storePath: current.storePath,
+                        reactionIdentifier: current.reactionIdentifier,
+                        placeholderItemIdentifier: updatedAnchorID,
+                        placeholderFingerprint: updatedAnchorFingerprint,
+                        captureDateMilliseconds: current.captureDateMilliseconds, method: current.method,
+                        externalReactionRawValue: current.externalReactionRawValue, subjectURL: current.subjectURL,
+                        title: current.title, pageURL: current.pageURL, pageTitle: current.pageTitle,
+                        application: current.application, product: current.product,
+                        downloads: downloads.isEmpty ? expected.downloads : downloads,
+                        replacesPlaceholder: replacesPlaceholder,
+                        enqueuedAtMilliseconds: current.enqueuedAtMilliseconds,
+                        attempts: nextAttempts, nextAttemptMilliseconds: current.nextAttemptMilliseconds
+                    )
+                }
+                entries.giveUp(at: index)
+                return .dropped
+            }
+            let delay = Self.retryDelays[min(nextAttempts - 1, Self.retryDelays.count - 1)]
+            let nextAttemptMs = now.addingTimeInterval(delay).unixMilliseconds
+            entries.jobs[index] = PendingMediaJob(
+                id: current.id, captureID: current.captureID, storePath: current.storePath,
+                reactionIdentifier: current.reactionIdentifier,
+                placeholderItemIdentifier: updatedAnchorID,
+                placeholderFingerprint: updatedAnchorFingerprint,
+                captureDateMilliseconds: current.captureDateMilliseconds, method: current.method,
+                externalReactionRawValue: current.externalReactionRawValue, subjectURL: current.subjectURL,
+                title: current.title, pageURL: current.pageURL, pageTitle: current.pageTitle,
+                application: current.application, product: current.product,
+                downloads: downloads,
+                replacesPlaceholder: replacesPlaceholder,
+                enqueuedAtMilliseconds: current.enqueuedAtMilliseconds,
+                attempts: nextAttempts, nextAttemptMilliseconds: nextAttemptMs
+            )
+            return .deferred
+        }
     }
 
     private struct FileContents: Codable {
@@ -541,13 +640,6 @@ package struct PendingMediaQueue: Sendable {
             var entries = try read()
             if prune { Self.removeExpired(from: &entries, nowMilliseconds: now.unixMilliseconds) }
             let result = body(&entries)
-            for index in entries.jobs.indices {
-                entries.jobs[index].pageURL = entries.jobs[index].pageURL.map(DiscordAddress.sanitizingProvenanceURL)
-                for download in entries.jobs[index].downloads.indices {
-                    let pageURL = entries.jobs[index].downloads[download].pageURL
-                    entries.jobs[index].downloads[download].pageURL = pageURL.map(DiscordAddress.sanitizingProvenanceURL)
-                }
-            }
             let encoded = try Self.makeEncoder().encode(
                 FileContents(version: Self.currentVersion, jobs: entries.jobs, givenUp: entries.givenUp)
             )
@@ -560,7 +652,7 @@ package struct PendingMediaQueue: Sendable {
     private func read() throws -> Entries {
         do {
             let data = try VerifiedPath.localData(file, limit: Self.maximumFileBytes)
-            let decoded = try JSONDecoder().decode(FileContents.self, from: data)
+            let decoded = try StoreCodec.decoder.decode(FileContents.self, from: data)
             guard decoded.version == Self.currentVersion else { throw QueueError.unsupportedVersion(decoded.version) }
             return Entries(jobs: decoded.jobs, givenUp: decoded.givenUp)
         } catch where VerifiedPath.isMissingFileError(error) && !FileAvailability.hasCloudPlaceholder(for: file) {
@@ -569,7 +661,7 @@ package struct PendingMediaQueue: Sendable {
             {
                 let legacy = Self.legacyCacheFile()
                 if let legacyData = try? VerifiedPath.localData(legacy, limit: Self.maximumFileBytes),
-                   let decoded = try? JSONDecoder().decode(FileContents.self, from: legacyData),
+                   let decoded = try? StoreCodec.decoder.decode(FileContents.self, from: legacyData),
                    decoded.version == Self.currentVersion
                 {
                     return Entries(jobs: decoded.jobs, givenUp: decoded.givenUp)

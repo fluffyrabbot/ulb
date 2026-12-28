@@ -232,12 +232,15 @@ package struct NativeMessagingHost: Sendable {
         )
     }
 
-    static func settingsDidChangeAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
+    private static func settingsFileAnnouncement(
+        named name: Notification.Name,
+        for settingsFile: URL
+    ) -> @Sendable () -> Void {
         #if os(macOS)
         let path = HostSettingsStore.comparablePath(of: settingsFile)
         return {
             DistributedNotificationCenter.default().postNotificationName(
-                settingsDidChangeNotification,
+                name,
                 object: nil,
                 userInfo: [settingsFileNotificationKey: path],
                 deliverImmediately: true
@@ -248,20 +251,12 @@ package struct NativeMessagingHost: Sendable {
         #endif
     }
 
+    static func settingsDidChangeAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
+        settingsFileAnnouncement(named: settingsDidChangeNotification, for: settingsFile)
+    }
+
     static func browserDidConnectAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
-        #if os(macOS)
-        let path = HostSettingsStore.comparablePath(of: settingsFile)
-        return {
-            DistributedNotificationCenter.default().postNotificationName(
-                browserDidConnectNotification,
-                object: nil,
-                userInfo: [settingsFileNotificationKey: path],
-                deliverImmediately: true
-            )
-        }
-        #else
-        return {}
-        #endif
+        settingsFileAnnouncement(named: browserDidConnectNotification, for: settingsFile)
     }
 
     /// What tells a running application that the host stored an item. Only the Mac has
@@ -279,35 +274,11 @@ package struct NativeMessagingHost: Sendable {
     }
 
     static func ratesAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
-        #if os(macOS)
-        let path = HostSettingsStore.comparablePath(of: settingsFile)
-        return {
-            DistributedNotificationCenter.default().postNotificationName(
-                reactionRatesDidChangeNotification,
-                object: nil,
-                userInfo: [settingsFileNotificationKey: path],
-                deliverImmediately: true
-            )
-        }
-        #else
-        return {}
-        #endif
+        settingsFileAnnouncement(named: reactionRatesDidChangeNotification, for: settingsFile)
     }
 
     static func siteChecksAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
-        #if os(macOS)
-        let path = HostSettingsStore.comparablePath(of: settingsFile)
-        return {
-            DistributedNotificationCenter.default().postNotificationName(
-                siteChecksDidChangeNotification,
-                object: nil,
-                userInfo: [settingsFileNotificationKey: path],
-                deliverImmediately: true
-            )
-        }
-        #else
-        return {}
-        #endif
+        settingsFileAnnouncement(named: siteChecksDidChangeNotification, for: settingsFile)
     }
 
     static func pageCopyAnnouncement(for settingsFile: URL) -> @Sendable (PageCopy) -> Void {
@@ -326,19 +297,7 @@ package struct NativeMessagingHost: Sendable {
     }
 
     static func pendingMediaAnnouncement(for settingsFile: URL) -> @Sendable () -> Void {
-        #if os(macOS)
-        let path = HostSettingsStore.comparablePath(of: settingsFile)
-        return {
-            DistributedNotificationCenter.default().postNotificationName(
-                pendingMediaDidChangeNotification,
-                object: nil,
-                userInfo: [settingsFileNotificationKey: path],
-                deliverImmediately: true
-            )
-        }
-        #else
-        return {}
-        #endif
+        settingsFileAnnouncement(named: pendingMediaDidChangeNotification, for: settingsFile)
     }
 
     /// The largest picture sent as it is stored. A browser accepts no reply over a

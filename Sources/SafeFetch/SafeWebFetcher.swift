@@ -116,7 +116,7 @@ public struct SafeWebFetcher: Sendable {
         allowedMIMETypes: Set<String>,
         headers: [(name: String, value: String)]
     ) async throws -> SafeWebFetchResponse {
-        let storage = BodyBuffer(maximumBytes: maximumBytes)
+        let storage = BoundedDataBuffer(maximumBytes: maximumBytes)
         let policy = SafeHTTPFetchPolicy(
             allowLoopback: allowLoopback,
             requireHTTPSForNonLoopback: true,
@@ -150,6 +150,33 @@ public struct SafeWebFetcher: Sendable {
         )
     }
 
+    private enum RetryAfterDateParsers {
+        private static let lock = NSLock()
+        private static let formatters: [DateFormatter] = [
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEEE, dd-MMM-yy HH:mm:ss zzz",
+            "EEE MMM d HH:mm:ss yyyy",
+            "EEE MMM  d HH:mm:ss yyyy",
+        ].map { format in
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = format
+            return formatter
+        }
+
+        static func parse(_ trimmed: String) -> Date? {
+            lock.withLock {
+                for formatter in formatters {
+                    if let date = formatter.date(from: trimmed) {
+                        return date
+                    }
+                }
+                return nil
+            }
+        }
+    }
+
     /// Parses an HTTP `Retry-After` header value as either non-negative integer seconds or an HTTP-date.
     public static func parseRetryAfter(_ rawValue: String?, now: Date = Date()) -> Int? {
         guard let trimmed = rawValue?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
@@ -158,35 +185,24 @@ public struct SafeWebFetcher: Sendable {
         if let seconds = Int(trimmed) {
             return max(0, seconds)
         }
-        let formats = [
-            "EEE, dd MMM yyyy HH:mm:ss zzz",
-            "EEEE, dd-MMM-yy HH:mm:ss zzz",
-            "EEE MMM d HH:mm:ss yyyy",
-            "EEE MMM  d HH:mm:ss yyyy",
-        ]
-        for format in formats {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
-            formatter.dateFormat = format
-            if let date = formatter.date(from: trimmed) {
-                return max(0, Int(ceil(date.timeIntervalSince(now))))
-            }
+        if let date = RetryAfterDateParsers.parse(trimmed) {
+            return max(0, Int(ceil(date.timeIntervalSince(now))))
         }
         return nil
     }
 }
 
-private final class BodyBuffer: @unchecked Sendable {
+/// Thread-safe, overflow-checked in-memory byte buffer capped at `maximumBytes`.
+package final class BoundedDataBuffer: @unchecked Sendable {
     private let lock = NSLock()
     private let maximumBytes: Int
     private var data = Data()
 
-    init(maximumBytes: Int) {
+    package init(maximumBytes: Int) {
         self.maximumBytes = maximumBytes
     }
 
-    func append(_ chunk: Data) throws {
+    package func append(_ chunk: Data) throws {
         try lock.withLock {
             if maximumBytes < data.count || chunk.count > maximumBytes - data.count {
                 throw SafeFetchError.responseTooLarge(maximumBytes: Int64(maximumBytes))
@@ -195,7 +211,7 @@ private final class BodyBuffer: @unchecked Sendable {
         }
     }
 
-    func snapshot() -> Data {
+    package func snapshot() -> Data {
         lock.withLock { data }
     }
 }

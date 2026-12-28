@@ -138,51 +138,6 @@ package struct BrowserRequestDispatcher: Sendable {
         )
     }
 
-    /// Constructs a transport-agnostic dispatcher backed by the live media downloader,
-    /// settings store, reaction rate file, and cross-process announcements.
-    package static func live(
-        storeDirectory: URL? = nil,
-        isStoreMissing: Bool = false,
-        resolveStore: (@Sendable () -> (store: ItemStore, isStoreMissing: Bool))? = nil,
-        settings: HostSettingsStore = .resolved(),
-        supportsClipboardOrigin: Bool = false,
-        application: SourceApplication? = nil,
-        settingsDidChange: @escaping @Sendable () -> Void = {},
-        pageCopyDidOccur: @escaping @Sendable (PageCopy) -> Void = { _ in },
-        ratesDidChange: @escaping @Sendable () -> Void = {},
-        itemsDidChange: @escaping @Sendable (URL, Reaction) -> Void = { _, _ in },
-        browserDidConnect: @escaping @Sendable (SourceApplication?) -> Void = { _ in },
-        picture: @escaping @Sendable (URL) -> Data? = BrowserRequestDispatcher.storedPicture,
-        pendingMediaQueue: (@Sendable (URL) -> PendingMediaQueue?)? = nil,
-        pendingMediaDidChange: @escaping @Sendable () -> Void = {},
-        receiptLog: (@Sendable (URL) -> CaptureReceiptLog?)? = nil,
-        generationLedger: (@Sendable (URL) -> ExternalReactionGenerationLedger?)? = nil,
-        backlogRescue: any BacklogRescuing = NoOpBacklogRescuer()
-    ) -> BrowserRequestDispatcher {
-        let storeResolver = Self.storeResolver(
-            settings: settings, storeDirectory: storeDirectory, isStoreMissing: isStoreMissing, override: resolveStore
-        )
-        return BrowserRequestDispatcher(
-            resolveStore: storeResolver,
-            settings: settings,
-            supportsClipboardOrigin: supportsClipboardOrigin,
-            settingsDidChange: settingsDidChange,
-            pageCopyDidOccur: pageCopyDidOccur,
-            downloader: .live,
-            rates: .located(in: BrowserIntegration.supportDirectory()),
-            ratesDidChange: ratesDidChange,
-            application: application,
-            itemsDidChange: itemsDidChange,
-            browserDidConnect: browserDidConnect,
-            picture: picture,
-            pendingMediaQueue: pendingMediaQueue ?? { PendingMediaQueue.defaultQueue(for: $0) },
-            pendingMediaDidChange: pendingMediaDidChange,
-            receiptLog: receiptLog ?? { CaptureReceiptLog.defaultLog(for: $0) },
-            generationLedger: generationLedger ?? { ExternalReactionGenerationLedger.defaultLedger(for: $0) },
-            backlogRescue: backlogRescue
-        )
-    }
-
     static func storeResolver(
         settings: HostSettingsStore,
         storeDirectory: URL?,
@@ -320,7 +275,7 @@ package struct BrowserRequestDispatcher: Sendable {
             refusal = .unreadable
         } else {
             do {
-                return await dispatch(try JSONDecoder().decode(BrowserRequest.self, from: message))
+                return await dispatch(try StoreCodec.decoder.decode(BrowserRequest.self, from: message))
             } catch {
                 // A request of another version, or naming an action this version does not
                 // define, is refused as that; anything else could not be read.
@@ -329,7 +284,7 @@ package struct BrowserRequestDispatcher: Sendable {
         }
         let fallbackRequestId: String?
         if !message.isEmpty, message.count <= NativeMessageFraming.maximumMessageSize,
-           let envelope = try? JSONDecoder().decode(RequestIdentifierEnvelope.self, from: message) {
+           let envelope = try? StoreCodec.decoder.decode(RequestIdentifierEnvelope.self, from: message) {
             fallbackRequestId = BrowserRequest.validRequestId(envelope.requestId)
         } else {
             fallbackRequestId = nil
@@ -384,10 +339,12 @@ package struct BrowserRequestDispatcher: Sendable {
         return String(repeating: "0", count: 16 - digits.count) + digits
     }
 
+    private static let replyEncoder = JSONEncoder()
+
     /// Encodes a `BrowserReply` as JSON, omitting reaction pictures or falling back to an error
     /// reply if the serialized payload exceeds `maximumSize`.
     package static func encode(_ reply: BrowserReply, maximumSize: Int = defaultMaximumReplySize) -> Data {
-        let encoder = JSONEncoder()
+        let encoder = replyEncoder
         let encoded = (try? encoder.encode(reply)) ?? Data(#"{"ok":false,"error":"The reply could not be written."}"#.utf8)
         if encoded.count <= maximumSize { return encoded }
         if var trimmedReactions = reply.reactions {
@@ -662,12 +619,17 @@ package struct BrowserRequestDispatcher: Sendable {
         let captureID = UUID()
         let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
         let crossGeneration: UInt64?
-        if let ledger {
-            crossGeneration = try ledger.stamp(
-                storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
-            )
-        } else {
-            crossGeneration = nil
+        do {
+            if let ledger {
+                crossGeneration = try ledger.stamp(
+                    storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+                )
+            } else {
+                crossGeneration = nil
+            }
+        } catch {
+            await subjectGate.abandon(reaction: event.externalReaction, subjectKey: event.subject.key)
+            throw error
         }
         var copies: [ExternalReaction.Copy] = []
         var downloadDirectories: [URL] = []
@@ -706,11 +668,7 @@ package struct BrowserRequestDispatcher: Sendable {
         }
         let succeededMediaCount = copies.count
         if event.externalReaction == .saveOnDiscord {
-            let failureNote: String? = discordFailedAttachmentCount > 0
-                ? (discordFailedAttachmentCount == 1
-                    ? "[Note: 1 Discord attachment could not be downloaded and may have expired.]"
-                    : "[Note: \(discordFailedAttachmentCount) Discord attachments could not be downloaded and may have expired.]")
-                : nil
+            let failureNote = Self.discordFailureNote(for: discordFailedAttachmentCount)
             if let words = event.words, !words.isEmpty {
                 let body = failureNote.map { "\(words)\n\n\($0)" } ?? words
                 copies.insert(.words(body), at: 0)
@@ -831,18 +789,14 @@ package struct BrowserRequestDispatcher: Sendable {
         if let reaction = store.reaction(holding: event.externalReaction) {
             var enqueuedRetry = false
             if let anchorItem, let anchorFingerprint {
-                if !permanentFailures.isEmpty || discordFailedAttachmentCount > 0 {
-                    let addresses = permanentFailures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
-                    let kinds = Dictionary(
-                        permanentFailures.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
-                        uniquingKeysWith: { first, _ in first }
-                    )
-                    _ = try? store.markMediaNotFetched(
-                        anchorItem.id, reaction: reaction.id, fingerprint: anchorFingerprint,
-                        addresses: addresses, kinds: kinds,
-                        omittedCount: discordFailedAttachmentCount > 0 ? discordFailedAttachmentCount : nil
-                    )
-                }
+                Self.markPermanentMediaFailures(
+                    permanentFailures,
+                    discordOmittedCount: discordFailedAttachmentCount,
+                    on: anchorItem.id,
+                    reaction: reaction.id,
+                    fingerprint: anchorFingerprint,
+                    in: store
+                )
                 if !retryableDownloads.isEmpty {
                     let anchorIsLink: Bool
                     if case .link = anchorItem.payload { anchorIsLink = true } else { anchorIsLink = false }
@@ -917,13 +871,44 @@ package struct BrowserRequestDispatcher: Sendable {
     }
 
     /// What a reply says was stored, of an item's payload.
-    private static func stored(_ payload: Item.Payload) -> String {
+    static func stored(_ payload: Item.Payload) -> String {
         switch payload {
         case .image: "image"
         case .file: "file"
         case .link: "link"
         case .text: "text"
         }
+    }
+
+    static func discordFailureNote(for failedAttachmentCount: Int) -> String? {
+        guard failedAttachmentCount > 0 else { return nil }
+        return failedAttachmentCount == 1
+            ? "[Note: 1 Discord attachment could not be downloaded and may have expired.]"
+            : "[Note: \(failedAttachmentCount) Discord attachments could not be downloaded and may have expired.]"
+    }
+
+    static func markPermanentMediaFailures(
+        _ failures: [BrowserMediaDownload],
+        discordOmittedCount: Int = 0,
+        on itemID: ItemID,
+        reaction: ReactionID,
+        fingerprint: ItemStore.PlaceholderFingerprint,
+        in store: ItemStore
+    ) {
+        guard !failures.isEmpty || discordOmittedCount > 0 else { return }
+        let addresses = failures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
+        let kinds = Dictionary(
+            failures.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        _ = try? store.markMediaNotFetched(
+            itemID,
+            reaction: reaction,
+            fingerprint: fingerprint,
+            addresses: addresses,
+            kinds: kinds,
+            omittedCount: discordOmittedCount > 0 ? discordOmittedCount : nil
+        )
     }
 
     /// The pauses before trying again a change that waits for a store file to download from
@@ -954,12 +939,17 @@ package struct BrowserRequestDispatcher: Sendable {
         let ledger = generationLedger(store.rootDirectory)
         let myGeneration = await subjectGate.stamp(reaction: event.externalReaction, subjectKey: event.subject.key)
         let crossGeneration: UInt64?
-        if let ledger {
-            crossGeneration = try ledger.stamp(
-                storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
-            )
-        } else {
-            crossGeneration = nil
+        do {
+            if let ledger {
+                crossGeneration = try ledger.stamp(
+                    storeKey: storeKey, reaction: event.externalReaction, subjectKey: event.subject.key
+                )
+            } else {
+                crossGeneration = nil
+            }
+        } catch {
+            await subjectGate.abandon(reaction: event.externalReaction, subjectKey: event.subject.key)
+            throw error
         }
         let latestGeneration = await subjectGate.acquire(reaction: event.externalReaction, subjectKey: event.subject.key)
         let withdrawn: (removedCount: Int, removedUUIDs: [UUID], wasSuperseded: Bool)
@@ -1090,11 +1080,7 @@ package struct BrowserRequestDispatcher: Sendable {
                 // Always preserve the message transcript alongside downloaded attachments so
                 // "Save message" never drops prose when an attachment succeeds, and surface any
                 // failed attachments explicitly without persisting signed CDN URLs.
-                let failureNote: String? = failedAttachmentCount > 0
-                    ? (failedAttachmentCount == 1
-                        ? "[Note: 1 Discord attachment could not be downloaded and may have expired.]"
-                        : "[Note: \(failedAttachmentCount) Discord attachments could not be downloaded and may have expired.]")
-                    : nil
+                let failureNote = Self.discordFailureNote(for: failedAttachmentCount)
                 if let text = post.text {
                     let body = failureNote.map { "\(text)\n\n\($0)" } ?? text
                     postCaptures.insert(
@@ -1210,18 +1196,14 @@ package struct BrowserRequestDispatcher: Sendable {
         }
         var enqueuedRetry = false
         if let placeholder = anchorItem, let placeholderFingerprint {
-            if !permanentPostFailures.isEmpty || discordFailedPostAttachments > 0 {
-                let addresses = permanentPostFailures.map { DiscordAddress.sanitizingProvenanceURL($0.url) }
-                let kinds = Dictionary(
-                    permanentPostFailures.map { (DiscordAddress.sanitizingProvenanceURL($0.url).absoluteString, $0.media.rawValue) },
-                    uniquingKeysWith: { first, _ in first }
-                )
-                _ = try? store.markMediaNotFetched(
-                    placeholder.id, reaction: reaction.id, fingerprint: placeholderFingerprint,
-                    addresses: addresses, kinds: kinds,
-                    omittedCount: discordFailedPostAttachments > 0 ? discordFailedPostAttachments : nil
-                )
-            }
+            Self.markPermanentMediaFailures(
+                permanentPostFailures,
+                discordOmittedCount: discordFailedPostAttachments,
+                on: placeholder.id,
+                reaction: reaction.id,
+                fingerprint: placeholderFingerprint,
+                in: store
+            )
             if !failedDownloads.isEmpty {
                 enqueuedRetry = enqueuePendingMedia(
                     captureID: captureID,
@@ -1317,7 +1299,7 @@ package struct BrowserRequestDispatcher: Sendable {
         )
     }
 
-    private static func totalBytes(of items: [Item], in store: ItemStore) -> Int64 {
+    static func totalBytes(of items: [Item], in store: ItemStore) -> Int64 {
         items.reduce(Int64(0)) { sum, item in
             let size = (try? FileManager.default.attributesOfItem(
                 atPath: store.fileURL(of: item).nativePath
@@ -1404,19 +1386,34 @@ private actor ExternalReactionSubjectGate {
 
     private struct Entry {
         var generation: UInt64 = 0
+        var inFlight: Int = 0
         var isLocked = false
         var waiters: [CheckedContinuation<Void, Never>] = []
     }
 
+    private var nextGeneration: UInt64 = 0
     private var entries: [Key: Entry] = [:]
 
     func stamp(reaction: ExternalReaction, subjectKey: String) -> UInt64 {
         let key = Key(reaction: reaction, subjectKey: subjectKey)
         var entry = entries[key, default: Entry()]
-        entry.generation &+= 1
-        let generation = entry.generation
+        nextGeneration &+= 1
+        entry.generation = nextGeneration
+        entry.inFlight += 1
         entries[key] = entry
-        return generation
+        return entry.generation
+    }
+
+    /// Balances a `stamp` that threw before reaching `acquire`, evicting idle entries.
+    func abandon(reaction: ExternalReaction, subjectKey: String) {
+        let key = Key(reaction: reaction, subjectKey: subjectKey)
+        guard var entry = entries[key] else { return }
+        entry.inFlight = max(0, entry.inFlight - 1)
+        if entry.inFlight == 0 && !entry.isLocked && entry.waiters.isEmpty {
+            entries.removeValue(forKey: key)
+        } else {
+            entries[key] = entry
+        }
     }
 
     /// Acquires exclusive access for `(reaction, subjectKey)` in FIFO order and returns
@@ -1440,10 +1437,13 @@ private actor ExternalReactionSubjectGate {
     func release(reaction: ExternalReaction, subjectKey: String) {
         let key = Key(reaction: reaction, subjectKey: subjectKey)
         guard var entry = entries[key] else { return }
+        entry.inFlight = max(0, entry.inFlight - 1)
         if !entry.waiters.isEmpty {
             let next = entry.waiters.removeFirst()
             entries[key] = entry
             next.resume()
+        } else if entry.inFlight == 0 {
+            entries.removeValue(forKey: key)
         } else {
             entry.isLocked = false
             entries[key] = entry

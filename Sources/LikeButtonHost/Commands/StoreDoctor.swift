@@ -136,13 +136,20 @@ public enum StoreDoctor: Sendable {
         let snapshot = store.snapshot(preparing: false, digestingContent: false)
         let resolvedBindings = bindingStore ?? RootBindingStore.defaultStore(environment: environment)
         let resolvedJournal = replicaJournal ?? ReplicaJournalStore.defaultStore(environment: environment)
-        let resolvedQueue = queue ?? PendingMediaQueue.defaultQueue(for: store.rootDirectory)
+        let resolvedQueue = queue ?? PendingMediaQueue.defaultQueue(for: store.rootDirectory, environment: environment)
+        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
+        let queueSnapshot: (active: [PendingMediaJob], givenUp: [PendingMediaJob]) =
+            resolvedQueue?.snapshot(storePath: storePath) ?? (active: [], givenUp: [])
         let custody = StoreCustodyBuilder.build(
             store: store,
             settings: settings,
             queue: resolvedQueue,
             receiptLog: receiptLog,
-            environment: environment
+            environment: environment,
+            preloadedSnapshot: snapshot,
+            bindingStore: resolvedBindings,
+            replicaJournal: resolvedJournal,
+            preloadedQueueSnapshot: queueSnapshot
         )
 
         // 2. Primary folders & collisions
@@ -226,12 +233,7 @@ public enum StoreDoctor: Sendable {
                 summary: "No replica destinations configured."
             ))
         } else {
-            let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-            let pendingIDs = Set(
-                (resolvedQueue?.jobs() ?? [])
-                    .filter { $0.storePath == storePath }
-                    .map(\.placeholderItemIdentifier)
-            )
+            let pendingIDs = Set(queueSnapshot.active.map(\.placeholderItemIdentifier))
             let driftReports = replicas.map {
                 ReplicaDeliveryEngine.verifyDrift(
                     for: store,

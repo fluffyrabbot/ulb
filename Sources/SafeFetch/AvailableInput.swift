@@ -16,12 +16,17 @@ package func readAvailableBytes(from handle: FileHandle, maximumCount: Int) thro
     let data = handle.availableData
     return data.isEmpty ? nil : data
     #else
-    var bytes = [UInt8](repeating: 0, count: maximumCount)
-    var count: Int
-    repeat {
-        count = read(handle.fileDescriptor, &bytes, maximumCount)
-    } while count < 0 && errno == EINTR
+    var data = Data(count: maximumCount)
+    var count: Int = 0
+    data.withUnsafeMutableBytes { rawBuffer in
+        guard let base = rawBuffer.baseAddress else { return }
+        repeat {
+            count = read(handle.fileDescriptor, base, maximumCount)
+        } while count < 0 && errno == EINTR
+    }
     guard count >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-    return count == 0 ? nil : Data(bytes.prefix(count))
+    guard count > 0 else { return nil }
+    data.count = count
+    return data
     #endif
 }

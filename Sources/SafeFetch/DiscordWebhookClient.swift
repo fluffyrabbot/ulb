@@ -353,25 +353,6 @@ public struct DiscordWebhookClient: Sendable {
     }
 
     /// Sends `payload` to `webhookURL` with `wait=true`, zero redirects, and strict public-IP pinning.
-    private final class ResponseCollector: @unchecked Sendable {
-        private let lock = NSLock()
-        private var data = Data()
-        private let limit: Int
-
-        init(limit: Int) { self.limit = limit }
-
-        func append(_ chunk: Data) throws {
-            try lock.withLock {
-                guard data.count + chunk.count <= limit else {
-                    throw SafeFetchError.responseTooLarge(maximumBytes: Int64(limit))
-                }
-                data.append(chunk)
-            }
-        }
-
-        func snapshot() -> Data { lock.withLock { data } }
-    }
-
     public func send(
         _ payload: DiscordWebhookPayload,
         to webhookURL: DiscordWebhookURL
@@ -389,7 +370,7 @@ public struct DiscordWebhookClient: Sendable {
             return .unsent(reason: "There is nothing to send.")
         }
 
-        let collector = ResponseCollector(limit: Int(Self.maximumResponseBytes))
+        let collector = BoundedDataBuffer(maximumBytes: Int(Self.maximumResponseBytes))
         let head: SafeHTTPResponseHead
         do {
             let runner: SafeHTTPTransport.HopExecutor

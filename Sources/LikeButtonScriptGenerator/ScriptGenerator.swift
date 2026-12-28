@@ -182,12 +182,16 @@ package enum ScriptGenerator {
         "[" + strings.map(jsonValue).joined(separator: ", ") + "]"
     }
 
-    package static func jsonValue<Value: Encodable>(_ value: Value) -> String {
+    private static let jsonEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
+        return encoder
+    }()
+
+    package static func jsonValue<Value: Encodable>(_ value: Value) -> String {
         // The generator supplies only JSON primitives.
         do {
-            return String(decoding: try encoder.encode(value), as: UTF8.self)
+            return String(decoding: try jsonEncoder.encode(value), as: UTF8.self)
         } catch {
             preconditionFailure("Could not encode a generated value: \(error)")
         }
