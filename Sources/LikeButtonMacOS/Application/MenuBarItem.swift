@@ -61,8 +61,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.delegate = self
         menu.addItem(withTitle: LocalSave.historyTitle, action: #selector(showHistory), keyEquivalent: "").target = self
 
-        let activityItem = NSMenuItem(title: "Capture Activity…", action: #selector(showCaptureActivity), keyEquivalent: "")
+        let activityItem = NSMenuItem(title: "Capture Activity…", action: #selector(showIncompleteSaves), keyEquivalent: "")
         activityItem.target = self
+        activityItem.isHidden = true
         menu.addItem(activityItem)
         captureActivityItem = activityItem
 
@@ -153,15 +154,21 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         statusItem?.button?.toolTip = parts.updateController.statusItemToolTip
     }
 
+    static func captureActivityMenuState(retryingCount: Int) -> (isHidden: Bool, title: String) {
+        if retryingCount > 0 {
+            return (false, "Capture Activity (\(retryingCount) retrying)…")
+        }
+        return (true, "Capture Activity…")
+    }
+
     /// The menu says what its command would do to the button now, and whether
     /// reactions given on sites are recorded now.
     func menuNeedsUpdate(_ menu: NSMenu) {
         fillVaultsMenu()
         parts.history.reloadPendingMediaIDs()
-        let retryingCount = parts.history.pendingMediaItemIDs.count
-        captureActivityItem?.title = retryingCount > 0
-            ? "Capture Activity (\(retryingCount) retrying)…"
-            : "Capture Activity…"
+        let activity = Self.captureActivityMenuState(retryingCount: parts.history.pendingMediaItemIDs.count)
+        captureActivityItem?.isHidden = activity.isHidden
+        captureActivityItem?.title = activity.title
         buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : LocalSave.showButtonTitle
         recordingItem?.showSetting()
         checkForUpdatesItem?.title = parts.updateController.menuItemTitle
@@ -178,8 +185,8 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         windows?.showHistory()
     }
 
-    @objc private func showCaptureActivity() {
-        windows?.showCaptureActivity()
+    @objc private func showIncompleteSaves() {
+        windows?.showHistory(section: .incomplete)
     }
 
     @objc private func switchToVaultFromMenu(_ sender: NSMenuItem) {

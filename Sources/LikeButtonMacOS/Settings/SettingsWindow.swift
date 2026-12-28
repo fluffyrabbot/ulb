@@ -8,7 +8,7 @@ import SwiftUI
 
 /// A pane of the Settings window.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, button, reactions, browser, recording, rates, archive, indexing
+    case general, button, reactions, browser, recording, rates, storage, archive, indexing
 
     var id: String { rawValue }
 
@@ -42,6 +42,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .browser: "Browser"
         case .recording: "Site Recording"
         case .rates: "Rates"
+        case .storage: "Storage & Custody"
         case .archive: "Import & Export"
         case .indexing: "Search & Indexing"
         }
@@ -55,6 +56,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .browser: "globe"
         case .recording: "record.circle"
         case .rates: "chart.xyaxis.line"
+        case .storage: "externaldrive"
         case .archive: "arrow.up.arrow.down"
         case .indexing: "magnifyingglass"
         }
@@ -79,7 +81,7 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
         switch self {
         case .application: [.general, .button, .reactions]
         case .browser: [.browser, .recording, .rates]
-        case .archive: showingIndexing ? [.archive, .indexing] : [.archive]
+        case .archive: showingIndexing ? [.storage, .archive, .indexing] : [.storage, .archive]
         }
     }
 }
@@ -352,10 +354,7 @@ private struct SettingsWindowView: View {
                 loginItem: loginItemController,
                 updates: updateController,
                 features: features,
-                showGettingStarted: showGettingStarted,
-                storeProvider: { catalog.store },
-                settings: catalog.settings,
-                onRebuildCatalogCache: { catalog.session.requestReload(preparing: false) }
+                showGettingStarted: showGettingStarted
             )
         case .button:
             ButtonClipboardSettingsView(
@@ -381,6 +380,12 @@ private struct SettingsWindowView: View {
             SiteRecordingSettingsView(recording: recordingController, catalog: catalog)
         case .rates:
             RatesSettingsView(recording: recordingController, rates: rates)
+        case .storage:
+            StorageCustodyView(
+                storeProvider: { catalog.store },
+                settings: catalog.settings,
+                onRebuildCatalogCache: { catalog.session.requestReload(preparing: false) }
+            )
         case .archive:
             ArchiveSettingsView(controller: archiveController)
         case .indexing:

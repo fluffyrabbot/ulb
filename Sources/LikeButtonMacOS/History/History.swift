@@ -400,6 +400,7 @@ final class History {
     @ObservationIgnored var onSwitchVault: (@MainActor (NamedVault) -> Void)?
     @ObservationIgnored var onWarmMCPServerChanged: (@MainActor () -> Void)?
     @ObservationIgnored var activeWarmMCPServerPort: (@MainActor () -> UInt16?)?
+    @ObservationIgnored var onRetryPendingMedia: (@MainActor (String?) -> Void)?
 
     init(
         session: StoreSession,

@@ -5,7 +5,7 @@ import LikeButtonCore
 import LikeButtonHost
 import SwiftUI
 
-/// Three-class Storage & Custody inspection sheet presented from Settings → General.
+/// Three-class Storage & Custody inspection pane under Settings → Archive.
 ///
 /// Separates canonical user-owned archive folders and durable retry queues from local
 /// host configuration and rebuildable OS caches so users can inspect every byte ULB
@@ -17,7 +17,6 @@ struct StorageCustodyView: View {
     var onRebuildCatalogCache: (() -> Void)? = nil
 
     @Environment(\.desktop) private var desktop
-    @Environment(\.dismiss) private var dismiss
     @State private var report: StoreCustodyReport?
     @State private var mountedLibraries: [LibraryRootRecord] = []
     @State private var reachableLibraryIDs: Set<RootBindingID> = []
@@ -28,38 +27,7 @@ struct StorageCustodyView: View {
     @State private var rebuildNotice: String?
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Storage & Custody")
-                        .font(.headline)
-                    Text("What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button {
-                    isShowingDoctorSheet = true
-                } label: {
-                    Label("Diagnostics", systemImage: "stethoscope")
-                }
-                .controlSize(.small)
-                .accessibilityLabel("Run archive diagnostics")
-                Button {
-                    refresh()
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .controlSize(.small)
-                .disabled(isLoading)
-                .accessibilityLabel("Refresh storage and custody report")
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
-
-            Divider()
-
+        Group {
             if let report {
                 Form {
                     summarySection(report)
@@ -79,23 +47,30 @@ struct StorageCustodyView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-
-            Divider()
-
-            HStack {
-                if let rebuildNotice {
-                    Text(rebuildNotice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Done") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
         }
-        .frame(minWidth: 560, idealWidth: 620, minHeight: 500, idealHeight: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let rebuildNotice {
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(spacing: 8) {
+                        Text(rebuildNotice)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Dismiss") {
+                            self.rebuildNotice = nil
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .background(Color(nsColor: .controlBackgroundColor))
+                }
+            }
+        }
         .task { refresh() }
         .sheet(isPresented: $isShowingAdoptSheet) {
             LibraryAdoptionSheet(store: storeProvider(), bindingStore: bindingStore) {
@@ -189,6 +164,31 @@ struct StorageCustodyView: View {
 
     private func summarySection(_ report: StoreCustodyReport) -> some View {
         Section("Archive Summary") {
+            LabeledContent {
+                HStack(spacing: 8) {
+                    Button {
+                        isShowingDoctorSheet = true
+                    } label: {
+                        Label("Diagnostics", systemImage: "stethoscope")
+                    }
+                    .controlSize(.small)
+                    .accessibilityLabel("Run archive diagnostics")
+                    Button {
+                        refresh()
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .controlSize(.small)
+                    .disabled(isLoading)
+                    .accessibilityLabel("Refresh storage and custody report")
+                }
+            } label: {
+                Text("Maintenance")
+                Text("What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             LabeledContent("Saved items") {
                 Text("\(report.totalItems) total · \(report.localItems) local · \(report.datalessItems) cloud-evicted")
             }

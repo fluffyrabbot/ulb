@@ -1,46 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import AppKit
 import LikeButtonCore
 import LikeButtonHost
 import SwiftUI
-
-/// Window presenting pending media retries and privacy-safe device-local capture activity.
-@MainActor
-final class CaptureActivityWindow: NSWindow {
-    init(
-        history: History,
-        desktop: Desktop = .live,
-        onRetryNow: @escaping @MainActor (String?) -> Void,
-        onOpenIncompleteSaves: @escaping @MainActor () -> Void,
-        onRevealInHistory: @escaping @MainActor (Item.ID) -> Void
-    ) {
-        let size = NSSize(width: 560, height: 480)
-        super.init(
-            contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        isReleasedWhenClosed = false
-        title = "Capture Activity"
-        contentMinSize = NSSize(width: 460, height: 340)
-
-        let rootView = CaptureActivityView(
-            history: history,
-            onRetryNow: onRetryNow,
-            onOpenIncompleteSaves: onOpenIncompleteSaves,
-            onRevealInHistory: onRevealInHistory
-        )
-        .environment(\.desktop, desktop)
-
-        let hosting = NSHostingController(rootView: rootView)
-        hosting.sizingOptions = []
-        contentViewController = hosting
-        setContentSize(size)
-        center()
-    }
-}
 
 /// Live-resolved target of a privacy-safe `CaptureReceipt`, computed by matching
 /// `CaptureReceipt.itemUUIDs` against the current store snapshot.
@@ -52,14 +14,13 @@ enum CaptureReceiptResolution: Equatable {
 }
 
 /// Shows active `PendingMediaQueue` retries and recent `CaptureReceiptLog` activity
-/// for the active archive folder.
+/// for the active archive folder inside the History Activity popover.
 struct CaptureActivityView: View {
     @Bindable var history: History
     var onRetryNow: (String?) -> Void
     var onOpenIncompleteSaves: () -> Void
     var onRevealInHistory: (Item.ID) -> Void
 
-    @Environment(\.desktop) private var desktop
     @State private var pendingJobs: [PendingMediaJob] = []
     @State private var receipts: [CaptureReceipt] = []
     @State private var itemsByUUID: [UUID: [Item]] = [:]
@@ -74,13 +35,15 @@ struct CaptureActivityView: View {
                     Text("This Mac only — historical activity. Archive folders remain the sole source of truth.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                if history.count(in: .incomplete) > 0 {
-                    Button("Incomplete Saves (\(history.count(in: .incomplete)))") {
+                if history.section != .incomplete && history.count(in: .incomplete) > 0 {
+                    Button("Incomplete (\(history.count(in: .incomplete)))") {
                         onOpenIncompleteSaves()
                     }
                     .controlSize(.small)
+                    .accessibilityLabel("Open Incomplete Saves (\(history.count(in: .incomplete)))")
                 }
                 Button {
                     refresh()
@@ -89,9 +52,10 @@ struct CaptureActivityView: View {
                 }
                 .controlSize(.small)
                 .disabled(isLoading)
+                .accessibilityLabel("Refresh capture activity")
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
 
             Divider()
 
@@ -148,6 +112,9 @@ struct CaptureActivityView: View {
             .listStyle(.inset)
         }
         .task(id: history.contents.generation) {
+            refresh()
+        }
+        .onChange(of: history.pendingMediaItemIDs) { _, _ in
             refresh()
         }
     }
@@ -209,7 +176,7 @@ struct CaptureActivityView: View {
                     .controlSize(.small)
                     .accessibilityLabel("Show \(primaryTitle) in History")
                     Button("Reveal") {
-                        desktop.revealInFinder([history.fileURL(of: item)])
+                        history.desktop.revealInFinder([history.fileURL(of: item)])
                     }
                     .controlSize(.small)
                     .accessibilityLabel("Reveal \(primaryTitle) in Finder")

@@ -146,6 +146,9 @@ final class ApplicationParts {
         history.activeWarmMCPServerPort = { [weak self] in
             self?.activeWarmMCPPort
         }
+        history.onRetryPendingMedia = { [weak self] jobID in
+            self?.retryPendingMedia(jobID: jobID)
+        }
         features.observe { [weak self] in self?.reconcileWarmMCPServer() }
         reconcileWarmMCPServer()
         activateSession()

@@ -169,4 +169,13 @@ import Testing
         #expect(StorageCustodyView.canReveal(folder))
         #expect(StorageCustodyView.sizeDescription(for: folder).contains("5 entries"))
     }
+
+    @Test func menuBarCaptureActivityItemIsHiddenWhenIdleAndShowsRetryCountWhenActive() {
+        let idle = MenuBarItem.captureActivityMenuState(retryingCount: 0)
+        #expect(idle.isHidden)
+
+        let active = MenuBarItem.captureActivityMenuState(retryingCount: 2)
+        #expect(!active.isHidden)
+        #expect(active.title == "Capture Activity (2 retrying)…")
+    }
 }

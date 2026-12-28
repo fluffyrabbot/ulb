@@ -61,7 +61,9 @@ import LikeButtonHost
     @Test func theWindowHasAPaneForEachKindOfSettingAndIsTitledByTheOneShown() async throws {
         let fixture = try Fixture()
         let window = fixture.window
-        #expect(window.visiblePanes == [.general, .button, .reactions, .browser, .recording, .rates, .archive])
+        #expect(window.visiblePanes == [.general, .button, .reactions, .browser, .recording, .rates, .storage, .archive])
+        #expect(SettingsGroup.archive.panes(showingIndexing: false) == [.storage, .archive])
+        #expect(SettingsGroup.archive.panes(showingIndexing: true) == [.storage, .archive, .indexing])
         #expect(window.pane == .general)
         #expect(window.title == "General")
         #expect(window.styleMask.contains(.resizable))
@@ -518,7 +520,10 @@ import LikeButtonHost
         #expect(catalog.reactions == Reaction.standard)
     }
 
-    @Test func importAndExportPaneUsesExpectedTitleAndSymbol() {
+    @Test func storageAndImportExportPanesUseExpectedTitlesAndSymbols() {
+        #expect(SettingsPane.storage.rawValue == "storage")
+        #expect(SettingsPane.storage.title == "Storage & Custody")
+        #expect(SettingsPane.storage.symbolName == "externaldrive")
         #expect(SettingsPane.archive.rawValue == "archive")
         #expect(SettingsPane.archive.title == "Import & Export")
         #expect(SettingsPane.archive.symbolName == "arrow.up.arrow.down")
@@ -604,11 +609,17 @@ import LikeButtonHost
         }
         defer { window.close() }
 
+        #expect(window.visiblePanes.contains(.storage))
         #expect(!window.visiblePanes.contains(.indexing))
 
         window.pane = .general
         try await settle(window)
         _ = try render(window, named: "settings-general-unlicensed")
+
+        window.pane = .storage
+        try await settle(window)
+        #expect(window.title == "Storage & Custody")
+        _ = try render(window, named: "settings-storage-unlicensed")
 
         window.pane = .archive
         try await settle(window)
@@ -616,6 +627,7 @@ import LikeButtonHost
 
         try license.activate(key: "VALID-ULB-KEY")
         try await settle(window) { window.visiblePanes.contains(.indexing) }
+        #expect(window.visiblePanes.contains(.storage))
         #expect(window.visiblePanes.contains(.indexing))
         _ = try render(window, named: "settings-archive-licensed")
 

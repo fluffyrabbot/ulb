@@ -216,41 +216,22 @@ struct ReactionRow<Handle: View>: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 60, alignment: .trailing)
-            if let webhooks, !webhooks.destinations.isEmpty {
-                Menu {
-                    Button {
-                        webhooks.setBinding(nil, for: reaction, in: catalog.store)
-                    } label: {
-                        if boundDestination == nil {
-                            Label("Local Only", systemImage: "checkmark")
-                        } else {
-                            Text("Local Only")
-                        }
-                    }
-                    Divider()
-                    ForEach(webhooks.destinations) { destination in
-                        Button {
-                            webhooks.setBinding(destination.id, for: reaction, in: catalog.store)
-                        } label: {
-                            let label = destination.hasThreadTarget ? "\(destination.name) (Thread)" : destination.name
-                            if boundDestination?.id == destination.id {
-                                Label(label, systemImage: "checkmark")
-                            } else {
-                                Text(label)
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: boundDestination == nil ? "paperplane" : "paperplane.fill")
-                        .foregroundStyle(boundDestination == nil ? Color.secondary : Color.accentColor)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(boundDestination.map { "Saves locally and sends to \($0.name)" } ?? "Bind drop-to-send Discord webhook")
-                .accessibilityLabel(boundDestination.map { "Discord destination for \(reaction.title): \($0.name)" } ?? "Bind Discord webhook for \(reaction.title)")
-            }
             Menu {
-                Section("Folder Layout (New Saves)") {
+                Button {
+                    catalog.setArchiveOnly(!reaction.isArchiveOnly, of: reaction)
+                } label: {
+                    Label(
+                        reaction.isArchiveOnly ? "Pin to Floating Button" : "Make Archive-Only Bucket",
+                        systemImage: reaction.isArchiveOnly ? "pin" : "archivebox"
+                    )
+                }
+                .disabled(
+                    reaction.isArchiveOnly
+                        ? catalog.buttonReactions.count >= Reaction.maximumCount
+                        : catalog.buttonReactions.count <= 1
+                )
+                Divider()
+                Menu("Folder Layout (New Saves)") {
                     ForEach(BucketWriteLayout.allCases, id: \.self) { layout in
                         Button {
                             catalog.setWriteLayout(layout, of: reaction)
@@ -263,10 +244,11 @@ struct ReactionRow<Handle: View>: View {
                         }
                     }
                     if let warning = reaction.writeLayout.mixedVersionWarning {
+                        Divider()
                         Text(warning)
                     }
                 }
-                Section("File Naming (New Saves)") {
+                Menu("File Naming (New Saves)") {
                     ForEach(BucketNamingPreset.allCases, id: \.self) { preset in
                         Button {
                             catalog.setNamingPreset(preset, of: reaction)
@@ -279,40 +261,41 @@ struct ReactionRow<Handle: View>: View {
                         }
                     }
                 }
+                if let webhooks, !webhooks.destinations.isEmpty {
+                    Divider()
+                    Section("Discord Webhook") {
+                        Button {
+                            webhooks.setBinding(nil, for: reaction, in: catalog.store)
+                        } label: {
+                            if boundDestination == nil {
+                                Label("Local Only", systemImage: "checkmark")
+                            } else {
+                                Text("Local Only")
+                            }
+                        }
+                        ForEach(webhooks.destinations) { destination in
+                            Button {
+                                webhooks.setBinding(destination.id, for: reaction, in: catalog.store)
+                            } label: {
+                                let label = destination.hasThreadTarget ? "\(destination.name) (Thread)" : destination.name
+                                if boundDestination?.id == destination.id {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    }
+                }
             } label: {
-                Image(systemName: "folder.badge.gearshape")
-                    .foregroundStyle(
-                        (reaction.writeLayout != .flat || reaction.namingPreset != .standard)
-                            ? Color.accentColor
-                            : Color.secondary
-                    )
+                Image(systemName: "ellipsis.circle")
+                    .foregroundStyle(.secondary)
             }
             .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
-            .help("Configure folder write layout and naming preset for new saves in \(reaction.title)")
-            .accessibilityLabel("Layout and naming for \(reaction.title)")
-            Button {
-                catalog.setArchiveOnly(!reaction.isArchiveOnly, of: reaction)
-            } label: {
-                Image(systemName: reaction.isArchiveOnly ? "archivebox" : "pin.fill")
-                    .foregroundStyle(reaction.isArchiveOnly ? Color.secondary : Color.accentColor)
-            }
-            .buttonStyle(.borderless)
-            .disabled(
-                reaction.isArchiveOnly
-                    ? catalog.buttonReactions.count >= Reaction.maximumCount
-                    : catalog.buttonReactions.count <= 1
-            )
-            .help(
-                reaction.isArchiveOnly
-                    ? "Pin \(reaction.title) to the floating button"
-                    : "Make \(reaction.title) an archive-only bucket (frees a floating button slot)"
-            )
-            .accessibilityLabel(
-                reaction.isArchiveOnly
-                    ? "Pin \(reaction.title) to button"
-                    : "Make \(reaction.title) archive-only"
-            )
+            .help("More options for \(reaction.title)")
+            .accessibilityLabel("More options for \(reaction.title)")
             Button {
                 isConfirmingRemoval = true
             } label: {

@@ -94,6 +94,7 @@ struct HistoryContent: View {
     /// The item the grid is to scroll to, which a key moved the selection to.
     @State var revealedItem: Item.ID?
     @State private var isShowingVisualFilters = false
+    @State private var isShowingActivityPopover = false
     @State var isShowingFilePopover = false
 
     /// How many cells of the given size fit across a grid of the given width.
@@ -317,6 +318,40 @@ struct HistoryContent: View {
             }
         }
         ToolbarItem(placement: .primaryAction) {
+            let retryingCount = history.pendingMediaItemIDs.count
+            Button {
+                isShowingActivityPopover.toggle()
+            } label: {
+                Label(
+                    "Activity",
+                    systemImage: retryingCount > 0 ? "arrow.triangle.2.circlepath.circle.fill" : "clock.arrow.circlepath"
+                )
+            }
+            .help(
+                retryingCount > 0
+                    ? "Show Capture Activity (\(retryingCount) retrying)"
+                    : "Show Capture Activity"
+            )
+            .accessibilityLabel("Capture Activity")
+            .accessibilityValue(retryingCount > 0 ? "\(retryingCount) retrying" : "Idle")
+            .accessibilityIdentifier("history-activity-button")
+            .popover(isPresented: $isShowingActivityPopover, arrowEdge: .bottom) {
+                CaptureActivityView(
+                    history: history,
+                    onRetryNow: { jobID in history.onRetryPendingMedia?(jobID) },
+                    onOpenIncompleteSaves: {
+                        isShowingActivityPopover = false
+                        history.section = .incomplete
+                    },
+                    onRevealInHistory: { itemID in
+                        isShowingActivityPopover = false
+                        history.revealItem(itemID)
+                    }
+                )
+                .frame(width: 440, height: 380)
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
             Button {
                 history.isInspecting.toggle()
                 focus = .grid
@@ -426,6 +461,10 @@ struct HistoryContent: View {
             }
             if history.hasActiveEntityFilter {
                 EntityFilterActiveBar(history: history)
+                Divider()
+            }
+            if history.section == .incomplete && !history.pendingMediaItemIDs.isEmpty {
+                pendingRetriesBar(count: history.pendingMediaItemIDs.count)
                 Divider()
             }
             mainContent
@@ -538,6 +577,32 @@ struct HistoryContent: View {
                 }
             }
         }
+    }
+
+    private func pendingRetriesBar(count: Int) -> some View {
+        let label = count == 1
+            ? "1 save is retrying missing media."
+            : "\(count) saves are retrying missing media."
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            Text(label)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Retry Now") {
+                history.onRetryPendingMedia?(nil)
+            }
+            .controlSize(.small)
+            Button("Activity…") {
+                isShowingActivityPopover = true
+            }
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .accessibilityIdentifier("history-pending-retries-banner")
     }
 
     /// Over the items shown, when one or more mounted external libraries are offline,
