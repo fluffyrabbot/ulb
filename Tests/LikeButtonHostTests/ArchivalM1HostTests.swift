@@ -12,7 +12,7 @@ import Testing
 /// - `PendingMediaQueue` durable Application Support path & legacy Caches migration
 /// - `MediaArchiveCoordinator` bounded backoff on unavailable store
 /// - `ModelContextServer` unreadable reaction count reporting (never collapsing to 0)
-/// - CLI `status` and `inspect` (text + `--json`)
+/// - CLI `status` (with `--detailed` and `--json`) and rejection of removed `inspect`
 /// - `HostState.sitePreservationTiers` with zero host paths
 @Suite struct ArchivalM1HostTests {
     private static let minimalPNG = Data([
@@ -254,7 +254,7 @@ import Testing
         #endif
     }
 
-    @Test func storeCommandStatusAndInspectEmitThreeClassCustodyAndSiteContracts() throws {
+    @Test func storeCommandStatusDetailedEmitsThreeClassCustodyAndRejectsInspect() throws {
         let temporary = try TemporaryStore()
         try temporary.store.establishIdentity()
         let like = try #require(temporary.store.reactions().first)
@@ -291,22 +291,33 @@ import Testing
         #expect(statusText.status == 0, "\(statusText.stderr)")
         #expect(statusText.stdout.contains("Incomplete saves: 1"))
         #expect(statusText.stdout.contains("Reactions:"))
+        #expect(!statusText.stdout.contains("[Canonical & Durable]"))
+        #expect(!statusText.stdout.contains("Site Preservation Contracts:"))
 
-        let inspectText = try runCommand(["inspect"])
-        #expect(inspectText.status == 0, "\(inspectText.stderr)")
-        #expect(inspectText.stdout.contains("[Canonical & Durable]"))
-        #expect(inspectText.stdout.contains("[Durable Local Configuration]"))
-        #expect(inspectText.stdout.contains("[Rebuildable & Disposable]"))
-        #expect(inspectText.stdout.contains("Site Preservation Contracts:"))
+        let statusDetailedText = try runCommand(["status", "--detailed"])
+        #expect(statusDetailedText.status == 0, "\(statusDetailedText.stderr)")
+        #expect(statusDetailedText.stdout.contains("[Canonical & Durable]"))
+        #expect(statusDetailedText.stdout.contains("[Durable Local Configuration]"))
+        #expect(statusDetailedText.stdout.contains("[Rebuildable & Disposable]"))
+        #expect(statusDetailedText.stdout.contains("Site Preservation Contracts:"))
+        #expect(statusDetailedText.stdout.contains(" -> \(temporary.store.folder(of: like).nativePath)"))
 
-        let inspectJSON = try runCommand(["inspect", "--json"])
-        #expect(inspectJSON.status == 0, "\(inspectJSON.stderr)")
-        let report = try JSONDecoder().decode(StoreCustodyReport.self, from: Data(inspectJSON.stdout.utf8))
-        #expect(report.totalItems == 1)
-        #expect(report.incompleteItemCount == 1)
-        #expect(report.siteContracts.count == ExternalReaction.Site.allCases.count)
-        let classes = Set(report.locations.map(\.custodyClass))
-        #expect(classes == [.canonicalDurable, .durableConfiguration, .rebuildableDisposable])
+        for jsonArgs in [["status", "--detailed", "--json"], ["status", "--json"]] {
+            let statusJSON = try runCommand(jsonArgs)
+            #expect(statusJSON.status == 0, "\(statusJSON.stderr)")
+            let report = try JSONDecoder().decode(StoreCustodyReport.self, from: Data(statusJSON.stdout.utf8))
+            #expect(report.totalItems == 1)
+            #expect(report.incompleteItemCount == 1)
+            #expect(report.siteContracts.count == ExternalReaction.Site.allCases.count)
+            let classes = Set(report.locations.map(\.custodyClass))
+            #expect(classes == [.canonicalDurable, .durableConfiguration, .rebuildableDisposable])
+        }
+
+        #expect(!StoreCommand.isNamed(in: ["like-button-host", "inspect"]))
+        #expect(!StoreCommand.usage().contains("  like-button-host inspect "))
+        let removedInspect = try runCommand(["inspect"])
+        #expect(removedInspect.status == 64)
+        #expect(removedInspect.stdout.isEmpty)
     }
 
     @Test func listReactionsHostStateCarriesSitePreservationTiersWithoutHostPaths() async throws {

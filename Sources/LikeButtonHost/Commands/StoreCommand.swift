@@ -26,7 +26,6 @@ package enum StoreCommand {
     package static let shareStorageName = "share-storage"
     package static let searchName = "search"
     package static let statusName = "status"
-    package static let inspectName = "inspect"
     package static let verifyName = "verify"
     package static let doctorName = "doctor"
 
@@ -36,7 +35,6 @@ package enum StoreCommand {
         shareStorageName,
         searchName,
         statusName,
-        inspectName,
         verifyName,
         doctorName,
     ]
@@ -85,7 +83,7 @@ package enum StoreCommand {
             3 (Invalid/malformed manifest).
           \(programName) serve-mcp [--pack <name>] [--http [--port <port>]] [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
-            output (read-only). Add --pack <name> for a deny-by-default Pro v2 Context Pack
+            output (read-only). Add --pack <name> for a deny-by-default Pro Context Pack
             or --http [--port <port>] for the 127.0.0.1 Bearer-authenticated Streamable HTTP server.
           \(programName) share-storage [--store <folder>]
             Makes saved files that hold the same bytes share their storage, where the
@@ -93,11 +91,10 @@ package enum StoreCommand {
           \(programName) search [<query>...] [--semantic] [--reaction <id-or-title>] [--site <host>] [--kind <kind>] [--application <name>] [--since <YYYY-MM-DD|ISO8601>] [--until <YYYY-MM-DD|ISO8601>] [--products] [--max-price <amount>] [--snapshots] [--color <#RRGGBB>] [--scene <label>] [--aspect <portrait|square|landscape>] [--min-width <px>] [--min-height <px>] [--entity-kind <kind>] [--entity <value>] [--limit <N>] [--jsonl | --markdown] [--store <folder>]
             Searches saved items (including OCR and extracted link text when indexed) and
             writes matching records as JSON Lines (default) or Markdown on standard output.
-          \(programName) status [--json] [--store <folder>]
+          \(programName) status [--detailed] [--json] [--store <folder>]
             Reports store path, StoreID, reaction counts (explicitly flagging unreadable folders),
             local vs. cloud-evicted counts, incomplete saves, pending media jobs, and provenance health.
-          \(programName) inspect [--json] [--store <folder>]
-            Reports full three-class storage custody (canonical folders, durable configuration,
+            Add --detailed for full three-class storage custody (canonical folders, durable configuration,
             rebuildable caches), per-site preservation contracts, and folder-level health.
           \(programName) doctor [--json] [--store <folder>]
             Runs privacy-safe local self-diagnostics across archive folders, mounted libraries,
@@ -248,17 +245,6 @@ package enum StoreCommand {
             )
         case statusName:
             return runCustodyCommand(
-                detailed: false,
-                options: options,
-                usage: usage,
-                rootBindingStore: rootBindingStore,
-                storeDirectory: storeDirectory,
-                output: output,
-                errorOutput: errorOutput
-            )
-        case inspectName:
-            return runCustodyCommand(
-                detailed: true,
                 options: options,
                 usage: usage,
                 rootBindingStore: rootBindingStore,
@@ -290,6 +276,60 @@ package enum StoreCommand {
         }
     }
 
+    private struct OptionCursor {
+        let options: [String]
+        var index = 0
+        var storeOverride: URL?
+
+        mutating func next() -> String? {
+            guard index < options.count else { return nil }
+            defer { index += 1 }
+            return options[index]
+        }
+
+        mutating func nextValue(for flag: String) throws -> String {
+            guard index < options.count, !options[index].isEmpty else {
+                throw StoreCommandUsageError(message: "\(flag) requires a value.")
+            }
+            defer { index += 1 }
+            return options[index]
+        }
+
+        mutating func peekOptionalPath() -> String? {
+            guard index < options.count else { return nil }
+            let candidate = options[index]
+            guard !candidate.hasPrefix("-") || candidate == "-" else { return nil }
+            index += 1
+            return candidate
+        }
+
+        mutating func consumeStoreOverride() throws {
+            guard storeOverride == nil else {
+                throw StoreCommandUsageError(message: "Specify \(storeOption) at most once.")
+            }
+            let path = try nextValue(for: storeOption)
+            storeOverride = URL(fileURLWithPath: path, isDirectory: true)
+        }
+    }
+
+    private static func parseSimpleOptions(
+        _ options: [String],
+        allowedFlags: Set<String> = []
+    ) throws -> (flags: Set<String>, storeOverride: URL?) {
+        var cursor = OptionCursor(options: options)
+        var flags: Set<String> = []
+        while let token = cursor.next() {
+            if token == storeOption {
+                try cursor.consumeStoreOverride()
+            } else if allowedFlags.contains(token) {
+                flags.insert(token)
+            } else {
+                throw StoreCommandUsageError(message: "Unknown option '\(token)'.")
+            }
+        }
+        return (flags, cursor.storeOverride)
+    }
+
     private static func runExport(
         options: [String],
         usage: String,
@@ -299,52 +339,38 @@ package enum StoreCommand {
         output: FileHandle,
         errorOutput: FileHandle
     ) -> Int32 {
-        var explicitStore: URL?
+        var cursor = OptionCursor(options: options)
         var manifestMode = false
         var manifestOutputPath: String?
         var includeMountedRoots = true
         var incompleteOnly = false
         var linkOnly = false
         var siteFilter: String?
-        var index = 0
-        while index < options.count {
-            let token = options[index]
-            if token == storeOption {
-                guard index + 1 < options.count, !options[index + 1].isEmpty, explicitStore == nil else {
-                    writeError("Usage:\n\(usage)", to: errorOutput)
-                    return 64
+        do {
+            while let token = cursor.next() {
+                switch token {
+                case storeOption:
+                    try cursor.consumeStoreOverride()
+                case "--manifest":
+                    manifestMode = true
+                    manifestOutputPath = cursor.peekOptionalPath()
+                case "--primary-only":
+                    includeMountedRoots = false
+                case "--incomplete":
+                    incompleteOnly = true
+                case "--link-only":
+                    linkOnly = true
+                case "--site":
+                    siteFilter = try cursor.nextValue(for: token)
+                default:
+                    throw StoreCommandUsageError(message: "Unknown option '\(token)'.")
                 }
-                explicitStore = URL(fileURLWithPath: options[index + 1], isDirectory: true)
-                index += 2
-            } else if token == "--manifest" {
-                manifestMode = true
-                if index + 1 < options.count, !options[index + 1].hasPrefix("-") || options[index + 1] == "-" {
-                    manifestOutputPath = options[index + 1]
-                    index += 2
-                } else {
-                    index += 1
-                }
-            } else if token == "--primary-only" {
-                includeMountedRoots = false
-                index += 1
-            } else if token == "--incomplete" {
-                incompleteOnly = true
-                index += 1
-            } else if token == "--link-only" {
-                linkOnly = true
-                index += 1
-            } else if token == "--site" {
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
-                    writeError("Usage:\n\(usage)", to: errorOutput)
-                    return 64
-                }
-                siteFilter = options[index + 1]
-                index += 2
-            } else {
-                writeError("Usage:\n\(usage)", to: errorOutput)
-                return 64
             }
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage)", to: errorOutput)
+            return 64
         }
+        let explicitStore = cursor.storeOverride
         if manifestMode && (incompleteOnly || linkOnly || siteFilter != nil) {
             writeError("Export filters (--incomplete, --link-only, --site) cannot be combined with --manifest.", to: errorOutput)
             return 64
@@ -454,30 +480,28 @@ package enum StoreCommand {
         output: FileHandle,
         errorOutput: FileHandle
     ) -> Int32 {
-        var explicitStore: URL?
+        var cursor = OptionCursor(options: options)
         var manifestPath: String?
         var asJSON = false
-        var index = 0
-        while index < options.count {
-            let token = options[index]
-            if token == storeOption {
-                guard index + 1 < options.count, !options[index + 1].isEmpty, explicitStore == nil else {
-                    writeError("Usage:\n\(usage)", to: errorOutput)
-                    return 64
+        do {
+            while let token = cursor.next() {
+                switch token {
+                case storeOption:
+                    try cursor.consumeStoreOverride()
+                case "--json":
+                    asJSON = true
+                default:
+                    guard manifestPath == nil, !token.hasPrefix("-") || token == "-" else {
+                        throw StoreCommandUsageError(message: "Unknown option '\(token)'.")
+                    }
+                    manifestPath = token
                 }
-                explicitStore = URL(fileURLWithPath: options[index + 1], isDirectory: true)
-                index += 2
-            } else if token == "--json" {
-                asJSON = true
-                index += 1
-            } else if manifestPath == nil, (!token.hasPrefix("-") || token == "-") {
-                manifestPath = token
-                index += 1
-            } else {
-                writeError("Usage:\n\(usage)", to: errorOutput)
-                return 64
             }
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage)", to: errorOutput)
+            return 64
         }
+        let explicitStore = cursor.storeOverride
         guard let manifestPath else {
             writeError("Usage:\n\(usage)", to: errorOutput)
             return 64
@@ -545,13 +569,10 @@ package enum StoreCommand {
         errorOutput: FileHandle
     ) -> Int32 {
         let explicitStore: URL?
-        switch options.count {
-        case 0:
-            explicitStore = nil
-        case 2 where options[0] == storeOption && !options[1].isEmpty:
-            explicitStore = URL(fileURLWithPath: options[1], isDirectory: true)
-        default:
-            writeError("Usage:\n\(usage)", to: errorOutput)
+        do {
+            explicitStore = try parseSimpleOptions(options).storeOverride
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage)", to: errorOutput)
             return 64
         }
         guard let itemStore = openReadyStore(
@@ -583,47 +604,34 @@ package enum StoreCommand {
         output: FileHandle,
         errorOutput: FileHandle
     ) -> Int32 {
+        var cursor = OptionCursor(options: options)
         var packName: String?
         var useHTTP = false
         var httpPort: UInt16 = WarmMCPServerConfiguration.defaultPort
-        var storeOverride: URL?
-        var index = 0
-
-        while index < options.count {
-            let token = options[index]
-            switch token {
-            case "--pack":
-                guard index + 1 < options.count, !options[index + 1].isEmpty else {
-                    writeError("--pack requires a Context Pack name.\nUsage:\n\(usage)", to: errorOutput)
-                    return 64
+        do {
+            while let token = cursor.next() {
+                switch token {
+                case "--pack":
+                    packName = try cursor.nextValue(for: token)
+                case "--http":
+                    useHTTP = true
+                case "--port":
+                    let raw = try cursor.nextValue(for: token)
+                    guard let parsed = UInt16(raw), parsed >= 1024 else {
+                        throw StoreCommandUsageError(message: "--port requires an unprivileged TCP port (1024-65535).")
+                    }
+                    httpPort = parsed
+                case storeOption:
+                    try cursor.consumeStoreOverride()
+                default:
+                    throw StoreCommandUsageError(message: "Unknown option '\(token)'.")
                 }
-                packName = options[index + 1]
-                index += 2
-            case "--http":
-                useHTTP = true
-                index += 1
-            case "--port":
-                guard index + 1 < options.count,
-                      let parsed = UInt16(options[index + 1]),
-                      parsed >= 1024
-                else {
-                    writeError("--port requires an unprivileged TCP port (1024-65535).\nUsage:\n\(usage)", to: errorOutput)
-                    return 64
-                }
-                httpPort = parsed
-                index += 2
-            case storeOption:
-                guard index + 1 < options.count, !options[index + 1].isEmpty, storeOverride == nil else {
-                    writeError("\(storeOption) requires a folder path.", to: errorOutput)
-                    return 64
-                }
-                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
-                index += 2
-            default:
-                writeError("Usage:\n\(usage)", to: errorOutput)
-                return 64
             }
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage)", to: errorOutput)
+            return 64
         }
+        let storeOverride = cursor.storeOverride
 
         let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
         if let storeOverride {
@@ -641,7 +649,7 @@ package enum StoreCommand {
 
         if useHTTP {
             guard capabilities.contextPacks.isAvailable else {
-                writeError("The warm localhost HTTP MCP server requires an active Pro v2 license.", to: errorOutput)
+                writeError("The warm localhost HTTP MCP server requires an active Pro license.", to: errorOutput)
                 return 1
             }
             let server = LocalhostMCPServer(
@@ -666,7 +674,7 @@ package enum StoreCommand {
         var boundPackDisplayName: String?
         if let packName {
             guard capabilities.contextPacks.isAvailable else {
-                writeError("Scoped MCP Context Packs require an active Pro v2 license.", to: errorOutput)
+                writeError("Scoped MCP Context Packs require an active Pro license.", to: errorOutput)
                 return 1
             }
             guard let pack = capabilities.contextPacks.contextPack(named: packName) else {
@@ -745,111 +753,97 @@ package enum StoreCommand {
 
     private static func parseSearchArguments(_ options: [String]) throws -> SearchArguments {
         var parsed = SearchArguments()
+        var cursor = OptionCursor(options: options)
         var formatSpecified = false
         var positionalOnly = false
-        var index = 0
 
-        func nextValue(for flag: String) throws -> String {
-            guard index + 1 < options.count, !options[index + 1].isEmpty else {
-                throw StoreCommandUsageError(message: "\(flag) requires a value.")
-            }
-            index += 2
-            return options[index - 1]
-        }
-
-        while index < options.count {
-            let token = options[index]
+        while let token = cursor.next() {
             if positionalOnly {
                 parsed.words.append(contentsOf: token.split(whereSeparator: \.isWhitespace).map(String.init))
-                index += 1
                 continue
             }
             if token == "--" {
                 positionalOnly = true
-                index += 1
                 continue
             }
             switch token {
             case "--semantic":
                 parsed.semantic = true
-                index += 1
             case "--reaction":
-                parsed.reaction = try nextValue(for: token)
+                parsed.reaction = try cursor.nextValue(for: token)
             case "--site":
-                parsed.site = try nextValue(for: token)
+                parsed.site = try cursor.nextValue(for: token)
             case "--kind":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let kind = ItemKind(name: raw.lowercased()) else {
                     let valid = ItemKind.allCases.map(\.name).joined(separator: ", ")
                     throw StoreCommandUsageError(message: "Unknown kind '\(raw)'; expected one of: \(valid).")
                 }
                 parsed.kind = kind
             case "--application":
-                parsed.application = try nextValue(for: token)
+                parsed.application = try cursor.nextValue(for: token)
             case "--since":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 parsed.since = try parseDate(raw, endOfDay: false)
             case "--until":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 parsed.until = try parseDate(raw, endOfDay: true)
             case "--products":
                 parsed.productsOnly = true
-                index += 1
             case "--max-price":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let amount = ProductSnapshot.parsePriceAmount(raw) else {
                     throw StoreCommandUsageError(message: "Invalid price '\(raw)' for --max-price.")
                 }
                 parsed.maximumPriceAmount = amount
             case "--snapshots":
                 parsed.offlineSnapshotsOnly = true
-                index += 1
             case "--color":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let normalized = ColorSwatch.normalizeHex(raw) else {
                     throw StoreCommandUsageError(message: "Invalid hex color '\(raw)' for --color; expected #RRGGBB.")
                 }
                 parsed.visualFilter.targetColorHex = normalized
             case "--scene":
-                let raw = try nextValue(for: token).trimmingCharacters(in: .whitespacesAndNewlines)
+                let raw = try cursor.nextValue(for: token).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !raw.isEmpty else {
                     throw StoreCommandUsageError(message: "--scene requires a non-empty label.")
                 }
                 parsed.visualFilter.sceneLabel = raw
             case "--aspect":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let aspect = AspectRatioCategory(rawValue: raw.lowercased()) else {
                     let valid = AspectRatioCategory.allCases.map(\.rawValue).joined(separator: ", ")
                     throw StoreCommandUsageError(message: "Unknown aspect '\(raw)'; expected one of: \(valid).")
                 }
                 parsed.visualFilter.aspectRatio = aspect
             case "--min-width":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let width = Int(raw), width > 0 else {
                     throw StoreCommandUsageError(message: "--min-width must be a positive whole number of pixels.")
                 }
                 parsed.visualFilter.minimumPixelWidth = width
             case "--min-height":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let height = Int(raw), height > 0 else {
                     throw StoreCommandUsageError(message: "--min-height must be a positive whole number of pixels.")
                 }
                 parsed.visualFilter.minimumPixelHeight = height
             case "--entity-kind":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let entityKind = EntityKind(rawValue: raw.lowercased()) else {
                     let valid = EntityKind.allCases.map(\.rawValue).joined(separator: ", ")
                     throw StoreCommandUsageError(message: "Unknown entity kind '\(raw)'; expected one of: \(valid).")
                 }
                 parsed.entityFilter.kind = entityKind
             case "--entity":
-                let raw = try nextValue(for: token).trimmingCharacters(in: .whitespacesAndNewlines)
+                let raw = try cursor.nextValue(for: token).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !raw.isEmpty else {
                     throw StoreCommandUsageError(message: "--entity requires a non-empty value.")
                 }
                 parsed.entityFilter.value = raw
             case "--limit":
-                let raw = try nextValue(for: token)
+                let raw = try cursor.nextValue(for: token)
                 guard let limit = Int(raw), (1...1000).contains(limit) else {
                     throw StoreCommandUsageError(message: "--limit must be a whole number between 1 and 1000.")
                 }
@@ -860,28 +854,22 @@ package enum StoreCommand {
                 }
                 parsed.format = .jsonl
                 formatSpecified = true
-                index += 1
             case "--markdown":
                 if formatSpecified && parsed.format != .markdown {
                     throw StoreCommandUsageError(message: "Specify either --jsonl or --markdown, not both.")
                 }
                 parsed.format = .markdown
                 formatSpecified = true
-                index += 1
             case storeOption:
-                guard parsed.storeOverride == nil else {
-                    throw StoreCommandUsageError(message: "Specify \(storeOption) at most once.")
-                }
-                let raw = try nextValue(for: token)
-                parsed.storeOverride = URL(fileURLWithPath: raw, isDirectory: true)
+                try cursor.consumeStoreOverride()
             default:
                 if token.hasPrefix("-") {
                     throw StoreCommandUsageError(message: "Unknown option '\(token)'.")
                 }
                 parsed.words.append(contentsOf: token.split(whereSeparator: \.isWhitespace).map(String.init))
-                index += 1
             }
         }
+        parsed.storeOverride = cursor.storeOverride
 
         if parsed.semantic && parsed.words.isEmpty {
             throw StoreCommandUsageError(message: "--semantic requires a search query.")
@@ -911,11 +899,11 @@ package enum StoreCommand {
             return 1
         }
         if !parsed.visualFilter.isEmpty && !capabilities.semantic.isVisualIntelligenceAvailable {
-            writeError("Visual filters (--color, --scene, --aspect, --min-width, --min-height) require an active Pro v2 license.", to: errorOutput)
+            writeError("Visual filters (--color, --scene, --aspect, --min-width, --min-height) require an active Pro license.", to: errorOutput)
             return 1
         }
         if !parsed.entityFilter.isEmpty && !capabilities.entities.isAvailable {
-            writeError("Entity filters (--entity-kind, --entity) require an active Pro v2 license.", to: errorOutput)
+            writeError("Entity filters (--entity-kind, --entity) require an active Pro license.", to: errorOutput)
             return 1
         }
 
@@ -1030,7 +1018,7 @@ package enum StoreCommand {
         }
     }
 
-    // MARK: - Status & Inspect Commands
+    // MARK: - Status & Doctor Commands
 
     private static let prettyJSONEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -1039,7 +1027,6 @@ package enum StoreCommand {
     }()
 
     private static func runCustodyCommand(
-        detailed: Bool,
         options: [String],
         usage: String,
         rootBindingStore: RootBindingStore?,
@@ -1047,27 +1034,16 @@ package enum StoreCommand {
         output: FileHandle,
         errorOutput: FileHandle
     ) -> Int32 {
-        var asJSON = false
-        var storeOverride: URL?
-        var index = 0
-        while index < options.count {
-            let token = options[index]
-            switch token {
-            case "--json":
-                asJSON = true
-                index += 1
-            case storeOption:
-                guard index + 1 < options.count, !options[index + 1].isEmpty, storeOverride == nil else {
-                    writeError("\(storeOption) requires a folder path.\nUsage:\n\(usage)", to: errorOutput)
-                    return 64
-                }
-                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
-                index += 2
-            default:
-                writeError("Usage:\n\(usage)", to: errorOutput)
-                return 64
-            }
+        let parsed: (flags: Set<String>, storeOverride: URL?)
+        do {
+            parsed = try parseSimpleOptions(options, allowedFlags: ["--detailed", "--json"])
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage)", to: errorOutput)
+            return 64
         }
+        let detailed = parsed.flags.contains("--detailed")
+        let asJSON = parsed.flags.contains("--json")
+        let storeOverride = parsed.storeOverride
 
         guard let itemStore = openReadyStore(
             override: storeOverride,
@@ -1102,27 +1078,15 @@ package enum StoreCommand {
         output: FileHandle,
         errorOutput: FileHandle
     ) -> Int32 {
-        var asJSON = false
-        var storeOverride: URL?
-        var index = 0
-        while index < options.count {
-            let token = options[index]
-            switch token {
-            case "--json":
-                asJSON = true
-                index += 1
-            case storeOption:
-                guard index + 1 < options.count, !options[index + 1].isEmpty, storeOverride == nil else {
-                    writeError("\(storeOption) requires a folder path.\nUsage:\n\(usage)", to: errorOutput)
-                    return 64
-                }
-                storeOverride = URL(fileURLWithPath: options[index + 1], isDirectory: true)
-                index += 2
-            default:
-                writeError("Usage:\n\(usage)", to: errorOutput)
-                return 64
-            }
+        let parsed: (flags: Set<String>, storeOverride: URL?)
+        do {
+            parsed = try parseSimpleOptions(options, allowedFlags: ["--json"])
+        } catch {
+            writeError("\(error.localizedDescription)\nUsage:\n\(usage)", to: errorOutput)
+            return 64
         }
+        let asJSON = parsed.flags.contains("--json")
+        let storeOverride = parsed.storeOverride
 
         let location: @Sendable () throws -> (directory: URL, isMissing: Bool)
         if let storeOverride {

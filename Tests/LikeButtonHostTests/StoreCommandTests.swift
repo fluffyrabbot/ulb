@@ -43,11 +43,11 @@ import Testing
     }
 
     @Test func explicitStoreDirectoryExtractsStoreFlagAcrossMultiOptionInvocations() {
-        for command in ["export", "serve-mcp", "share-storage", "search"] {
+        for command in ["export", "serve-mcp", "share-storage", "search", "status", "verify", "doctor"] {
             #expect(StoreCommand.isNamed(in: ["like-button-host", command]))
         }
-        // A command a private build adds is none of the program's own.
-        for command in ["related", "ocr", "transcript", "entities", "health", "digest", "rules", "export-markdown"] {
+        // Removed and private-build commands are none of the program's own.
+        for command in ["inspect", "replicate", "related", "ocr", "transcript", "entities", "health", "digest", "rules", "export-markdown"] {
             #expect(!StoreCommand.isNamed(in: ["like-button-host", command]))
             #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", command, "--store", "/tmp/custom-vault"]) == nil)
         }
@@ -57,11 +57,45 @@ import Testing
             "--aspect", "landscape", "--min-width", "1920", "--site", "example.com", "--store", "/tmp/custom-vault", "--limit", "5",
         ])
         #expect(extracted == URL(fileURLWithPath: "/tmp/custom-vault", isDirectory: true))
+        #expect(
+            StoreCommand.explicitStoreDirectory(in: ["like-button-host", "status", "--detailed", "--store", "/tmp/custom-vault"])
+                == URL(fileURLWithPath: "/tmp/custom-vault", isDirectory: true)
+        )
 
-        // Ignores `--store` when it appears as the value of another flag or after `--`.
+        // Ignores `--store` when it appears as the value of another flag, after `--`, missing value, or duplicated.
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--site", "--store", "needle"]) == nil)
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--scene", "--store", "needle"]) == nil)
         #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "search", "--", "--store", "/tmp/nope"]) == nil)
+        #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "status", "--store"]) == nil)
+        #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "status", "--store", ""]) == nil)
+        #expect(StoreCommand.explicitStoreDirectory(in: ["like-button-host", "status", "--store", "/tmp/a", "--store", "/tmp/b"]) == nil)
+    }
+
+    @Test func storeOptionRejectsMissingEmptyAndDuplicateValuesAcrossSubcommands() throws {
+        let temporary = try TemporaryStore()
+        let root = temporary.store.rootDirectory.path(percentEncoded: false)
+        let manifest = temporary.directory.appending(path: "manifest.json").path(percentEncoded: false)
+        let subcommands: [[String]] = [
+            ["status"],
+            ["status", "--detailed"],
+            ["doctor"],
+            ["share-storage"],
+            ["export"],
+            ["verify", manifest],
+            ["serve-mcp"],
+            ["search", "needle"],
+        ]
+        for subcommand in subcommands {
+            let cases: [[String]] = [
+                subcommand + ["--store"],
+                subcommand + ["--store", ""],
+                subcommand + ["--store", root, "--store", root],
+            ]
+            for args in cases {
+                let result = try runCommand(["like-button-host"] + args, defaultStore: temporary.store.rootDirectory)
+                #expect(result.status == 64, "Expected exit 64 for \(args), got \(result.status)")
+            }
+        }
     }
 
     @Test func additionalCommandIsNamedDescribedGivenItsStoreAndRun() throws {
@@ -179,7 +213,8 @@ import Testing
             defaultStore: store.rootDirectory
         )
         #expect(v1Denied.status == 1)
-        #expect(v1Denied.stderr.contains("Pro v2"))
+        #expect(v1Denied.stderr.contains("active Pro license"))
+        #expect(!v1Denied.stderr.contains("Pro v2"))
 
         // v2 Pro key filters accurately by color, scene, aspect ratio, and pixel dimensions without requiring --semantic.
         let v2Capabilities = ProCapabilities(
@@ -366,7 +401,8 @@ import Testing
             defaultStore: store.rootDirectory
         )
         #expect(gatedSearch.status == 1)
-        #expect(gatedSearch.stderr.contains("Pro v2"))
+        #expect(gatedSearch.stderr.contains("active Pro license"))
+        #expect(!gatedSearch.stderr.contains("Pro v2"))
 
         // Invalid --entity-kind returns usage exit 64.
         let badKind = try runCommand(

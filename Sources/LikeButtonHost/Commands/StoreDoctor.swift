@@ -145,7 +145,6 @@ public enum StoreDoctor: Sendable {
             receiptLog: receiptLog,
             environment: environment,
             preloadedSnapshot: snapshot,
-            bindingStore: resolvedBindings,
             preloadedQueueSnapshot: queueSnapshot
         )
 
@@ -198,7 +197,7 @@ public enum StoreDoctor: Sendable {
                     title: "External Library Folders",
                     severity: .error,
                     summary: "\(failing.count) of \(max(libraries.count, mountedCoverages.count)) mounted libraries unavailable or blocked: \(details).",
-                    remediation: "Reconnect the external drive or detach stale library mounts in Settings -> General -> Storage & Custody."
+                    remediation: "Reconnect the external drive or detach stale library mounts in Settings -> Storage & Custody."
                 ))
             } else if !truncated.isEmpty {
                 let details = truncated.map { "\($0.bindingID?.rawValue ?? "mounted") (truncated)" }.joined(separator: ", ")
@@ -227,7 +226,7 @@ public enum StoreDoctor: Sendable {
                 title: "Pending & Incomplete Media",
                 severity: .warning,
                 summary: "\(custody.incompleteItemCount) incomplete items, \(custody.pendingMediaJobCount) queued retries, \(custody.givenUpMediaJobCount) failed retries.",
-                remediation: "Open History -> Incomplete or Capture Activity to inspect or force retry on failed media downloads."
+                remediation: "Open History -> Incomplete or Activity to inspect or force retry on failed media downloads."
             ))
         } else if custody.pendingMediaJobCount > 0 {
             checks.append(DoctorCheck(

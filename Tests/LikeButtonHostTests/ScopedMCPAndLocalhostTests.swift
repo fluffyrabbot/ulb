@@ -601,7 +601,8 @@ import Glibc
         try stderrPipe.fileHandleForWriting.close()
         let packErr = String(decoding: try stderrPipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
         #expect(statusPack == 1)
-        #expect(packErr.contains("Pro v2"))
+        #expect(packErr.contains("active Pro license"))
+        #expect(!packErr.contains("Pro v2"))
 
         let httpErrPipe = Pipe()
         let statusHTTP = StoreCommand.run(
@@ -615,7 +616,8 @@ import Glibc
         try httpErrPipe.fileHandleForWriting.close()
         let httpErr = String(decoding: try httpErrPipe.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
         #expect(statusHTTP == 1)
-        #expect(httpErr.contains("Pro v2"))
+        #expect(httpErr.contains("active Pro license"))
+        #expect(!httpErr.contains("Pro v2"))
 
         // Verify explicitStoreDirectory works alongside --pack and --port.
         #expect(StoreCommand.explicitStoreDirectory(

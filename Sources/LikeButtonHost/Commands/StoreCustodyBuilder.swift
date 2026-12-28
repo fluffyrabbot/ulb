@@ -14,7 +14,6 @@ package enum StoreCustodyBuilder {
         receiptLog: CaptureReceiptLog? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         preloadedSnapshot: StoreSnapshot? = nil,
-        bindingStore: RootBindingStore? = nil,
         preloadedQueueSnapshot: (active: [PendingMediaJob], givenUp: [PendingMediaJob])? = nil
     ) -> StoreCustodyReport {
         let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
@@ -35,7 +34,7 @@ package enum StoreCustodyBuilder {
             item.hasIncompleteMedia || queuedItemIDs.contains(item.id)
         }
 
-        // Compute per-reaction counts in memory from `snapshot.items` so status/inspect/doctor
+        // Compute per-reaction counts in memory from `snapshot.items` so status/doctor
         // never re-walk every primary folder and mounted library tree a second time.
         var itemCountsByReaction: [ReactionID: Int] = [:]
         for item in snapshot.items {
