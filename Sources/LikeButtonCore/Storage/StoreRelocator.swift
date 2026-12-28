@@ -19,9 +19,9 @@ public enum StoreFolderContents: Equatable, Sendable {
               let names = try? fileManager.contentsOfDirectory(atPath: folder.nativePath) else { return .other }
         let entries = fileManager.visibleDirectoryEntries(of: folder)
             .filter { !$0.url.lastPathComponent.hasPrefix(".") }
-        let store = ItemStore(rootDirectory: folder)
-        if (try? fileManager.attributesOfItem(atPath: store.reactionOrderFile.nativePath)[.type] as? FileAttributeType) == .typeRegular
-            || FileAvailability.hasCloudPlaceholder(for: store.reactionOrderFile)
+        let reactionOrderFile = folder.appending(path: ReactionRepository.reactionOrderFileName, directoryHint: .notDirectory)
+        if (try? fileManager.attributesOfItem(atPath: reactionOrderFile.nativePath)[.type] as? FileAttributeType) == .typeRegular
+            || FileAvailability.hasCloudPlaceholder(for: reactionOrderFile)
         {
             return .store
         }

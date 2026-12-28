@@ -10,16 +10,30 @@ public struct ImportDeduplicator: Sendable {
     ]
 
     private var seenExternalKeys: [ExternalReaction: Set<String>] = [:]
+    private var seenBlueskyRkeys: [ExternalReaction: Set<String>] = [:]
     private var seenCanonicalURLs: Set<String> = []
     private var seenDeduplicationKeys: Set<String> = []
 
     public init(store: ItemStore) throws {
         for item in try store.items() {
             if let recorded = ExternalReaction.recordedSubject(of: item) {
-                seenExternalKeys[recorded.reaction, default: []].insert(recorded.subject.key)
+                recordExternal(recorded.reaction, key: recorded.subject.key)
             }
             recordURLs(from: item)
         }
+    }
+
+    private mutating func recordExternal(_ reaction: ExternalReaction, key: String) {
+        seenExternalKeys[reaction, default: []].insert(key)
+        if reaction.site == .bluesky, let rkey = Self.blueskyRkey(of: key) {
+            seenBlueskyRkeys[reaction, default: []].insert(rkey)
+        }
+    }
+
+    private static func blueskyRkey(of key: String) -> String? {
+        guard let slash = key.lastIndex(of: "/") else { return nil }
+        let suffix = key[key.index(after: slash)...]
+        return suffix.isEmpty ? nil : String(suffix)
     }
 
     private mutating func recordURLs(from item: Item) {
@@ -45,8 +59,11 @@ public struct ImportDeduplicator: Sendable {
         if let external = entry.external {
             guard let keys = seenExternalKeys[external.reaction] else { return false }
             if keys.contains(external.subject.key) { return true }
-            if external.reaction.site == .bluesky {
-                return keys.contains { external.reaction.matchesSubjectKey($0, external.subject.key) }
+            if external.reaction.site == .bluesky,
+               let rkey = Self.blueskyRkey(of: external.subject.key),
+               seenBlueskyRkeys[external.reaction]?.contains(rkey) == true
+            {
+                return true
             }
             return false
         }
@@ -71,7 +88,7 @@ public struct ImportDeduplicator: Sendable {
 
     public mutating func markImported(_ entry: ImportedEntry) {
         if let external = entry.external {
-            seenExternalKeys[external.reaction, default: []].insert(external.subject.key)
+            recordExternal(external.reaction, key: external.subject.key)
         } else {
             if let key = entry.deduplicationKey {
                 seenDeduplicationKeys.insert(key)

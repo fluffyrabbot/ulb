@@ -139,16 +139,21 @@ package struct ReactionRepository: Sendable {
     }
 
     func reactionFolders() -> [URL] {
+        reactionFoldersWithDisplay().map(\.folder)
+    }
+
+    private func reactionFoldersWithDisplay() -> [(folder: URL, display: ReactionDisplayStatus)] {
         FileManager.default.visibleDirectoryEntries(of: rootDirectory)
             .filter { !$0.url.lastPathComponent.hasPrefix(".") && $0.isDirectory && !$0.isPackage }
             .map(\.url)
-            .filter { folder in
-                if case .loaded(let display) = loadDisplayRecord(of: folder), display.detached == true {
-                    return false
+            .compactMap { folder -> (folder: URL, display: ReactionDisplayStatus)? in
+                let display = loadDisplayRecord(of: folder)
+                if case .loaded(let record) = display, record.detached == true {
+                    return nil
                 }
-                return true
+                return (folder, display)
             }
-            .sorted { Self.isOrderedBefore($0.lastPathComponent, $1.lastPathComponent) }
+            .sorted { Self.isOrderedBefore($0.folder.lastPathComponent, $1.folder.lastPathComponent) }
     }
 
     static func isOrderedBefore(_ one: String, _ other: String) -> Bool {
@@ -162,13 +167,13 @@ package struct ReactionRepository: Sendable {
     }
 
     private func reactionsWithRecordStatus() -> (reactions: [Reaction], needsRecordWrite: Bool) {
-        let folders = reactionFolders()
+        let folders = reactionFoldersWithDisplay()
         var used = Set<ReactionID>()
         var needsRecordWrite = false
         var records: [StoreCodec.ReactionRecord?] = []
         records.reserveCapacity(folders.count)
-        for folder in folders {
-            switch loadReactionRecord(of: folder) {
+        for entry in folders {
+            switch loadReactionRecord(of: entry.folder) {
             case .loaded(let record):
                 if used.contains(record.id) {
                     needsRecordWrite = true
@@ -186,8 +191,8 @@ package struct ReactionRepository: Sendable {
         }
         var reactions: [Reaction] = []
         reactions.reserveCapacity(folders.count)
-        for (folder, record) in zip(folders, records) {
-            let name = folder.lastPathComponent
+        for (entry, record) in zip(folders, records) {
+            let name = entry.folder.lastPathComponent
             let (emoji, title) = Reaction.parse(folderName: name)
             let identifier = record?.id ?? UniqueNameAllocator.reactionIdentifier(title: title, used: &used)
             let isDetachOnly: Bool
@@ -195,7 +200,7 @@ package struct ReactionRepository: Sendable {
             let writeLayout: BucketWriteLayout
             let readsRecursively: Bool
             let namingPreset: BucketNamingPreset
-            switch loadDisplayRecord(of: folder) {
+            switch entry.display {
             case .loaded(let display):
                 isDetachOnly = display.detachOnly == true
                 isArchiveOnly = display.archiveOnly == true
@@ -221,7 +226,7 @@ package struct ReactionRepository: Sendable {
                 emoji: emoji,
                 title: title,
                 icon: record?.icon ?? ReactionIcon.suggestion(emoji: emoji, title: title),
-                hasImage: (try? FileManager.default.attributesOfItem(atPath: folder.appending(path: Self.reactionImageFileName).nativePath)[.type] as? FileAttributeType) == .typeRegular,
+                hasImage: (try? FileManager.default.attributesOfItem(atPath: entry.folder.appending(path: Self.reactionImageFileName).nativePath)[.type] as? FileAttributeType) == .typeRegular,
                 folderName: name,
                 externalIdentifier: record?.external,
                 isDetachOnly: isDetachOnly,

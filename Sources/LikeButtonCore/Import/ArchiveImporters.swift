@@ -69,7 +69,7 @@ public enum ArchiveImporter: Sendable {
         let data = try readFile(url)
         let format = detectFormat(fileName: url.lastPathComponent, data: data) ?? preferredFormat ?? .bookmarksHTML
         if format == .discordArchiveJSON {
-            return (.discordArchiveJSON, try DiscordArchiveParser.load(from: url, defaultDate: defaultDate))
+            return (.discordArchiveJSON, try DiscordArchiveParser.load(from: url, preloadedData: data, defaultDate: defaultDate))
         }
         return (format, try parse(data, format: format, defaultDate: defaultDate))
     }
@@ -212,8 +212,8 @@ public enum NetscapeBookmarkParser: Sendable {
             }
 
             let cleanedTitle = unescapeHTML(rawTitle)
-                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(whereSeparator: \.isWhitespace)
+                .joined(separator: " ")
 
             archive.entries.append(ImportedEntry(
                 url: url,
@@ -241,6 +241,7 @@ public enum NetscapeBookmarkParser: Sendable {
     /// `text` with its character references replaced by the characters they stand
     /// for, each read once: `&amp;lt;` is `&lt;`, not `<`. One not known is kept as it is.
     static func unescapeHTML(_ text: String) -> String {
+        guard text.contains("&") else { return text }
         let ns = text as NSString
         var output = ""
         var position = 0

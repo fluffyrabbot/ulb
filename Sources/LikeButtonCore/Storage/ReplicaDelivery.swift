@@ -412,7 +412,7 @@ public final class ReplicaJournalStore: Sendable {
             let data = try VerifiedPath.localData(file, limit: Self.maximumDocumentBytes)
             let decoded: StorageDocument
             do {
-                decoded = try JSONDecoder().decode(StorageDocument.self, from: data)
+                decoded = try StoreCodec.decoder.decode(StorageDocument.self, from: data)
             } catch {
                 throw ReplicaDeliveryError.corruptOrUnreadableJournal(error.localizedDescription)
             }
@@ -438,9 +438,7 @@ public final class ReplicaJournalStore: Sendable {
         return try FileLock.withLock(at: lockFile) {
             var doc = try readDocumentThrowing()
             let result = try body(&doc)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            let data = try encoder.encode(doc)
+            let data = try StoreCodec.exportEncoder.encode(doc)
             guard data.count <= Self.maximumDocumentBytes else {
                 throw ReplicaDeliveryError.journalByteLimitExceeded(Self.maximumDocumentBytes)
             }
@@ -752,13 +750,30 @@ public enum ReplicaDeliveryEngine: Sendable {
         includePreActivationItems: Bool = false
     ) -> ReplicaBackfillPlan {
         let snapshot = store.snapshot(preparing: false, digestingContent: false)
+        let lifecycleIndex = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).loadIndex()
+        return planDelivery(
+            for: store,
+            snapshot: snapshot,
+            binding: binding,
+            journal: journal,
+            pendingItemIDs: pendingItemIDs.union(lifecycleIndex.pendingMediaItemIDs),
+            includePreActivationItems: includePreActivationItems
+        )
+    }
+
+    private static func planDelivery(
+        for store: ItemStore,
+        snapshot: StoreSnapshot,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        pendingItemIDs combinedPendingIDs: Set<ItemID>,
+        includePreActivationItems: Bool
+    ) -> ReplicaBackfillPlan {
         let storeID = store.identity ?? binding.storeID
         let existingLedgerByKey = Dictionary(
             journal.ledgerEntries(for: storeID, bindingID: binding.bindingID).map { ($0.sourceIdentityKey, $0) },
             uniquingKeysWith: { _, latest in latest }
         )
-        let lifecyclePendingIDs = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
-        let combinedPendingIDs = pendingItemIDs.union(lifecyclePendingIDs)
 
         var eligible: [ItemID] = []
         var totalBytes: Int64 = 0
@@ -849,7 +864,8 @@ public enum ReplicaDeliveryEngine: Sendable {
         journal: ReplicaJournalStore,
         pendingItemIDs: Set<ItemID> = [],
         includePreActivationItems: Bool = false,
-        beforeStateTransition: (@Sendable (ReplicaTransactionState) throws -> Void)? = nil
+        beforeStateTransition: (@Sendable (ReplicaTransactionState) throws -> Void)? = nil,
+        preloadedSnapshot: StoreSnapshot? = nil
     ) -> ReplicaDeliveryReport {
         var report = ReplicaDeliveryReport(bindingID: binding.bindingID)
         guard !binding.isPaused else { return report }
@@ -888,19 +904,22 @@ public enum ReplicaDeliveryEngine: Sendable {
         report.failedCount += reconciled.failedCount
         report.failureReasons.append(contentsOf: reconciled.failureReasons)
 
-        // Step 2: Compute eligible items and deliver each via the 6-state transaction.
+        // Step 2: Compute eligible items and deliver each via the 6-state transaction using one snapshot.
+        let snapshot = preloadedSnapshot ?? store.snapshot(preparing: false, digestingContent: false)
+        let lifecycleStore = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory)
+        var lifecycleIndex: CaptureLifecycleStore.RecordIndex? = lifecycleStore.loadIndex()
         let plan = planDelivery(
             for: store,
+            snapshot: snapshot,
             binding: binding,
             journal: journal,
-            pendingItemIDs: pendingItemIDs,
+            pendingItemIDs: pendingItemIDs.union(lifecycleIndex?.pendingMediaItemIDs ?? []),
             includePreActivationItems: includePreActivationItems
         )
         report.alreadyReplicatedCount += plan.skippedAlreadyReplicatedCount
         report.skippedCount += plan.skippedPreActivationCount + plan.skippedDatalessCount
             + plan.skippedIncompleteCount + plan.skippedNonPrimaryCount
 
-        let snapshot = store.snapshot(preparing: false, digestingContent: false)
         let itemsByID = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         for itemID in plan.eligibleItemIDs {
@@ -912,6 +931,7 @@ public enum ReplicaDeliveryEngine: Sendable {
                     storeID: storeID,
                     binding: binding,
                     journal: journal,
+                    lifecycleIndex: &lifecycleIndex,
                     beforeStateTransition: beforeStateTransition
                 )
                 report.replicatedCount += 1
@@ -934,6 +954,26 @@ public enum ReplicaDeliveryEngine: Sendable {
         journal: ReplicaJournalStore,
         pendingItemIDs: Set<ItemID> = [],
         includePreActivationItems: Bool = false
+    ) -> ReplicaDriftReport {
+        verifyDrift(
+            for: store,
+            binding: binding,
+            journal: journal,
+            pendingItemIDs: pendingItemIDs,
+            includePreActivationItems: includePreActivationItems,
+            preloadedSnapshot: nil,
+            preloadedLifecyclePendingIDs: nil
+        )
+    }
+
+    private static func verifyDrift(
+        for store: ItemStore,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        pendingItemIDs: Set<ItemID>,
+        includePreActivationItems: Bool,
+        preloadedSnapshot: StoreSnapshot?,
+        preloadedLifecyclePendingIDs: Set<ItemID>?
     ) -> ReplicaDriftReport {
         guard let storeID = store.identity, storeID == binding.storeID else {
             return ReplicaDriftReport(
@@ -964,8 +1004,9 @@ public enum ReplicaDeliveryEngine: Sendable {
         }
 
         let destinationCheck = probeDestinationReadOnly(for: binding)
-        let snapshot = store.snapshot(preparing: false, digestingContent: false)
-        let lifecyclePendingIDs = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
+        let snapshot = preloadedSnapshot ?? store.snapshot(preparing: false, digestingContent: false)
+        let lifecyclePendingIDs = preloadedLifecyclePendingIDs
+            ?? CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
         let combinedPendingIDs = pendingItemIDs.union(lifecyclePendingIDs)
         let ledgerByKey = Dictionary(
             ledgerEntries.map { ($0.sourceIdentityKey, $0) },
@@ -1293,12 +1334,17 @@ public enum ReplicaDeliveryEngine: Sendable {
             return report
         }
 
+        let snapshot = store.snapshot(preparing: false, digestingContent: false)
+        var lifecycleIndex: CaptureLifecycleStore.RecordIndex? = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).loadIndex()
+        let lifecyclePendingIDs = lifecycleIndex?.pendingMediaItemIDs ?? []
         let drift = verifyDrift(
             for: store,
             binding: binding,
             journal: journal,
             pendingItemIDs: pendingItemIDs,
-            includePreActivationItems: includePreActivationItems
+            includePreActivationItems: includePreActivationItems,
+            preloadedSnapshot: snapshot,
+            preloadedLifecyclePendingIDs: lifecyclePendingIDs
         )
         if let errorMessage = drift.errorMessage {
             report.failedCount = 1
@@ -1331,9 +1377,7 @@ public enum ReplicaDeliveryEngine: Sendable {
             report.reconciledInterruptedCount = drift.activeTransactionCount
         }
 
-        let snapshot = store.snapshot(preparing: false, digestingContent: false)
         let itemsByID = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let lifecyclePendingIDs = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).pendingMediaItemIDs()
         let combinedPendingIDs = pendingItemIDs.union(lifecyclePendingIDs)
         let ledgerByKey = Dictionary(
             ((try? journal.ledgerEntriesThrowing(for: storeID, bindingID: binding.bindingID)) ?? [])
@@ -1365,7 +1409,8 @@ public enum ReplicaDeliveryEngine: Sendable {
                             from: store,
                             storeID: storeID,
                             binding: binding,
-                            journal: journal
+                            journal: journal,
+                            lifecycleIndex: &lifecycleIndex
                         )
                         report.deliveredPendingCount += 1
                     } catch {
@@ -1392,7 +1437,8 @@ public enum ReplicaDeliveryEngine: Sendable {
                             from: store,
                             storeID: storeID,
                             binding: binding,
-                            journal: journal
+                            journal: journal,
+                            lifecycleIndex: &lifecycleIndex
                         )
                         report.repairedMissingCount += 1
                     } catch {
@@ -1445,7 +1491,8 @@ public enum ReplicaDeliveryEngine: Sendable {
                                 from: store,
                                 storeID: storeID,
                                 binding: binding,
-                                journal: journal
+                                journal: journal,
+                                lifecycleIndex: &lifecycleIndex
                             )
                             report.repairedChangedCount += 1
                         } catch {
@@ -1588,9 +1635,7 @@ public enum ReplicaDeliveryEngine: Sendable {
             path: "\(stagingPrefix)\(UUID().uuidString.lowercased())-companion",
             directoryHint: .notDirectory
         )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let compData = try encoder.encode(companion)
+        let compData = try StoreCodec.prettyExportEncoder.encode(companion)
         let isUbiquitous = FileAvailability.isUbiquitous(destinationDir)
         try RootIOExecutor.shared.perform(for: binding.bindingID) {
             defer { try? FileManager.default.removeItem(at: stagingURL) }
@@ -1625,6 +1670,9 @@ public enum ReplicaDeliveryEngine: Sendable {
         var cleanedStagingCount = 0
         var failedCount = 0
         var failureReasons: [String] = []
+        var lifecycleIndex: CaptureLifecycleStore.RecordIndex? = pending.isEmpty
+            ? nil
+            : CaptureLifecycleStore(storeRootDirectory: store.rootDirectory).loadIndex()
 
         for tx in pending {
             do {
@@ -1696,7 +1744,8 @@ public enum ReplicaDeliveryEngine: Sendable {
                             itemUUID: tx.sourceItemUUID,
                             reactionID: tx.reactionID,
                             destinationFileName: candidateName,
-                            verifiedRawSHA256: hash
+                            verifiedRawSHA256: hash,
+                            lifecycleIndex: &lifecycleIndex
                         )
                     }
                     cleanedStagingCount += removeStagingArtifacts(of: tx, bindingID: binding.bindingID)
@@ -1748,7 +1797,8 @@ public enum ReplicaDeliveryEngine: Sendable {
                                 itemUUID: tx.sourceItemUUID,
                                 reactionID: tx.reactionID,
                                 destinationFileName: publishedName,
-                                verifiedRawSHA256: hash
+                                verifiedRawSHA256: hash,
+                                lifecycleIndex: &lifecycleIndex
                             )
                         }
                     }
@@ -1777,6 +1827,28 @@ public enum ReplicaDeliveryEngine: Sendable {
         storeID: StoreID,
         binding: ReplicaBindingRecord,
         journal: ReplicaJournalStore,
+        beforeStateTransition: (@Sendable (ReplicaTransactionState) throws -> Void)? = nil
+    ) throws -> ReplicaLedgerEntry {
+        var lifecycleIndex: CaptureLifecycleStore.RecordIndex? = nil
+        return try deliverSingleItem(
+            item,
+            from: store,
+            storeID: storeID,
+            binding: binding,
+            journal: journal,
+            lifecycleIndex: &lifecycleIndex,
+            beforeStateTransition: beforeStateTransition
+        )
+    }
+
+    @discardableResult
+    private static func deliverSingleItem(
+        _ item: Item,
+        from store: ItemStore,
+        storeID: StoreID,
+        binding: ReplicaBindingRecord,
+        journal: ReplicaJournalStore,
+        lifecycleIndex: inout CaptureLifecycleStore.RecordIndex?,
         beforeStateTransition: (@Sendable (ReplicaTransactionState) throws -> Void)? = nil
     ) throws -> ReplicaLedgerEntry {
         // 0. Read source file cleanly on primary lane (zero lock held during foreign I/O!).
@@ -1923,9 +1995,7 @@ public enum ReplicaDeliveryEngine: Sendable {
             )
             let compName = PortableCompanion.companionFileName(for: publishedName)
             let compTargetURL = destinationDir.appending(path: compName, directoryHint: .notDirectory)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            let compData = try encoder.encode(companion)
+            let compData = try StoreCodec.prettyExportEncoder.encode(companion)
             try RootIOExecutor.shared.perform(for: binding.bindingID) {
                 if FileManager.default.fileExists(atPath: compTargetURL.nativePath),
                    Self.existingCompanionMatches(at: compTargetURL, associatedFileName: publishedName, rawSHA256: sourceSHA256)
@@ -1994,7 +2064,8 @@ public enum ReplicaDeliveryEngine: Sendable {
             destinationFileName: publishedName,
             verifiedRawSHA256: sourceSHA256,
             externalReaction: item.provenance.externalReaction,
-            subjectKey: item.provenance.externalReaction.flatMap { _ in ExternalReaction.recordedSubject(of: item)?.subject.key }
+            subjectKey: item.provenance.externalReaction.flatMap { _ in ExternalReaction.recordedSubject(of: item)?.subject.key },
+            lifecycleIndex: &lifecycleIndex
         )
 
         // STATE 6: RECONCILED (clean any transient artifacts and close transaction)
@@ -2076,11 +2147,16 @@ public enum ReplicaDeliveryEngine: Sendable {
         _ = fsync(destFD)
         succeeded = true
         #else
-        var all = Data()
+        FileManager.default.createFile(atPath: destination.nativePath, contents: nil)
+        var succeeded = false
+        defer { if !succeeded { try? FileManager.default.removeItem(at: destination) } }
+        let writer = try FileHandle(forWritingTo: destination)
+        defer { try? writer.close() }
         while let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty {
-            all.append(chunk)
+            try writer.write(contentsOf: chunk)
         }
-        try VerifiedPath.write(all, to: destination)
+        try writer.synchronize()
+        succeeded = true
         #endif
     }
 
@@ -2093,7 +2169,8 @@ public enum ReplicaDeliveryEngine: Sendable {
         destinationFileName: String,
         verifiedRawSHA256: String,
         externalReaction: String? = nil,
-        subjectKey: String? = nil
+        subjectKey: String? = nil,
+        lifecycleIndex: inout CaptureLifecycleStore.RecordIndex?
     ) {
         let lifecycle = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory)
         let destRelative: String
@@ -2103,7 +2180,13 @@ public enum ReplicaDeliveryEngine: Sendable {
         case .managedSubdirectory(let sub):
             destRelative = "\(sub)/\(destinationFileName)"
         }
-        if var existing = lifecycle.latestRecord(forItemUUID: itemUUID, primaryItemID: itemID) {
+        let foundExisting: CaptureLifecycleRecord?
+        if let index = lifecycleIndex {
+            foundExisting = index.latestRecord(forItemUUID: itemUUID, primaryItemID: itemID)
+        } else {
+            foundExisting = lifecycle.latestRecord(forItemUUID: itemUUID, primaryItemID: itemID)
+        }
+        if var existing = foundExisting {
             existing.primaryItemID = itemID
             existing.deliveryGeneration = binding.generation
             existing.destinationBindingID = binding.bindingID
@@ -2114,6 +2197,7 @@ public enum ReplicaDeliveryEngine: Sendable {
             }
             existing.updatedAt = Date()
             try? lifecycle.write(existing)
+            lifecycleIndex?.insert(existing)
         } else {
             let record = CaptureLifecycleRecord(
                 itemUUID: itemUUID,
@@ -2129,6 +2213,7 @@ public enum ReplicaDeliveryEngine: Sendable {
                 updatedAt: Date()
             )
             try? lifecycle.write(record)
+            lifecycleIndex?.insert(record)
         }
     }
 
@@ -2138,7 +2223,7 @@ public enum ReplicaDeliveryEngine: Sendable {
         rawSHA256: String
     ) -> Bool {
         guard let data = try? VerifiedPath.localData(url, limit: 1 << 20),
-              let companion = try? JSONDecoder().decode(PortableCompanion.self, from: data)
+              let companion = try? StoreCodec.decoder.decode(PortableCompanion.self, from: data)
         else { return false }
         return companion.associatedFileName == associatedFileName
             && companion.rawSHA256 == rawSHA256
@@ -2168,21 +2253,26 @@ public enum ReplicaDeliveryEngine: Sendable {
                 reservedTrailingUTF8Bytes: reserved
             )
             let targetURL = directory.appending(path: candidateName, directoryHint: .notDirectory)
-            if FileManager.default.fileExists(atPath: targetURL.nativePath) {
-                continue
-            }
-            if reserveCompanionBudget {
-                let compName = PortableCompanion.companionFileName(for: candidateName)
-                let compURL = directory.appending(path: compName, directoryHint: .notDirectory)
-                if FileManager.default.fileExists(atPath: compURL.nativePath) {
-                    let matchesSamePayload = expectedRawSHA256.map {
-                        Self.existingCompanionMatches(at: compURL, associatedFileName: candidateName, rawSHA256: $0)
-                    } ?? false
-                    if !matchesSamePayload {
-                        continue
+            let occupied: Bool = (try? RootIOExecutor.shared.perform(for: bindingID) {
+                if FileManager.default.fileExists(atPath: targetURL.nativePath) {
+                    return true
+                }
+                if reserveCompanionBudget {
+                    let compName = PortableCompanion.companionFileName(for: candidateName)
+                    let compURL = directory.appending(path: compName, directoryHint: .notDirectory)
+                    if FileManager.default.fileExists(atPath: compURL.nativePath) {
+                        let matchesSamePayload = expectedRawSHA256.map {
+                            Self.existingCompanionMatches(at: compURL, associatedFileName: candidateName, rawSHA256: $0)
+                        } ?? false
+                        if !matchesSamePayload {
+                            return true
+                        }
                     }
                 }
-            }
+                return false
+            }) ?? false
+            if occupied { continue }
+
             try journalCandidate(candidateName)
             do {
                 try RootIOExecutor.shared.perform(for: bindingID) {
@@ -2227,37 +2317,6 @@ public enum ReplicaDeliveryEngine: Sendable {
             #endif
         }
         return (totalBytes, digester.finalized().description)
-    }
-
-    private static func publishAtomicallyNoReplace(
-        stagedURL: URL,
-        in directory: URL,
-        preferredName: String,
-        reserveCompanionBudget: Bool,
-        coordinate: Bool
-    ) throws -> String {
-        let nsName = preferredName as NSString
-        let stem = nsName.deletingPathExtension
-        let ext = nsName.pathExtension
-        let reserved = reserveCompanionBudget ? PortableCompanion.fileSuffix.utf8.count : 0
-
-        for attempt in 1...10_000 {
-            let suffix = attempt == 1 ? "" : " \(attempt)"
-            let candidateName = PortableFileName.name(
-                stem: stem,
-                suffix: suffix,
-                fileExtension: ext,
-                reservedTrailingUTF8Bytes: reserved
-            )
-            let targetURL = directory.appending(path: candidateName, directoryHint: .notDirectory)
-            do {
-                try renameCoordinatedWithoutReplacing(stagedURL, to: targetURL, coordinate: coordinate)
-                return candidateName
-            } catch let posix as POSIXError where posix.code == .EEXIST {
-                continue
-            }
-        }
-        throw POSIXError(.EEXIST)
     }
 
     private static func renameCoordinatedWithoutReplacing(

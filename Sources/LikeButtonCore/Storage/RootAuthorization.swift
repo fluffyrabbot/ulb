@@ -60,6 +60,10 @@ package struct RootAuthorization: Sendable {
             bindingsByID[id]
         }
 
+        package func rootDirectory(for id: RootBindingID) -> URL? {
+            bindingsByID[id]?.rootDirectory
+        }
+
         package func capabilities(for itemID: ItemID) -> RootCapabilities {
             guard let locator = ItemLocator(itemID: itemID) else { return .readOnlyLibrary }
             switch locator {
@@ -161,24 +165,10 @@ package struct RootAuthorization: Sendable {
         }
     }
 
-    package func requireMetadataMutation(for itemID: ItemID, operation: String) throws {
-        let caps = capabilities(for: itemID)
-        guard caps.allowsMetadataMutation else {
-            throw RootOperationError.readOnlyRoot(bindingID: ItemLocator(itemID: itemID)?.bindingID, operation: operation)
-        }
-    }
-
     package func requireDestructiveMutation(for itemID: ItemID, operation: String) throws {
         let caps = capabilities(for: itemID)
         guard caps.allowsDestructiveMutation else {
             throw RootOperationError.readOnlyRoot(bindingID: ItemLocator(itemID: itemID)?.bindingID, operation: operation)
-        }
-    }
-
-    package func requireStorageSharing(for itemID: ItemID) throws {
-        let caps = capabilities(for: itemID)
-        guard caps.allowsStorageSharing else {
-            throw RootOperationError.readOnlyRoot(bindingID: ItemLocator(itemID: itemID)?.bindingID, operation: "share storage")
         }
     }
 }

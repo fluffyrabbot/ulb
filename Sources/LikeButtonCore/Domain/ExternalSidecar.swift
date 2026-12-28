@@ -342,12 +342,23 @@ public enum SidecarOverlayReader: Sendable {
         return nil
     }
 
+    private static func isJSONBoolean(_ raw: Any?) -> Bool {
+        #if canImport(CoreFoundation)
+        if let number = raw as? NSNumber {
+            return CFGetTypeID(number) == CFBooleanGetTypeID()
+        }
+        return false
+        #else
+        return raw is Bool
+        #endif
+    }
+
     private static func firstScalarID(in object: [String: Any], keys: [String]) -> String? {
         for key in keys {
             if let str = object[key] as? String {
                 let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { return trimmed }
-            } else if let num = object[key] as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() {
+            } else if !isJSONBoolean(object[key]), let num = object[key] as? NSNumber {
                 return num.stringValue
             }
         }
@@ -381,7 +392,7 @@ public enum SidecarOverlayReader: Sendable {
     private static func extractDate(from object: [String: Any]) -> Date? {
         // 1. Numeric Unix timestamp (`timestamp` or `release_timestamp`)
         for key in ["timestamp", "release_timestamp", "created_at_timestamp"] {
-            if let num = object[key] as? NSNumber, CFGetTypeID(num) != CFBooleanGetTypeID() {
+            if !isJSONBoolean(object[key]), let num = object[key] as? NSNumber {
                 let seconds = num.doubleValue
                 if seconds > 946_684_800, seconds < 4_102_444_800 { // 2000..2100
                     return Date(timeIntervalSince1970: seconds)
@@ -412,17 +423,17 @@ public enum SidecarOverlayReader: Sendable {
         return nil
     }
 
+    private static let isoFractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let isoBasicStyle = Date.ISO8601FormatStyle()
+
     private static func parseDateString(_ raw: String) -> Date? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: trimmed) { return d }
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: trimmed) { return d }
+        if let d = try? isoFractionalStyle.parse(trimmed) { return d }
+        if let d = try? isoBasicStyle.parse(trimmed) { return d }
         // gallery-dl default format: "YYYY-MM-DD HH:MM:SS" (UTC)
         let normalized = trimmed.replacingOccurrences(of: " ", with: "T") + "Z"
-        return iso.date(from: normalized)
+        return try? isoBasicStyle.parse(normalized)
     }
 
     private static func extractTags(from object: [String: Any]) -> [String] {

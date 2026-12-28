@@ -131,10 +131,24 @@ public enum InertWebArchiveExtractor: Sendable {
         }
     }
 
-    /// Parses a Safari `.webarchive` binary/XML property list strictly via `PropertyListSerialization`.
+    private static let applePlistDeclaration = #"<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">"#
+
+    /// Parses a Safari `.webarchive` binary/XML property list strictly via `PropertyListSerialization`,
+    /// rejecting XML DTD/entity declarations (`<!DOCTYPE` / `<!ENTITY`) to match `LinkFile`.
     public static func extractWebArchive(data: Data) -> InertWebExtraction? {
         guard !data.isEmpty, data.count <= maximumInputBytes else { return nil }
-        guard let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+        var plistData = data
+        if !data.starts(with: Data("bplist00".utf8)) {
+            guard var xml = String(data: data, encoding: .utf8), !xml.contains("\0"),
+                  xml.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("<")
+            else { return nil }
+            xml = xml.replacingOccurrences(of: applePlistDeclaration, with: "")
+            guard !xml.localizedCaseInsensitiveContains("<!DOCTYPE"),
+                  !xml.localizedCaseInsensitiveContains("<!ENTITY")
+            else { return nil }
+            plistData = Data(xml.utf8)
+        }
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
               let mainResource = plist["WebMainResource"] as? [String: Any],
               let mainData = mainResource["WebResourceData"] as? Data
         else { return nil }
@@ -254,6 +268,85 @@ public enum InertWebArchiveExtractor: Sendable {
         )
     }
 
+    // MARK: - Shared Index-Based HTML Tokenizer (Zero Array Copy)
+
+    private enum HTMLToken {
+        case tag(Substring)
+        case text(Substring)
+    }
+
+    private static func forEachHTMLToken(
+        in html: String,
+        isSkipping: () -> Bool,
+        _ body: (HTMLToken) -> Void
+    ) {
+        let scalars = html.unicodeScalars
+        let end = scalars.endIndex
+        var i = scalars.startIndex
+
+        while i < end {
+            if scalars[i] == "<" {
+                let n1 = scalars.index(after: i)
+                if n1 < end, scalars[n1] == "!" {
+                    let n2 = scalars.index(after: n1)
+                    if n2 < end, scalars[n2] == "-" {
+                        let n3 = scalars.index(after: n2)
+                        if n3 < end, scalars[n3] == "-" {
+                            // HTML comment <!-- ... -->
+                            var c = scalars.index(after: n3)
+                            var closed = false
+                            while c < end {
+                                if scalars[c] == "-" {
+                                    let c1 = scalars.index(after: c)
+                                    if c1 < end, scalars[c1] == "-" {
+                                        let c2 = scalars.index(after: c1)
+                                        if c2 < end, scalars[c2] == ">" {
+                                            i = scalars.index(after: c2)
+                                            closed = true
+                                            break
+                                        }
+                                    }
+                                }
+                                c = scalars.index(after: c)
+                            }
+                            if !closed { i = end }
+                            continue
+                        }
+                    }
+                }
+
+                // Locate closing '>' respecting single/double quotes when not inside a raw skipped container.
+                let tagStart = n1
+                var j = tagStart
+                var quote: UnicodeScalar?
+                let skipping = isSkipping()
+                while j < end {
+                    let c = scalars[j]
+                    if let q = quote {
+                        if c == q { quote = nil }
+                    } else if !skipping, (c == "\"" || c == "'") {
+                        quote = c
+                    } else if c == ">" {
+                        break
+                    }
+                    j = scalars.index(after: j)
+                }
+                if j >= end {
+                    break
+                }
+
+                body(.tag(html[tagStart..<j]))
+                i = scalars.index(after: j)
+            } else {
+                let textStart = i
+                while i < end, scalars[i] != "<" {
+                    i = scalars.index(after: i)
+                }
+                body(.text(html[textStart..<i]))
+            }
+        }
+    }
+
     // MARK: - Linear HTML Text Extractor
 
     static func extractHTMLString(
@@ -262,17 +355,13 @@ public enum InertWebArchiveExtractor: Sendable {
         baseOmittedResourceCount: Int
     ) -> InertWebExtraction {
         var output = ""
-        output.reserveCapacity(min(html.count, maximumExtractedTextChars + 256))
+        output.reserveCapacity(min(html.utf8.count, maximumExtractedTextChars + 256))
         var titleBuffer = ""
         var capturedTitle: String?
         var inTitle = false
         var skippedTag: String?
         var omittedResources = baseOmittedResourceCount
         var truncated = false
-
-        let scalars = Array(html.unicodeScalars)
-        let count = scalars.count
-        var i = 0
 
         func appendText(_ chunk: String) {
             if inTitle {
@@ -295,58 +384,17 @@ public enum InertWebArchiveExtractor: Sendable {
             }
         }
 
-        while i < count {
-            let scalar = scalars[i]
-            if scalar == "<" {
-                // HTML comment <!-- ... -->
-                if i + 3 < count,
-                   scalars[i + 1] == "!",
-                   scalars[i + 2] == "-",
-                   scalars[i + 3] == "-"
-                {
-                    i += 4
-                    while i + 2 < count {
-                        if scalars[i] == "-", scalars[i + 1] == "-", scalars[i + 2] == ">" {
-                            i += 3
-                            break
-                        }
-                        i += 1
-                    }
-                    if i + 2 >= count { i = count }
-                    continue
-                }
-
-                // Locate closing '>' respecting single/double quotes when not inside a raw skipped container.
-                let tagStart = i + 1
-                var j = tagStart
-                var quote: UnicodeScalar?
-                while j < count {
-                    let c = scalars[j]
-                    if let q = quote {
-                        if c == q { quote = nil }
-                    } else if skippedTag == nil, (c == "\"" || c == "'") {
-                        quote = c
-                    } else if c == ">" {
-                        break
-                    }
-                    j += 1
-                }
-                if j >= count {
-                    // Unclosed '<' at end of input; stop scanning tag.
-                    break
-                }
-
-                let rawTagContent = String(String.UnicodeScalarView(scalars[tagStart..<j]))
-                i = j + 1
-
-                let parsed = parseTagHeader(rawTagContent)
-                guard !parsed.name.isEmpty else { continue }
+        forEachHTMLToken(in: html, isSkipping: { skippedTag != nil }) { token in
+            switch token {
+            case .tag(let rawTagSlice):
+                let parsed = parseTagHeader(String(rawTagSlice))
+                guard !parsed.name.isEmpty else { return }
 
                 if let activeSkip = skippedTag {
                     if parsed.isClosing, parsed.name == activeSkip {
                         skippedTag = nil
                     }
-                    continue
+                    return
                 }
 
                 if parsed.isClosing {
@@ -360,7 +408,7 @@ public enum InertWebArchiveExtractor: Sendable {
                     } else if blockBreakTags.contains(parsed.name) {
                         appendText("\n")
                     }
-                    continue
+                    return
                 }
 
                 if countedActiveTags.contains(parsed.name) {
@@ -375,7 +423,7 @@ public enum InertWebArchiveExtractor: Sendable {
                     if !parsed.isSelfClosing {
                         skippedTag = parsed.name
                     }
-                    continue
+                    return
                 }
 
                 if parsed.name == "title", !parsed.isSelfClosing {
@@ -384,15 +432,9 @@ public enum InertWebArchiveExtractor: Sendable {
                 } else if blockBreakTags.contains(parsed.name) {
                     appendText("\n")
                 }
-            } else {
-                // Consume plain text until next '<'
-                let textStart = i
-                while i < count, scalars[i] != "<" {
-                    i += 1
-                }
+            case .text(let rawSlice):
                 if skippedTag == nil {
-                    let rawChunk = String(String.UnicodeScalarView(scalars[textStart..<i]))
-                    let decoded = decodeEntities(rawChunk)
+                    let decoded = decodeEntities(String(rawSlice))
                     appendText(decoded)
                 }
             }
@@ -413,60 +455,21 @@ public enum InertWebArchiveExtractor: Sendable {
 
     private static func stripActiveHTML(_ html: String) -> (html: String, strippedCount: Int) {
         var result = ""
-        result.reserveCapacity(html.count + inertCSPMetaTag.count + 32)
+        result.reserveCapacity(html.utf8.count + inertCSPMetaTag.utf8.count + 32)
         var strippedCount = 0
         var injectedCSP = false
         var skippedTag: String?
 
-        let scalars = Array(html.unicodeScalars)
-        let count = scalars.count
-        var i = 0
-
-        while i < count {
-            if scalars[i] == "<" {
-                // Strip comments cleanly
-                if i + 3 < count,
-                   scalars[i + 1] == "!",
-                   scalars[i + 2] == "-",
-                   scalars[i + 3] == "-"
-                {
-                    i += 4
-                    while i + 2 < count {
-                        if scalars[i] == "-", scalars[i + 1] == "-", scalars[i + 2] == ">" {
-                            i += 3
-                            break
-                        }
-                        i += 1
-                    }
-                    if i + 2 >= count { i = count }
-                    continue
-                }
-
-                let tagStart = i + 1
-                var j = tagStart
-                var quote: UnicodeScalar?
-                while j < count {
-                    let c = scalars[j]
-                    if let q = quote {
-                        if c == q { quote = nil }
-                    } else if skippedTag == nil, (c == "\"" || c == "'") {
-                        quote = c
-                    } else if c == ">" {
-                        break
-                    }
-                    j += 1
-                }
-                if j >= count { break }
-
-                let rawTag = String(String.UnicodeScalarView(scalars[tagStart..<j]))
-                i = j + 1
-
+        forEachHTMLToken(in: html, isSkipping: { skippedTag != nil }) { token in
+            switch token {
+            case .tag(let rawTagSlice):
+                let rawTag = String(rawTagSlice)
                 let parsed = parseTagHeader(rawTag)
                 if let activeSkip = skippedTag {
                     if parsed.isClosing, parsed.name == activeSkip {
                         skippedTag = nil
                     }
-                    continue
+                    return
                 }
 
                 if !parsed.isClosing, sanitizeDroppedContainerTags.contains(parsed.name) {
@@ -474,30 +477,30 @@ public enum InertWebArchiveExtractor: Sendable {
                     if !parsed.isSelfClosing {
                         skippedTag = parsed.name
                     }
-                    continue
+                    return
                 }
 
                 if parsed.name == "base" {
                     strippedCount += 1
-                    continue
+                    return
                 }
 
                 if parsed.name == "meta" {
                     let lowerAttrs = parsed.attributesRaw.lowercased()
                     if lowerAttrs.contains("http-equiv") && (lowerAttrs.contains("refresh") || lowerAttrs.contains("content-security-policy")) {
                         strippedCount += 1
-                        continue
+                        return
                     }
                 }
 
                 if parsed.isClosing {
                     result.append("</\(parsed.name)>")
-                    continue
+                    return
                 }
 
                 if parsed.rawPrefixIsDeclaration {
                     result.append("<\(rawTag)>")
-                    continue
+                    return
                 }
 
                 let (cleanAttrs, attrStripped) = sanitizeAttributes(parsed.attributesRaw)
@@ -514,11 +517,9 @@ public enum InertWebArchiveExtractor: Sendable {
                     result.append(inertCSPMetaTag)
                     injectedCSP = true
                 }
-            } else {
-                let start = i
-                while i < count, scalars[i] != "<" { i += 1 }
+            case .text(let rawSlice):
                 if skippedTag == nil {
-                    result.append(String(String.UnicodeScalarView(scalars[start..<i])))
+                    result.append(contentsOf: rawSlice)
                 }
             }
         }

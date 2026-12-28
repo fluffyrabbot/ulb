@@ -117,6 +117,7 @@ public enum ItemExport {
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let matchingItems = filter.isEmpty ? snapshot.items : snapshot.items.filter(filter.matches)
         let texts = matchingItems.isEmpty ? [:] : enrichment.bulkTexts(for: matchingItems.map(\.id))
+        let authSnapshot = store.rootAuthorizationSnapshot()
         var exportedCount = 0
         var skippedCount = 0
         for item in matchingItems {
@@ -126,6 +127,7 @@ public enum ItemExport {
                       reaction: reaction,
                       snapshot: snapshot,
                       store: store,
+                      authSnapshot: authSnapshot,
                       texts: texts[item.id]
                   )
             else {
@@ -158,6 +160,7 @@ public enum ItemExport {
         let reactions = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let matchingItems = filter.isEmpty ? snapshot.items : snapshot.items.filter(filter.matches)
         let texts = matchingItems.isEmpty ? [:] : enrichment.bulkTexts(for: matchingItems.map(\.id))
+        let authSnapshot = store.rootAuthorizationSnapshot()
         return matchingItems.compactMap { item in
             guard let reaction = reactions[item.reactionIdentifier] else { return nil }
             return encodedLine(
@@ -165,6 +168,7 @@ public enum ItemExport {
                 reaction: reaction,
                 snapshot: snapshot,
                 store: store,
+                authSnapshot: authSnapshot,
                 texts: texts[item.id]
             )
         }
@@ -175,9 +179,12 @@ public enum ItemExport {
         reaction: Reaction,
         snapshot: StoreSnapshot,
         store: ItemStore,
+        authSnapshot: RootAuthorization.Snapshot,
         texts: EnrichmentTexts?
     ) -> Data? {
-        guard (try? store.itemRepository.validatedFileURL(of: item)) != nil else { return nil }
+        guard let validatedURL = try? store.itemRepository.validatedFileURL(of: item, authSnapshot: authSnapshot) else {
+            return nil
+        }
         let ocrText = texts?.ocrText.flatMap { $0.isEmpty ? nil : $0 }
         let extractedLinkText = texts?.linkText.flatMap { $0.isEmpty ? nil : $0 }
         let transcriptText = texts?.transcriptText.flatMap { $0.isEmpty ? nil : $0 }
@@ -185,6 +192,7 @@ public enum ItemExport {
             item: item,
             reaction: reaction,
             store: store,
+            prevalidatedFileURL: validatedURL,
             fileSize: snapshot.fileSizes[item.id],
             ocrText: ocrText,
             extractedLinkText: extractedLinkText,

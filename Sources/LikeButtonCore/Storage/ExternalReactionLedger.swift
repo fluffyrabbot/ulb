@@ -156,11 +156,12 @@ package struct ExternalReactionLedger: Sendable {
                     return ([], nil, true)
                 }
                 let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
+                let lifecycleRecords = lifecycle.allRecords()
                 // An active migrated capture still counts as on record even when its external drive is offline.
-                if lifecycle.hasActiveMigratedExternalRecord(external: external, subject: subject) {
+                if CaptureLifecycleStore.hasActiveMigratedExternalRecord(in: lifecycleRecords, external: external, subject: subject) {
                     return ([], try afterPublishUnderLock([]), false)
                 }
-                try? lifecycle.supersedePendingWithdrawals(external: external, subject: subject)
+                try? lifecycle.supersedePendingWithdrawals(in: lifecycleRecords, external: external, subject: subject)
                 let reaction = try reaction(holding: external) ?? makeReaction(holding: external)
                 guard files(under: reaction, recording: subject, of: external).isEmpty else {
                     return ([], try afterPublishUnderLock([]), false)
@@ -302,7 +303,10 @@ package struct ExternalReactionLedger: Sendable {
         try lock.ensureNotBeingMoved()
         return try lock.withLock {
             let lifecycle = CaptureLifecycleStore(storeRootDirectory: rootDirectory)
-            let queuedRemote = try lifecycle.markExternalRecordsPendingWithdrawal(external: external, subject: subject)
+            let lifecycleRecords = lifecycle.allRecords()
+            let queuedRemote = try lifecycle.markExternalRecordsPendingWithdrawal(
+                in: lifecycleRecords, external: external, subject: subject
+            )
             var removedUUIDs: [UUID] = queuedRemote.compactMap(\.itemUUID)
             var removedCount = queuedRemote.count
 
@@ -311,7 +315,9 @@ package struct ExternalReactionLedger: Sendable {
             }
             let folder = reactions.folder(of: reaction)
             let matchedFiles = files(under: reaction, recording: subject, of: external, ownedOnly: true)
-            let liveMembers = lifecycle.livePrimaryExternalMembers(external: external, subject: subject)
+            let liveMembers = CaptureLifecycleStore.livePrimaryExternalMembers(
+                in: lifecycleRecords, external: external, subject: subject
+            )
 
             // Determine authorized withdrawal targets:
             // 1. When durable live-capture membership records exist for this subject, restrict

@@ -234,11 +234,12 @@ extension ItemStore {
         var skippedCount = 0
         var failedCount = 0
 
+        let authSnapshot = rootAuthorization.snapshot()
         try lock.withStagingDirectory { staging in
             try lock.withLock {
                 var seen: Set<ItemID> = []
                 for itemID in itemIDs where seen.insert(itemID).inserted {
-                    guard rootAuthorization.capabilities(for: itemID).allowsMetadataMutation else {
+                    guard authSnapshot.capabilities(for: itemID).allowsMetadataMutation else {
                         skippedCount += 1
                         continue
                     }
@@ -250,7 +251,10 @@ extension ItemStore {
                         continue
                     }
 
-                    let fileURL = fileURL(of: found.item)
+                    guard let fileURL = try? itemRepository.validatedFileURL(of: found.item, authSnapshot: authSnapshot, requireExisting: false) else {
+                        skippedCount += 1
+                        continue
+                    }
                     guard !itemRepository.isFileDataless(fileURL),
                           !FileAvailability.hasCloudPlaceholder(for: fileURL)
                     else {
@@ -339,7 +343,6 @@ extension ItemStore {
         var seenInodes: Set<InodeBucket> = []
         var uniqueBackingCount = 0
         var alreadyShared = 0
-        var inspectedCount = 0
 
         for item in items {
             let url = fileURL(of: item)
@@ -351,7 +354,6 @@ extension ItemStore {
                 return (Int64(info.st_dev), UInt64(info.st_ino), StorageSharing.cloneIdentifier(of: fd))
             }
             guard let stats else { continue }
-            inspectedCount += 1
             if let cloneID = stats.cloneID {
                 if seenClones.insert(CloneBucket(deviceID: stats.deviceID, cloneID: cloneID)).inserted {
                     uniqueBackingCount += 1

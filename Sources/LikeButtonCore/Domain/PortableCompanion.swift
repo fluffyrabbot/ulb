@@ -138,17 +138,24 @@ public struct PortableCompanion: Codable, Sendable, Equatable {
         )
     }
 
-    /// Reads and validates a `.ulb.json` companion file without following symlinks or faulting cloud files.
-    public static func read(from url: URL) -> PortableCompanion? {
-        guard !FileAvailability.isDataless(url),
-              !FileAvailability.hasCloudPlaceholder(for: url),
-              let data = try? VerifiedPath.localData(url, limit: maximumCompanionBytes),
-              let decoded = try? JSONDecoder().decode(PortableCompanion.self, from: data),
+    /// Decodes and validates a `.ulb.json` companion payload already read into memory.
+    package static func decode(from data: Data) -> PortableCompanion? {
+        guard data.count <= maximumCompanionBytes,
+              let decoded = try? StoreCodec.decoder.decode(PortableCompanion.self, from: data),
               decoded.schemaVersion == schemaVersion,
               !decoded.associatedFileName.isEmpty,
               VerifiedPath.isComponent(decoded.associatedFileName)
         else { return nil }
         return decoded
+    }
+
+    /// Reads and validates a `.ulb.json` companion file without following symlinks or faulting cloud files.
+    public static func read(from url: URL) -> PortableCompanion? {
+        guard !FileAvailability.isDataless(url),
+              !FileAvailability.hasCloudPlaceholder(for: url),
+              let data = try? VerifiedPath.localData(url, limit: maximumCompanionBytes)
+        else { return nil }
+        return decode(from: data)
     }
 
     /// Writes `companion` atomically to `<payloadURL>.ulb.json` (`O_NOFOLLOW`, `0o600`), validating
@@ -165,9 +172,7 @@ public struct PortableCompanion: Codable, Sendable, Equatable {
         }
         let targetURL = payloadURL.deletingLastPathComponent()
             .appending(path: targetName, directoryHint: .notDirectory)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(companion)
+        let data = try StoreCodec.prettyExportEncoder.encode(companion)
         try VerifiedPath.write(data, to: targetURL)
         return targetURL
     }

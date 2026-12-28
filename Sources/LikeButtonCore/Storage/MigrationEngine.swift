@@ -76,12 +76,14 @@ public enum MigrationEngine: Sendable {
 
         return try journal.withDeliveryLock(for: binding.bindingID) {
             // Step 1: Ensure every eligible item is replicated & SHA-256 verified first via M3a.
+            let snapshot = store.snapshot(preparing: false, digestingContent: false)
             let replicaReport = ReplicaDeliveryEngine.deliverLocked(
                 for: store,
                 binding: binding,
                 journal: journal,
                 pendingItemIDs: pendingItemIDs,
-                includePreActivationItems: includePreActivationItems
+                includePreActivationItems: includePreActivationItems,
+                preloadedSnapshot: snapshot
             )
 
             var report = MigrationReport(
@@ -92,12 +94,12 @@ public enum MigrationEngine: Sendable {
 
             // Step 2: Retire primary copies ONLY for entries committed in the replica ledger whose
             // current primary AND destination bytes both re-verify identically right now.
-            let snapshot = store.snapshot(preparing: false, digestingContent: false)
             let reactionsByID = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let itemsByID = Dictionary(snapshot.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let lifecycleStore = CaptureLifecycleStore(storeRootDirectory: store.rootDirectory)
-            let combinedPendingIDs = pendingItemIDs.union(lifecycleStore.pendingMediaItemIDs())
-            let primaryTrashReliable = ReplicaCapabilityProbe.probe(directory: store.rootDirectory).supportsReliableTrash
+            var lifecycleIndex = lifecycleStore.loadIndex()
+            let combinedPendingIDs = pendingItemIDs.union(lifecycleIndex.pendingMediaItemIDs)
+            let primaryTrashReliable = ReplicaCapabilityProbe.supportsReliableTrash(for: store.rootDirectory)
 
             let committed = try journal.ledgerEntriesThrowing(for: storeID, bindingID: binding.bindingID)
                 .filter { !$0.primaryRetired && $0.bindingGeneration == binding.generation }
@@ -178,7 +180,7 @@ public enum MigrationEngine: Sendable {
                 }
 
                 // Reuse the item's unified `(captureID, memberID)` from CaptureLifecycleStore when present.
-                let existingLifecycle = lifecycleStore.latestRecord(
+                let existingLifecycle = lifecycleIndex.latestRecord(
                     forItemUUID: entry.sourceItemUUID ?? currentUUID,
                     primaryItemID: item.id
                 )
@@ -245,6 +247,7 @@ public enum MigrationEngine: Sendable {
                 lifecycleRecord.updatedAt = Date()
                 do {
                     try lifecycleStore.write(lifecycleRecord)
+                    lifecycleIndex.insert(lifecycleRecord)
                     try journal.updateLedgerPrimaryRetired(
                         storeID: storeID,
                         bindingID: binding.bindingID,
@@ -262,7 +265,9 @@ public enum MigrationEngine: Sendable {
                 )
                 let logicalSHA256: String?
                 if ItemKind(of: item) == .images,
-                   let logical = try? ContentDigest.ofFile(destURL, isPicture: true)
+                   let logical = try? RootIOExecutor.shared.perform(for: binding.bindingID, {
+                       try ContentDigest.ofFile(destURL, isPicture: true)
+                   })
                 {
                     logicalSHA256 = logical.description
                 } else {

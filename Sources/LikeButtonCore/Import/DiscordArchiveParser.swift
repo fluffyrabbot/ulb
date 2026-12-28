@@ -52,32 +52,47 @@ public enum DiscordArchiveParser: Sendable {
     /// standalone `.json`/`.csv` file (automatically reading verified sibling `channel.json` and
     /// parent `index.json` when present for `messages.json` / `messages.csv`).
     public static func load(from url: URL, defaultDate: Date = Date()) throws -> ParsedArchive {
-        var remainingBytes = ArchiveImporter.maximumBytes
-        var isDirectory: ObjCBool = false
-        let path = url.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
-            throw CocoaError(.fileReadNoSuchFile)
-        }
+        try load(from: url, preloadedData: nil, defaultDate: defaultDate)
+    }
 
-        if isDirectory.boolValue {
-            try VerifiedPath.ensureDirectory(url)
-            let jsonFile = url.appending(path: "messages.json", directoryHint: .notDirectory)
-            let csvFile = url.appending(path: "messages.csv", directoryHint: .notDirectory)
-            let primaryFile: URL
-            if FileManager.default.fileExists(atPath: jsonFile.path(percentEncoded: false)) {
-                primaryFile = jsonFile
-            } else if FileManager.default.fileExists(atPath: csvFile.path(percentEncoded: false)) {
-                primaryFile = csvFile
-            } else {
-                throw ArchiveImportError.malformedArchive("The selected folder does not contain messages.json or messages.csv.")
+    static func load(from url: URL, preloadedData: Data?, defaultDate: Date = Date()) throws -> ParsedArchive {
+        var remainingBytes = ArchiveImporter.maximumBytes
+        if preloadedData == nil {
+            var isDirectory: ObjCBool = false
+            let path = url.path(percentEncoded: false)
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
+                throw CocoaError(.fileReadNoSuchFile)
             }
-            let context = try loadSiblingContext(in: url, remainingBytes: &remainingBytes)
-            let data = try readBounded(primaryFile, remainingBytes: &remainingBytes)
-            return try parse(data, fileName: primaryFile.lastPathComponent, context: context, defaultDate: defaultDate)
+
+            if isDirectory.boolValue {
+                try VerifiedPath.ensureDirectory(url)
+                let jsonFile = url.appending(path: "messages.json", directoryHint: .notDirectory)
+                let csvFile = url.appending(path: "messages.csv", directoryHint: .notDirectory)
+                let primaryFile: URL
+                if FileManager.default.fileExists(atPath: jsonFile.path(percentEncoded: false)) {
+                    primaryFile = jsonFile
+                } else if FileManager.default.fileExists(atPath: csvFile.path(percentEncoded: false)) {
+                    primaryFile = csvFile
+                } else {
+                    throw ArchiveImportError.malformedArchive("The selected folder does not contain messages.json or messages.csv.")
+                }
+                let context = try loadSiblingContext(in: url, remainingBytes: &remainingBytes)
+                let data = try readBounded(primaryFile, remainingBytes: &remainingBytes)
+                return try parse(data, fileName: primaryFile.lastPathComponent, context: context, defaultDate: defaultDate)
+            }
         }
 
         let lowerName = url.lastPathComponent.lowercased()
         var context = ChannelContext()
+        if let preloadedData {
+            guard preloadedData.count <= remainingBytes else { throw CocoaError(.fileReadTooLarge) }
+            remainingBytes -= preloadedData.count
+            if lowerName == "messages.json" || lowerName == "messages.csv" {
+                let parent = url.deletingLastPathComponent()
+                context = try loadSiblingContext(in: parent, remainingBytes: &remainingBytes)
+            }
+            return try parse(preloadedData, fileName: url.lastPathComponent, context: context, defaultDate: defaultDate)
+        }
         if lowerName == "messages.json" || lowerName == "messages.csv" {
             let parent = url.deletingLastPathComponent()
             context = try loadSiblingContext(in: parent, remainingBytes: &remainingBytes)
@@ -464,13 +479,15 @@ public enum DiscordArchiveParser: Sendable {
         return DiscordAddress.sanitizingProvenanceURL(web.url)
     }
 
+    private static let urlTokenRegex = try! NSRegularExpression(
+        pattern: #"https?://[^\s<>"'`\)\]]+"#,
+        options: [.caseInsensitive]
+    )
+
     private static func redactSignedDiscordTokens(in text: String) -> String {
         guard text.contains("http://") || text.contains("https://") else { return text }
-        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>"'`\)\]]+"#, options: [.caseInsensitive]) else {
-            return text
-        }
         let nsText = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
+        let matches = urlTokenRegex.matches(in: text, range: NSRange(location: 0, length: nsText.length))
         guard !matches.isEmpty else { return text }
         var result = text
         for match in matches.reversed() {

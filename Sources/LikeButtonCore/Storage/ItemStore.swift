@@ -16,12 +16,10 @@ public struct ItemStore: Sendable {
     static let storeLockFileName = StoreLock.storeLockFileName
     static let reactionRecordFileName = ReactionRepository.reactionRecordFileName
     static let reactionRecordVersion = ReactionRepository.reactionRecordVersion
-    static let reactionImageFileName = ReactionRepository.reactionImageFileName
     static let moveMarkerName = StoreLock.moveMarkerName
     static let staleMoveMarkerAge = StoreLock.staleMoveMarkerAge
     static let entriesNotMoved = StoreRelocator.entriesNotMoved
     public static let textPreviewByteLimit = StoreCodec.textPreviewByteLimit
-    static let maximumTextSize = StoreCodec.maximumTextSize
     static let maximumTitleLength = ItemRepository.maximumTitleLength
 
     public let rootDirectory: URL
@@ -43,6 +41,12 @@ public struct ItemStore: Sendable {
     /// Mounted external root bindings currently active for this store.
     public func mountedBindings() -> [MountedRootBinding] {
         rootAuthorization.bindings
+    }
+
+    /// Returns an immutable per-operation snapshot of mounted root authorizations so hot loops
+    /// avoid re-reading `root-bindings.json` per item.
+    package func rootAuthorizationSnapshot() -> RootAuthorization.Snapshot {
+        rootAuthorization.snapshot()
     }
 
     /// Returns true if `itemID` is allowed in unscoped local `serve-mcp`.
@@ -420,18 +424,10 @@ public struct ItemStore: Sendable {
         method: Provenance.Method, externalReaction: ExternalReaction?, application: SourceApplication?, date: Date,
         replacesPlaceholder: Bool = true
     ) throws -> PlaceholderUpgradeResult? {
-        guard let result = try itemRepository.upgradePlaceholderDetailed(
+        try itemRepository.upgradePlaceholderDetailed(
             identifier, reaction: reaction, fingerprint: fingerprint, with: captures, method: method,
             externalReaction: externalReaction, application: application, date: date,
             replacesPlaceholder: replacesPlaceholder
-        ) else { return nil }
-        return PlaceholderUpgradeResult(
-            reaction: result.reaction,
-            savedItems: result.savedItems,
-            anchorItem: result.anchorItem,
-            anchorFingerprint: result.anchorFingerprint,
-            carriedMediaNotFetched: result.carriedMediaNotFetched,
-            carriedMediaNotFetchedKinds: result.carriedMediaNotFetchedKinds
         )
     }
 

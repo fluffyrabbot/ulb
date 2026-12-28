@@ -222,66 +222,6 @@ package enum VerifiedPath {
         return (destinationURL, totalWritten + copiedMetadataBytes)
     }
 
-    /// Reads up to `maximumBytes` from a regular non-symlink local file, throwing `EFBIG`
-    /// before allocating the full buffer if `fstat` or streamed bytes exceed the limit.
-    package static func readRegularData(
-        _ sourceURL: URL,
-        maximumBytes: Int,
-        shouldCancel: (() -> Bool)? = nil
-    ) throws -> Data {
-        guard sourceURL.isFileURL, maximumBytes >= 0 else {
-            throw POSIXError(.EINVAL)
-        }
-        if shouldCancel?() == true {
-            throw CancellationError()
-        }
-        let descriptor = try openFile(sourceURL, flags: O_RDONLY)
-        defer { close(descriptor) }
-
-        var info = stat()
-        guard fstat(descriptor, &info) == 0,
-              info.st_mode & S_IFMT == S_IFREG
-        else {
-            throw POSIXError(.EINVAL)
-        }
-        guard info.st_size <= Int64(maximumBytes) else {
-            throw POSIXError(.EFBIG)
-        }
-        if shouldCancel?() == true {
-            throw CancellationError()
-        }
-
-        let chunkSize = 64 * 1024
-        var buffer = [UInt8](repeating: 0, count: chunkSize)
-        var data = Data()
-        data.reserveCapacity(min(max(0, Int(info.st_size)), 256 * 1024))
-
-        while true {
-            if shouldCancel?() == true {
-                throw CancellationError()
-            }
-            let bytesRead: Int = buffer.withUnsafeMutableBytes { rawBuffer in
-                guard let baseAddress = rawBuffer.baseAddress else { return -1 }
-                while true {
-                    let count = read(descriptor, baseAddress, chunkSize)
-                    if count < 0 && errno == EINTR { continue }
-                    return count
-                }
-            }
-            if bytesRead == 0 {
-                break
-            }
-            if bytesRead < 0 {
-                throw systemError
-            }
-            if data.count + bytesRead > maximumBytes {
-                throw POSIXError(.EFBIG)
-            }
-            data.append(buffer, count: bytesRead)
-        }
-        return data
-    }
-
     private static func truncatedFileNamePreservingExtension(_ fileName: String, maximumLength: Int) -> String {
         // +2 ensures collapsed trailing whitespace never hides characters past `maximumLength`.
         let fullSafe = PortableFileName.safe(fileName, maximumLength: maximumLength + 2)

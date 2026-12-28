@@ -200,15 +200,8 @@ extension FileManager {
         #endif
     }
 
-    /// The visible item files in a reaction directory together with single-pass metadata where supported.
-    package func visibleItemEntries(
-        in directory: URL,
-        isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag
-    ) -> [VisibleItemEntry] {
-        (try? listVisibleItemEntries(in: directory, isFileDataless: isFileDataless)) ?? []
-    }
-
-    /// The same, but a directory that is there and cannot be read is an error.
+    /// The visible item files in a reaction directory together with single-pass metadata where supported;
+    /// a directory that is there and cannot be read is an error.
     package func listVisibleItemEntries(
         in directory: URL,
         isFileDataless: (URL) -> Bool = FileAvailability.hasDatalessFlag

@@ -689,9 +689,9 @@ public struct QueryService: Sendable {
 
         let start = trimmed.index(hit.lowerBound, offsetBy: -radius, limitedBy: trimmed.startIndex) ?? trimmed.startIndex
         let end = trimmed.index(hit.upperBound, offsetBy: radius, limitedBy: trimmed.endIndex) ?? trimmed.endIndex
-        let rawSlice = String(trimmed[start..<end])
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawSlice = trimmed[start..<end]
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
         guard !rawSlice.isEmpty else { return nil }
 
         let prefix = start > trimmed.startIndex ? "…" : ""

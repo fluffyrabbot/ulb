@@ -283,22 +283,39 @@ public struct WishlistFolderTotal: Identifiable, Sendable, Equatable {
 
     public var id: String { "\(reactionID.rawValue):\(currency)" }
 
+    private enum Formatters {
+        private static let lock = NSLock()
+        private static let twoFraction: NumberFormatter = {
+            let f = NumberFormatter()
+            f.numberStyle = .decimal
+            f.minimumFractionDigits = 2
+            f.maximumFractionDigits = 2
+            return f
+        }()
+        private static let zeroFraction: NumberFormatter = {
+            let f = NumberFormatter()
+            f.numberStyle = .decimal
+            f.minimumFractionDigits = 0
+            f.maximumFractionDigits = 0
+            return f
+        }()
+
+        static func format(_ amount: Decimal, zeroDecimals: Bool) -> String {
+            let ns = NSDecimalNumber(decimal: amount)
+            return lock.withLock {
+                (zeroDecimals ? zeroFraction : twoFraction).string(from: ns)
+            } ?? ns.stringValue
+        }
+    }
+
     public var formattedTotal: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
-        let number = formatter.string(from: NSDecimalNumber(decimal: totalAmount))
-            ?? NSDecimalNumber(decimal: totalAmount).stringValue
+        if currency == "JPY" {
+            return "¥\(Formatters.format(totalAmount, zeroDecimals: true))"
+        }
+        let number = Formatters.format(totalAmount, zeroDecimals: false)
         if currency == "USD" { return "$\(number)" }
         if currency == "EUR" { return "€\(number)" }
         if currency == "GBP" { return "£\(number)" }
-        if currency == "JPY" {
-            formatter.minimumFractionDigits = 0
-            formatter.maximumFractionDigits = 0
-            let whole = formatter.string(from: NSDecimalNumber(decimal: totalAmount)) ?? number
-            return "¥\(whole)"
-        }
         return currency == "—" ? number : "\(currency) \(number)"
     }
 

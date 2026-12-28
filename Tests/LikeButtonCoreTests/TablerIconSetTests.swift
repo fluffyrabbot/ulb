@@ -6,10 +6,10 @@ import Testing
     typealias Point = TrueTypeOutlines.Point
 
     @Test func everyIconOfTheCatalogHasAnOutlineInTheFont() throws {
-        #expect(TablerIconSet.codePoints.count > 5000)
+        #expect(TablerIconSet.byName.count > 5000)
         let outlines = try #require(TablerIconSet.outlines)
         #expect(outlines.unitsPerEm == 1000)
-        let missing = TablerIconSet.codePoints.keys.filter { TablerIconSet.pathData(named: $0) == nil }.sorted()
+        let missing = TablerIconSet.byName.keys.filter { TablerIconSet.pathData(named: $0) == nil }.sorted()
         #expect(missing.isEmpty, "\(missing.count) icons have no outline, among them \(missing.prefix(5))")
         #expect(TablerIconSet.pathData(named: "no-such-icon") == nil)
         #expect(TablerIconSet.svg(named: "no-such-icon", fill: "#000000") == nil)
@@ -74,13 +74,13 @@ import Testing
     }
 
     @Test func numbersAreWrittenToTwoPlacesAndWholeWhenTheyAre() {
-        #expect(TablerIconSet.number(12) == "12")
-        #expect(TablerIconSet.number(12.004) == "12")
-        #expect(TablerIconSet.number(12.5) == "12.50")
-        #expect(TablerIconSet.number(0.126) == "0.13")
-        #expect(TablerIconSet.number(-3.25) == "-3.25")
-        #expect(TablerIconSet.number(-0.001) == "0")
-        #expect(TablerIconSet.number(100) == "100")
+        #expect(SVGFormat.number(12) == "12")
+        #expect(SVGFormat.number(12.004) == "12")
+        #expect(SVGFormat.number(12.5) == "12.50")
+        #expect(SVGFormat.number(0.126) == "0.13")
+        #expect(SVGFormat.number(-3.25) == "-3.25")
+        #expect(SVGFormat.number(-0.001) == "0")
+        #expect(SVGFormat.number(100) == "100")
     }
 
     @Test func aContourStartsAtAPointOnTheCurveAndPassesBetweenTwoControlPoints() {
@@ -132,8 +132,8 @@ import Testing
         // A font cut off in its outlines still opens; the glyphs past the cut read as none.
         let cut = try #require(TrueTypeOutlines(font.prefix(font.count / 2)))
         let whole = try #require(TrueTypeOutlines(font))
-        let glyphs = TablerIconSet.codePoints.values.compactMap { whole.glyph(of: $0) }
-        #expect(glyphs.count == TablerIconSet.codePoints.count)
+        let glyphs = TablerIconSet.byName.values.compactMap { whole.glyph(of: $0.codePoint) }
+        #expect(glyphs.count == TablerIconSet.byName.count)
         #expect(glyphs.contains { cut.outline(ofGlyph: $0) == nil })
         #expect(whole.glyph(of: 0x41) == nil)
         #expect(whole.outline(ofGlyph: -1) == nil)

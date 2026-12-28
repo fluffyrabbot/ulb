@@ -53,7 +53,28 @@ public struct ProductSnapshot: Codable, Sendable, Equatable {
 
     /// Whether every field is `nil` or contains only whitespace/control characters.
     public var isEmpty: Bool {
-        sanitized() == nil
+        !Self.hasContent(price)
+            && !Self.hasContent(currency)
+            && !Self.hasContent(brand)
+            && !Self.hasContent(merchant)
+            && !Self.hasContent(sku)
+            && !Self.hasContent(availability)
+    }
+
+    private static func hasContent(_ raw: String?) -> Bool {
+        guard let raw, !raw.isEmpty else { return false }
+        for scalar in raw.unicodeScalars {
+            if CharacterSet.controlCharacters.contains(scalar)
+                || scalar == "\u{200B}"
+                || (scalar.value >= 0x202A && scalar.value <= 0x202E)
+                || (scalar.value >= 0x2066 && scalar.value <= 0x2069)
+                || CharacterSet.whitespacesAndNewlines.contains(scalar)
+            {
+                continue
+            }
+            return true
+        }
+        return false
     }
 
     /// Leading numeric price amount parsed from `price` for sorting, or `nil` when absent or non-numeric.
@@ -184,12 +205,24 @@ public struct ProductSnapshot: Codable, Sendable, Equatable {
             normalized = token
         }
 
-        guard let amount = Decimal(string: normalized, locale: Locale(identifier: "en_US_POSIX")),
+        guard let amount = Decimal(string: normalized, locale: Self.posixLocale),
               !amount.isNaN,
               amount >= 0
         else { return nil }
         return amount
     }
+
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+    private static let leadingCurrencyRegexes: [NSRegularExpression] = [
+        #"^(?:CA|US|AU|NZ|HK|SG|NT|MX|AR|CL|CO|A|S|R)\$\s*"#,
+        #"^[A-Za-z]{3}\s+"#,
+        #"^(?:kr|zł|Rp)\s*"#,
+        #"^\p{Sc}\s*"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+    private static let trailingCurrencyRegexes: [NSRegularExpression] = [
+        #"\s*\p{Sc}$"#,
+        #"\s+(?:kr|zł|Rp|[A-Za-z]{3})$"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
 
     private static func normalizeLocalizedDigitsAndPunctuation(_ raw: String) -> String {
         var out = String.UnicodeScalarView()
@@ -243,28 +276,22 @@ public struct ProductSnapshot: Codable, Sendable, Equatable {
     }
 
     private static func stripLeadingAndTrailingCurrency(_ text: String) -> String {
-        var slice = Substring(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        // Strip leading ISO/regional prefix like "CA$", "US$", "A$", "NZ$", "HK$", "S$", "NT$", "R$", "CHF", "USD", "kr", or currency symbol.
-        let prefixPatterns = [
-            #"^(?:CA|US|AU|NZ|HK|SG|NT|MX|AR|CL|CO|A|S|R)\$\s*"#,
-            #"^[A-Za-z]{3}\s+"#,
-            #"^(?:kr|zł|Rp)\s*"#,
-            #"^\p{Sc}\s*"#,
-        ]
-        for pattern in prefixPatterns {
-            if let range = slice.range(of: pattern, options: .regularExpression) {
-                slice = String(slice[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var slice = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for regex in leadingCurrencyRegexes {
+            let full = NSRange(slice.startIndex..<slice.endIndex, in: slice)
+            if let match = regex.firstMatch(in: slice, range: full),
+               let range = Range(match.range, in: slice)
+            {
+                slice = slice[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
                 break
             }
         }
-        // Strip trailing currency symbol or 3-letter ISO code.
-        let suffixPatterns = [
-            #"\s*\p{Sc}$"#,
-            #"\s+(?:kr|zł|Rp|[A-Za-z]{3})$"#,
-        ]
-        for pattern in suffixPatterns {
-            if let range = slice.range(of: pattern, options: .regularExpression) {
-                slice = String(slice[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        for regex in trailingCurrencyRegexes {
+            let full = NSRange(slice.startIndex..<slice.endIndex, in: slice)
+            if let match = regex.firstMatch(in: slice, range: full),
+               let range = Range(match.range, in: slice)
+            {
+                slice = slice[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
                 break
             }
         }

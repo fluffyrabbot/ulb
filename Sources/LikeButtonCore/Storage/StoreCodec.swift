@@ -146,25 +146,31 @@ package enum StoreCodec {
         var groups: [ReactionGroup]
     }
 
-    static let encoder: JSONEncoder = {
+    package static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return encoder
     }()
 
-    static let prettyEncoder: JSONEncoder = {
+    package static let prettyEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return encoder
     }()
 
-    static let exportEncoder: JSONEncoder = {
+    package static let prettyExportEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
+
+    package static let exportEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return encoder
     }()
 
-    static let decoder = JSONDecoder()
+    package static let decoder = JSONDecoder()
 
     static func fileFingerprint(at file: URL) throws -> SnapshotEntryCache.FileFingerprint {
         guard let fingerprint = SnapshotEntryCache.FileFingerprint.of(file) else { throw CocoaError(.fileReadUnknown) }

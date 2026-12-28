@@ -147,9 +147,7 @@ public struct CaptureLifecycleStore: Sendable {
     /// Writes `record` atomically inside `<storeRoot>/.ulb-lifecycle/` (`O_NOFOLLOW`, `0o600`).
     public func write(_ record: CaptureLifecycleRecord) throws {
         try VerifiedPath.ensureDirectory(directory, create: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let data = try encoder.encode(record)
+        let data = try StoreCodec.exportEncoder.encode(record)
         let target = recordFile(for: record.memberID)
         try FileCoordination.write(data, to: target, coordinate: FileAvailability.isUbiquitous(rootDirectory))
     }
@@ -179,7 +177,7 @@ public struct CaptureLifecycleStore: Sendable {
                 continue
             }
             guard let data = try? VerifiedPath.localData(file, limit: Self.maximumRecordBytes),
-                  let decoded = try? JSONDecoder().decode(CaptureLifecycleRecord.self, from: data),
+                  let decoded = try? StoreCodec.decoder.decode(CaptureLifecycleRecord.self, from: data),
                   decoded.schemaVersion == CaptureLifecycleRecord.schemaVersion
             else {
                 unreadableCount += 1
@@ -188,6 +186,60 @@ public struct CaptureLifecycleStore: Sendable {
             records.append(decoded)
         }
         return (records, unreadableCount)
+    }
+
+    /// In-memory O(1) index of lifecycle records loaded once for a batch operation
+    /// (preventing O(M * N) `.ulb-lifecycle/` directory rescans in replication and migration).
+    package struct RecordIndex: Sendable {
+        private var latestByPrimaryID: [ItemID: CaptureLifecycleRecord] = [:]
+        private var latestByUUID: [UUID: CaptureLifecycleRecord] = [:]
+        package private(set) var pendingMediaItemIDs: Set<ItemID> = []
+
+        package init(records: [CaptureLifecycleRecord]) {
+            for record in records {
+                insert(record)
+            }
+        }
+
+        package mutating func insert(_ record: CaptureLifecycleRecord) {
+            if let id = record.primaryItemID {
+                if let existing = latestByPrimaryID[id] {
+                    if record.updatedAt >= existing.updatedAt {
+                        latestByPrimaryID[id] = record
+                    }
+                } else {
+                    latestByPrimaryID[id] = record
+                }
+                if record.disposition == .pendingMedia {
+                    pendingMediaItemIDs.insert(id)
+                } else {
+                    pendingMediaItemIDs.remove(id)
+                }
+            }
+            if let uuid = record.itemUUID {
+                if let existing = latestByUUID[uuid] {
+                    if record.updatedAt >= existing.updatedAt {
+                        latestByUUID[uuid] = record
+                    }
+                } else {
+                    latestByUUID[uuid] = record
+                }
+            }
+        }
+
+        package func latestRecord(forItemUUID itemUUID: UUID?, primaryItemID: ItemID?) -> CaptureLifecycleRecord? {
+            if let primaryItemID, let byPath = latestByPrimaryID[primaryItemID] {
+                return byPath
+            }
+            if let itemUUID, let byUUID = latestByUUID[itemUUID] {
+                return byUUID
+            }
+            return nil
+        }
+    }
+
+    package func loadIndex() -> RecordIndex {
+        RecordIndex(records: allRecords())
     }
 
     /// Looks up the most recently updated lifecycle record matching `itemUUID` or `primaryItemID`.
@@ -298,7 +350,15 @@ public struct CaptureLifecycleStore: Sendable {
         external: ExternalReaction,
         subject: ExternalReaction.Subject
     ) -> Bool {
-        allRecords().contains { record in
+        Self.hasActiveMigratedExternalRecord(in: allRecords(), external: external, subject: subject)
+    }
+
+    package static func hasActiveMigratedExternalRecord(
+        in records: [CaptureLifecycleRecord],
+        external: ExternalReaction,
+        subject: ExternalReaction.Subject
+    ) -> Bool {
+        records.contains { record in
             (record.disposition == .migratedPrimaryRetired || record.disposition == .retiringPrimary)
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
@@ -310,7 +370,15 @@ public struct CaptureLifecycleStore: Sendable {
         external: ExternalReaction,
         subject: ExternalReaction.Subject
     ) -> [CaptureLifecycleRecord] {
-        allRecords().filter { record in
+        Self.livePrimaryExternalMembers(in: allRecords(), external: external, subject: subject)
+    }
+
+    package static func livePrimaryExternalMembers(
+        in records: [CaptureLifecycleRecord],
+        external: ExternalReaction,
+        subject: ExternalReaction.Subject
+    ) -> [CaptureLifecycleRecord] {
+        records.filter { record in
             record.disposition.isLivePrimaryMember
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
@@ -345,7 +413,16 @@ public struct CaptureLifecycleStore: Sendable {
         external: ExternalReaction,
         subject: ExternalReaction.Subject
     ) throws -> [CaptureLifecycleRecord] {
-        let matching = allRecords().filter { record in
+        try markExternalRecordsPendingWithdrawal(in: allRecords(), external: external, subject: subject)
+    }
+
+    @discardableResult
+    package func markExternalRecordsPendingWithdrawal(
+        in records: [CaptureLifecycleRecord],
+        external: ExternalReaction,
+        subject: ExternalReaction.Subject
+    ) throws -> [CaptureLifecycleRecord] {
+        let matching = records.filter { record in
             (record.disposition == .migratedPrimaryRetired || record.disposition == .retiringPrimary)
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true
@@ -366,7 +443,15 @@ public struct CaptureLifecycleStore: Sendable {
         external: ExternalReaction,
         subject: ExternalReaction.Subject
     ) throws {
-        let pending = allRecords().filter { record in
+        try supersedePendingWithdrawals(in: allRecords(), external: external, subject: subject)
+    }
+
+    package func supersedePendingWithdrawals(
+        in records: [CaptureLifecycleRecord],
+        external: ExternalReaction,
+        subject: ExternalReaction.Subject
+    ) throws {
+        let pending = records.filter { record in
             record.disposition == .withdrawnPendingRemote
                 && record.externalReaction == external.rawValue
                 && record.subjectKey.map { external.matchesSubjectKey($0, subject.key) } == true

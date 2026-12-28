@@ -161,12 +161,15 @@ extension ItemStore {
         var failedCount = 0
         var samples: [FinderTagSyncReport.SampleChange] = []
 
+        let authSnapshot = rootAuthorizationSnapshot()
         for item in snapshot.items {
             // Never mutate extended attributes on read-only mounted library roots.
-            guard capabilities(for: item.id).allowsMetadataMutation else {
+            guard authSnapshot.capabilities(for: item.id).allowsMetadataMutation else {
                 continue
             }
-            let url = fileURL(of: item)
+            guard let url = try? itemRepository.validatedFileURL(of: item, authSnapshot: authSnapshot, requireExisting: false) else {
+                continue
+            }
             if snapshot.datalessItems.contains(item.id)
                 || itemRepository.isFileDataless(url)
                 || FileAvailability.hasCloudPlaceholder(for: url)

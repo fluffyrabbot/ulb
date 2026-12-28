@@ -71,9 +71,9 @@ public enum MCPSecretRedactor: Sendable {
         ),
     ]
 
-    private static let compiledRules: [(label: String, regex: NSRegularExpression)] = rules.compactMap { rule in
+    private static let compiledRules: [(template: String, regex: NSRegularExpression)] = rules.compactMap { rule in
         guard let regex = try? NSRegularExpression(pattern: rule.regex, options: rule.options) else { return nil }
-        return (rule.label, regex)
+        return (NSRegularExpression.escapedTemplate(for: rule.label), regex)
     }
 
     private static let cardCandidateRegex: NSRegularExpression? = try? NSRegularExpression(
@@ -107,40 +107,36 @@ public enum MCPSecretRedactor: Sendable {
     /// Applies best-effort redaction to `text`, returning the scrubbed text and total replacement count.
     public static func redact(_ text: String) -> Result {
         guard !text.isEmpty else { return Result(text: text, redactionCount: 0) }
-        var current = text
+        let mutable = NSMutableString(string: text)
         var count = 0
 
-        for (label, regex) in compiledRules {
-            let ns = current as NSString
-            let matches = regex.matches(in: current, range: NSRange(location: 0, length: ns.length))
-            guard !matches.isEmpty else { continue }
-            count += matches.count
-            current = regex.stringByReplacingMatches(
-                in: current,
-                range: NSRange(location: 0, length: ns.length),
-                withTemplate: NSRegularExpression.escapedTemplate(for: label)
+        for (template, regex) in compiledRules {
+            let replaced = regex.replaceMatches(
+                in: mutable,
+                options: [],
+                range: NSRange(location: 0, length: mutable.length),
+                withTemplate: template
             )
+            count += replaced
         }
 
         // Luhn-validated payment card redaction (avoids clobbering ordinary timestamps or long IDs).
         if let cardRegex = cardCandidateRegex {
-            let ns = current as NSString
-            let matches = cardRegex.matches(in: current, range: NSRange(location: 0, length: ns.length))
-            if !matches.isEmpty {
-                let mutable = NSMutableString(string: current)
-                for match in matches.reversed() {
-                    let candidate = mutable.substring(with: match.range)
-                    let digits = candidate.filter(\.isNumber)
-                    if (13...19).contains(digits.count), passesLuhnCheck(digits) {
-                        mutable.replaceCharacters(in: match.range, with: "[REDACTED:CARD]")
-                        count += 1
-                    }
+            let matches = cardRegex.matches(
+                in: mutable as String,
+                range: NSRange(location: 0, length: mutable.length)
+            )
+            for match in matches.reversed() {
+                let candidate = mutable.substring(with: match.range)
+                let digits = candidate.filter(\.isNumber)
+                if (13...19).contains(digits.count), passesLuhnCheck(digits) {
+                    mutable.replaceCharacters(in: match.range, with: "[REDACTED:CARD]")
+                    count += 1
                 }
-                current = mutable as String
             }
         }
 
-        return Result(text: current, redactionCount: count)
+        return Result(text: count == 0 ? text : (mutable as String), redactionCount: count)
     }
 
     /// Best-effort heuristic classifying saved receipts, invoices, and order confirmations so

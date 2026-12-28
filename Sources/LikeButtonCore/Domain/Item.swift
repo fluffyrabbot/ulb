@@ -247,7 +247,7 @@ public enum ItemKind: String, Codable, CaseIterable, Hashable, Sendable {
 extension Item {
     /// Whether this item carries non-empty structured product provenance.
     public var isProduct: Bool {
-        provenance.product?.sanitized() != nil
+        provenance.product?.isEmpty == false
     }
 
     /// The site an item came from: the host of the page it was on, else of its own

@@ -133,7 +133,7 @@ public struct RecoveryDirectory: Sendable {
             guard url.lastPathComponent == Self.metadataFileName,
                   !FileAvailability.isDataless(url),
                   let data = try? VerifiedPath.localData(url, limit: 256 * 1024),
-                  let decoded = try? JSONDecoder().decode(RecoveryEntryRecord.self, from: data),
+                  let decoded = try? StoreCodec.decoder.decode(RecoveryEntryRecord.self, from: data),
                   decoded.schemaVersion == RecoveryEntryRecord.schemaVersion
             else { continue }
             results.append(decoded)
@@ -142,7 +142,7 @@ public struct RecoveryDirectory: Sendable {
     }
 
     /// Moves `sourceURL` (preserving `relativeComponents` under `originalRootDirectory`) into the
-    /// quota-bounded recovery directory with SHA-256 verification before removing the source.
+    /// quota-bounded recovery directory with streaming SHA-256 verification before removing the source.
     @discardableResult
     public func moveToRecovery(
         _ sourceURL: URL,
@@ -168,8 +168,6 @@ public struct RecoveryDirectory: Sendable {
             )
         }
 
-        let sourceData = try VerifiedPath.localData(sourceURL, limit: Int(min(Int64(Int.max), max(incomingBytes, 1024 * 1024))))
-        let sha256 = ContentDigest(of: sourceData).description
         // Capture ULB extended attributes / streams from the source before copying so recovery
         // and restore preserve UUID and provenance even on xattr-only text files.
         var preservedAttributes: [String: String] = [:]
@@ -177,13 +175,6 @@ public struct RecoveryDirectory: Sendable {
             if let attrData = ExtendedAttribute.value(attrName, of: sourceURL) {
                 preservedAttributes[attrName] = attrData.base64EncodedString()
             }
-        }
-
-        // Re-check source identity after reading so we never archive one file and delete another.
-        guard let statAfterRead = SnapshotEntryCache.FileStat.of(sourceURL),
-              statAfterRead.fingerprint.matchesContentIdentity(of: sourceStat.fingerprint)
-        else {
-            throw RecoveryDirectoryError.integrityCheckFailed("Source file changed while reading into recovery.")
         }
 
         let recoveryID = UUID()
@@ -199,10 +190,27 @@ public struct RecoveryDirectory: Sendable {
         destURL = payloadDir.appending(path: relativeComponents.last!, directoryHint: .notDirectory)
 
         try VerifiedPath.ensureDirectory(payloadDir, create: true)
-        try VerifiedPath.write(sourceData, to: destURL)
-        // Verify written recovery bytes match before unlinking original!
-        let verifyData = try VerifiedPath.localData(destURL, limit: max(sourceData.count + 1, 1024))
-        guard ContentDigest(of: verifyData).description == sha256 else {
+        let copied: (byteLength: Int64, rawSHA256: String)
+        do {
+            copied = try Self.streamCopyAndHash(from: sourceURL, to: destURL)
+        } catch {
+            try? FileManager.default.removeItem(at: bundleDir)
+            throw error
+        }
+
+        // Re-check source identity after streaming so we never archive one file and delete another.
+        guard let statAfterRead = SnapshotEntryCache.FileStat.of(sourceURL),
+              statAfterRead.fingerprint.matchesContentIdentity(of: sourceStat.fingerprint)
+        else {
+            try? FileManager.default.removeItem(at: bundleDir)
+            throw RecoveryDirectoryError.integrityCheckFailed("Source file changed while reading into recovery.")
+        }
+
+        // Verify written recovery bytes match via streaming SHA-256 before unlinking original!
+        guard let verified = try? ReplicaDeliveryEngine.streamHashLocal(at: destURL, bindingID: nil),
+              verified.byteLength == copied.byteLength,
+              verified.rawSHA256 == copied.rawSHA256
+        else {
             try? FileManager.default.removeItem(at: bundleDir)
             throw RecoveryDirectoryError.integrityCheckFailed("Recovered copy SHA-256 mismatch.")
         }
@@ -214,15 +222,13 @@ public struct RecoveryDirectory: Sendable {
             originalRootPath: StoreLocation.comparablePath(of: originalRootDirectory.standardizedFileURL),
             relativeComponents: relativeComponents,
             recoveredPayloadRelativePath: ([scopeFolder, recoveryID.uuidString.lowercased()] + relativeComponents).joined(separator: "/"),
-            byteLength: Int64(sourceData.count),
-            rawSHA256: sha256,
+            byteLength: copied.byteLength,
+            rawSHA256: copied.rawSHA256,
             removedAt: Date(),
             preservedAttributes: preservedAttributes.isEmpty ? nil : preservedAttributes
         )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let metaURL = bundleDir.appending(path: Self.metadataFileName, directoryHint: .notDirectory)
-        try VerifiedPath.write(try encoder.encode(record), to: metaURL)
+        try VerifiedPath.write(try StoreCodec.prettyExportEncoder.encode(record), to: metaURL)
 
         // Verify the source pathname still refers to the exact same regular file object before unlinking.
         guard let statBeforeUnlink = SnapshotEntryCache.FileStat.of(sourceURL),
@@ -236,17 +242,16 @@ public struct RecoveryDirectory: Sendable {
         return record
     }
 
-    /// Restores a recovered entry back to its original path via native atomic no-replace placement
-    /// (`renameWithoutReplacing` / never overwriting an existing file at the destination).
+    /// Restores a recovered entry back to its original path via streaming copy and native atomic
+    /// no-replace placement (`renameWithoutReplacing` / never overwriting an existing file).
     @discardableResult
     public func restore(recoveryID: UUID) throws -> URL {
         guard let record = entries().first(where: { $0.recoveryID == recoveryID }) else {
             throw RecoveryDirectoryError.entryNotFound(recoveryID)
         }
         let payloadURL = rootDirectory.appending(path: record.recoveredPayloadRelativePath, directoryHint: .notDirectory)
-        let data = try VerifiedPath.localData(payloadURL, limit: Int(max(record.byteLength + 1, 1024)))
-        guard ContentDigest(of: data).description == record.rawSHA256 else {
-            throw RecoveryDirectoryError.integrityCheckFailed("Stored recovery file failed SHA-256 check.")
+        guard !FileAvailability.isDataless(payloadURL) else {
+            throw LocalFileReadError.datalessCloudFile
         }
         let targetURL = record.originalURL
         try VerifiedPath.ensureDirectory(targetURL.deletingLastPathComponent(), create: true)
@@ -255,7 +260,11 @@ public struct RecoveryDirectory: Sendable {
         }
         let tempStage = targetURL.deletingLastPathComponent()
             .appending(path: "\(ReplicaDeliveryEngine.stagingPrefix)restore-\(recoveryID.uuidString.lowercased())", directoryHint: .notDirectory)
-        try VerifiedPath.write(data, to: tempStage)
+        let copied = try Self.streamCopyAndHash(from: payloadURL, to: tempStage)
+        guard copied.byteLength == record.byteLength, copied.rawSHA256 == record.rawSHA256 else {
+            try? FileManager.default.removeItem(at: tempStage)
+            throw RecoveryDirectoryError.integrityCheckFailed("Stored recovery file failed SHA-256 check.")
+        }
         if let preservedAttributes = record.preservedAttributes {
             for (attrName, base64Value) in preservedAttributes {
                 if let attrData = Data(base64Encoded: base64Value) {
@@ -277,5 +286,77 @@ public struct RecoveryDirectory: Sendable {
             .appending(path: record.recoveryID.uuidString.lowercased(), directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: bundleDir)
         return targetURL
+    }
+
+    private static func streamCopyAndHash(
+        from source: URL,
+        to destination: URL
+    ) throws -> (byteLength: Int64, rawSHA256: String) {
+        guard !FileAvailability.isDataless(source) else {
+            throw LocalFileReadError.datalessCloudFile
+        }
+        let reader = try VerifiedPath.reader(source)
+        defer { try? reader.close() }
+        var digester = ContentDigester()
+        var totalBytes: Int64 = 0
+
+        #if !os(Windows)
+        let destFD = try VerifiedPath.openFile(destination, flags: O_WRONLY | O_CREAT | O_EXCL)
+        var succeeded = false
+        defer {
+            close(destFD)
+            if !succeeded { try? FileManager.default.removeItem(at: destination) }
+        }
+        var isAtEnd = false
+        while !isAtEnd {
+            let step: () throws -> Void = {
+                guard let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty else {
+                    isAtEnd = true
+                    return
+                }
+                digester.update(chunk)
+                totalBytes += Int64(chunk.count)
+                try chunk.withUnsafeBytes { rawBuffer in
+                    guard let base = rawBuffer.baseAddress else { return }
+                    var written = 0
+                    while written < rawBuffer.count {
+                        #if canImport(Darwin)
+                        let n = Darwin.write(destFD, base.advanced(by: written), rawBuffer.count - written)
+                        #elseif canImport(Glibc)
+                        let n = Glibc.write(destFD, base.advanced(by: written), rawBuffer.count - written)
+                        #else
+                        let n = Musl.write(destFD, base.advanced(by: written), rawBuffer.count - written)
+                        #endif
+                        if n < 0 {
+                            if errno == EINTR { continue }
+                            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                        }
+                        written += n
+                    }
+                }
+            }
+            #if canImport(ObjectiveC)
+            try autoreleasepool(invoking: step)
+            #else
+            try step()
+            #endif
+        }
+        _ = fsync(destFD)
+        succeeded = true
+        #else
+        FileManager.default.createFile(atPath: destination.nativePath, contents: nil)
+        var succeeded = false
+        defer { if !succeeded { try? FileManager.default.removeItem(at: destination) } }
+        let writer = try FileHandle(forWritingTo: destination)
+        defer { try? writer.close() }
+        while let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty {
+            digester.update(chunk)
+            totalBytes += Int64(chunk.count)
+            try writer.write(contentsOf: chunk)
+        }
+        try writer.synchronize()
+        succeeded = true
+        #endif
+        return (totalBytes, digester.finalized().description)
     }
 }

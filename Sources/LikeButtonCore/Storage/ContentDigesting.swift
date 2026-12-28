@@ -64,18 +64,19 @@ extension ItemRepository {
     /// nothing. Each digest is taken once and kept with the file's entry until the file
     /// changes; `readEntries(for:)` must have run first.
     func contentDigests() -> [ItemID: ContentDigest] {
+        let authSnapshot = rootAuthorization.snapshot()
         let (_, cached) = snapshotCache.snapshotEntries()
         var countsBySize: [Int: Int] = [:]
         for entry in cached.values
             where Self.isDigestedWhenAsLargeAsAnother(entry)
-                && rootAuthorization.capabilities(for: entry.item.id).allowsAutoDigesting
+                && authSnapshot.capabilities(for: entry.item.id).allowsAutoDigesting
         {
             countsBySize[entry.fileSize ?? 0, default: 0] += 1
         }
         var digests: [ItemID: ContentDigest] = [:]
         var taken: [SnapshotEntryCache.Key: (fingerprint: SnapshotEntryCache.FileFingerprint, digest: ContentDigest)] = [:]
         for (key, entry) in cached {
-            guard rootAuthorization.capabilities(for: entry.item.id).allowsAutoDigesting else { continue }
+            guard authSnapshot.capabilities(for: entry.item.id).allowsAutoDigesting else { continue }
             if let digest = entry.contentDigest {
                 digests[entry.item.id] = digest
                 continue
@@ -194,10 +195,20 @@ extension ItemRepository {
                 // pairwise byte comparisons.
                 var keysByRawDigest: [ContentDigest: [SnapshotEntryCache.Key]] = [:]
                 for key in keys.sorted(by: { ($0.folderName, $0.fileName) < ($1.folderName, $1.fileName) }) {
-                    let file = fileURL(of: key)
-                    guard !FileAvailability.isDataless(file),
-                          let rawDigest = try? ContentDigest.ofFile(file, isPicture: false)
-                    else { continue }
+                    guard let entry = cached[key] else { continue }
+                    let rawDigest: ContentDigest
+                    if case .image = entry.item.payload {
+                        let file = fileURL(of: key)
+                        guard !FileAvailability.isDataless(file),
+                              let hashed = try? ContentDigest.ofFile(file, isPicture: false)
+                        else { continue }
+                        rawDigest = hashed
+                    } else if let existing = entry.contentDigest {
+                        // Non-picture `contentDigest` is already the raw file SHA-256.
+                        rawDigest = existing
+                    } else {
+                        continue
+                    }
                     keysByRawDigest[rawDigest, default: []].append(key)
                 }
                 for groupKeys in keysByRawDigest.values where groupKeys.count > 1 {

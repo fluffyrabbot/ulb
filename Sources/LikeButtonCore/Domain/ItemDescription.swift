@@ -97,8 +97,36 @@ public struct ItemDescription: Codable, Sendable, Equatable {
         transcriptText: String? = nil,
         transcriptLimit: Int? = nil
     ) {
+        self.init(
+            item: item,
+            reaction: reaction,
+            store: store,
+            prevalidatedFileURL: nil,
+            fileSize: fileSize,
+            textLimit: textLimit,
+            ocrText: ocrText,
+            extractedLinkText: extractedLinkText,
+            linkTextLimit: linkTextLimit,
+            transcriptText: transcriptText,
+            transcriptLimit: transcriptLimit
+        )
+    }
+
+    package init(
+        item: Item,
+        reaction: Reaction,
+        store: ItemStore,
+        prevalidatedFileURL: URL?,
+        fileSize: Int?,
+        textLimit: Int? = nil,
+        ocrText: String? = nil,
+        extractedLinkText: String? = nil,
+        linkTextLimit: Int? = nil,
+        transcriptText: String? = nil,
+        transcriptLimit: Int? = nil
+    ) {
         id = item.id.rawValue
-        file = store.fileURL(of: item).nativePath
+        file = (prevalidatedFileURL ?? store.fileURL(of: item)).nativePath
         self.reaction = ReactionName(reaction)
         kind = ItemKind(of: item).name
         captureDate = Self.text(of: item.captureDate)

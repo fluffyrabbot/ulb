@@ -116,8 +116,14 @@ public enum SessionDigestFormatter: Sendable {
             let ch = characters[index]
             if ch == "@" {
                 let prevIsAngle = index > 0 && characters[index - 1] == "<"
-                let remaining = String(characters[index...]).lowercased()
-                let isMassMention = remaining.hasPrefix("@everyone") || remaining.hasPrefix("@here")
+                let isMassMention: Bool
+                if prevIsAngle {
+                    isMassMention = false
+                } else {
+                    let probeEnd = min(index + 9, characters.count)
+                    let probe = String(characters[index..<probeEnd]).lowercased()
+                    isMassMention = probe == "@everyone" || probe.hasPrefix("@here")
+                }
                 if prevIsAngle || isMassMention {
                     output.append("@")
                     output.append(zeroWidthSpace)
@@ -299,8 +305,8 @@ public enum SessionDigestFormatter: Sendable {
     }
 
     private static func stripLeadingTimestampPrefix(from stem: String) -> String {
-        // Store filenames start with "YYYY-MM-DD HH-MM-SS " (20 chars).
-        let pattern = /^\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\s+/
+        // Store filenames start with "YYYY-MM-DD HH.MM " (or legacy/test "YYYY-MM-DD HH-MM-SS ").
+        let pattern = /^\d{4}-\d{2}-\d{2} \d{2}(?:-\d{2}-\d{2}|\.\d{2})\s+/
         if let match = stem.firstMatch(of: pattern) {
             let remainder = String(stem[match.range.upperBound...])
             return remainder.isEmpty ? stem : remainder

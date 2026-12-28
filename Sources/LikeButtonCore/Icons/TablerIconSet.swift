@@ -62,9 +62,6 @@ public enum TablerIconSet: VectorIconSet {
         uniquingKeysWith: { first, _ in first }
     )
 
-    /// The character the font draws each icon for, by the icon's name.
-    static let codePoints: [String: UInt32] = byName.mapValues(\.codePoint)
-
     /// Icons offered before any search: `first`, then standard reaction icons, common
     /// registry icons, supplemental suggestion icons, and common general-purpose symbols.
     public static func suggested(first: String? = nil) -> [TablerIcon] {
@@ -116,11 +113,6 @@ public enum TablerIconSet: VectorIconSet {
 
     private static let pathDataCache = PathDataCache()
 
-    /// A number as SVG writes it here: to two decimal places, and whole when it is.
-    static func number(_ value: Double) -> String {
-        SVGFormat.number(value)
-    }
-
     /// The outline of an icon as SVG path data in a square of `side` units, with the
     /// origin at the top left; nil for a name the set does not have.
     ///
@@ -128,7 +120,7 @@ public enum TablerIconSet: VectorIconSet {
     public static func pathData(named name: String, side: Double = 24) -> String? {
         let cacheKey = PathCacheKey(name: name, sideBits: side.bitPattern)
         if let cached = pathDataCache.get(cacheKey) { return cached }
-        guard let outlines, let codePoint = codePoints[name], let glyph = outlines.glyph(of: codePoint),
+        guard let outlines, let codePoint = byName[name]?.codePoint, let glyph = outlines.glyph(of: codePoint),
               let segments = outlines.outline(ofGlyph: glyph), !segments.isEmpty
         else { return nil }
         let height = outlines.ascender - outlines.descender

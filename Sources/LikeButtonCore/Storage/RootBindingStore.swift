@@ -726,8 +726,42 @@ public final class RootBindingStore: Sendable {
 
     // MARK: - Persistence
 
+    private final class DocumentCache: @unchecked Sendable {
+        static let shared = DocumentCache()
+        private let lock = NSLock()
+        private var entries: [String: (fingerprint: SnapshotEntryCache.FileFingerprint, document: StorageDocument)] = [:]
+
+        func get(path: String, fingerprint: SnapshotEntryCache.FileFingerprint) -> StorageDocument? {
+            lock.withLock {
+                guard let cached = entries[path], cached.fingerprint == fingerprint else { return nil }
+                return cached.document
+            }
+        }
+
+        func set(_ document: StorageDocument, path: String, fingerprint: SnapshotEntryCache.FileFingerprint) {
+            lock.withLock {
+                if entries.count > 32 { entries.removeAll(keepingCapacity: true) }
+                entries[path] = (fingerprint, document)
+            }
+        }
+
+        func invalidate(path: String) {
+            lock.withLock { _ = entries.removeValue(forKey: path) }
+        }
+    }
+
     private func readDocument() -> StorageDocument {
-        (try? readDocumentThrowing()) ?? StorageDocument()
+        let cachePath = file.nativePath
+        guard let fingerprint = SnapshotEntryCache.FileFingerprint.of(file) else {
+            DocumentCache.shared.invalidate(path: cachePath)
+            return StorageDocument()
+        }
+        if let cached = DocumentCache.shared.get(path: cachePath, fingerprint: fingerprint) {
+            return cached
+        }
+        guard let decoded = try? readDocumentThrowing() else { return StorageDocument() }
+        DocumentCache.shared.set(decoded, path: cachePath, fingerprint: fingerprint)
+        return decoded
     }
 
     private func readDocumentThrowing() throws -> StorageDocument {
@@ -735,7 +769,7 @@ public final class RootBindingStore: Sendable {
             let data = try VerifiedPath.localData(file, limit: Self.maximumDocumentBytes)
             let decoded: StorageDocument
             do {
-                decoded = try JSONDecoder().decode(StorageDocument.self, from: data)
+                decoded = try StoreCodec.decoder.decode(StorageDocument.self, from: data)
             } catch {
                 throw RootBindingError.corruptOrUnreadableDocument(error.localizedDescription)
             }
@@ -761,13 +795,17 @@ public final class RootBindingStore: Sendable {
         return try FileLock.withLock(at: lockFile) {
             var document = try readDocumentThrowing()
             let result = try body(&document)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            let data = try encoder.encode(document)
+            let data = try StoreCodec.prettyExportEncoder.encode(document)
             guard data.count <= Self.maximumDocumentBytes else {
                 throw RootBindingError.documentByteLimitExceeded(Self.maximumDocumentBytes)
             }
             try VerifiedPath.write(data, to: file)
+            let cachePath = file.nativePath
+            if let fingerprint = SnapshotEntryCache.FileFingerprint.of(file) {
+                DocumentCache.shared.set(document, path: cachePath, fingerprint: fingerprint)
+            } else {
+                DocumentCache.shared.invalidate(path: cachePath)
+            }
             return result
         }
     }

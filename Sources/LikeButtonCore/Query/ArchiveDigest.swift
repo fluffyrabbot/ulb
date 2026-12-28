@@ -22,8 +22,8 @@ public enum ArchiveDigestGenerator: Sendable {
         let endDate = now
 
         let reactionsByID = Dictionary(snapshot.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
-        let listed = ExternalReaction.withoutFiledRecords(snapshot.items) { externalIDs.contains($0.reactionIdentifier) }
+        let filedRecordIDs = snapshot.filedRecordIDs
+        let listed = filedRecordIDs.isEmpty ? snapshot.items : snapshot.items.filter { !filedRecordIDs.contains($0.id) }
         let windowItems = listed
             .filter { $0.captureDate >= startDate && $0.captureDate <= endDate }
             .sorted { ($0.captureDate, $0.id) > ($1.captureDate, $1.id) }
@@ -304,10 +304,12 @@ public enum ArchiveDigestGenerator: Sendable {
         if !notableSittings.isEmpty {
             lines.append("")
             lines.append("## Notable Sittings")
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+            let dateFormat = Date.ISO8601FormatStyle(timeZone: TimeZone(secondsFromGMT: 0) ?? .gmt)
+                .year().month().day()
+                .dateTimeSeparator(.standard)
+                .time(includingFractionalSeconds: false)
             for sitting in notableSittings {
-                let dateLabel = formatter.string(from: sitting.startDate)
+                let dateLabel = sitting.startDate.formatted(dateFormat)
                 let context = (sitting.topReactions + sitting.topSites).prefix(4).joined(separator: ", ")
                 let contextSuffix = context.isEmpty ? "" : " — \(context)"
                 lines.append("- **\(dateLabel)** (\(sitting.itemCount) \(sitting.itemCount == 1 ? "item" : "items"))\(contextSuffix)")
@@ -347,8 +349,8 @@ public enum RediscoverQueueBuilder: Sendable {
         let clampedMinAge = max(1, minimumAgeDays)
         let clampedLimit = max(1, min(limit, 100))
         let cutoff = now.addingTimeInterval(-TimeInterval(clampedMinAge) * 86_400)
-        let externalIDs = Set(snapshot.reactions.filter(\.isExternal).map(\.id))
-        let listed = ExternalReaction.withoutFiledRecords(snapshot.items) { externalIDs.contains($0.reactionIdentifier) }
+        let filedRecordIDs = snapshot.filedRecordIDs
+        let listed = filedRecordIDs.isEmpty ? snapshot.items : snapshot.items.filter { !filedRecordIDs.contains($0.id) }
 
         let candidates = listed.filter { $0.captureDate <= cutoff }
         guard !candidates.isEmpty else { return [] }
@@ -418,15 +420,21 @@ public enum RediscoverQueueBuilder: Sendable {
         }
 
         // Greedy diversity pass so the deck spans multiple reactions and sites.
+        // Because `scored` is descending and penalties are non-negative, we can stop scanning
+        // once `candidate.score <= bestAdjusted`.
         var selected: [RediscoverEntry] = []
-        var remaining = scored
+        selected.reserveCapacity(min(clampedLimit, scored.count))
+        var picked = [Bool](repeating: false, count: scored.count)
         var usedBySite: [String: Int] = [:]
         var usedByReaction: [ReactionID: Int] = [:]
 
-        while selected.count < clampedLimit, !remaining.isEmpty {
-            var bestIndex = 0
+        while selected.count < clampedLimit {
+            var bestIndex = -1
             var bestAdjusted = -Double.infinity
-            for (index, candidate) in remaining.enumerated() {
+            for index in scored.indices {
+                if picked[index] { continue }
+                let candidate = scored[index]
+                if candidate.score <= bestAdjusted { break }
                 let sitePenalty = Double(usedBySite[candidate.item.site ?? "", default: 0]) * 1.4
                 let reactionPenalty = Double(usedByReaction[candidate.item.reactionIdentifier, default: 0]) * 0.8
                 let adjusted = candidate.score - sitePenalty - reactionPenalty
@@ -435,7 +443,9 @@ public enum RediscoverQueueBuilder: Sendable {
                     bestIndex = index
                 }
             }
-            let pick = remaining.remove(at: bestIndex)
+            guard bestIndex >= 0 else { break }
+            picked[bestIndex] = true
+            let pick = scored[bestIndex]
             if let site = pick.item.site, !site.isEmpty {
                 usedBySite[site, default: 0] += 1
             }

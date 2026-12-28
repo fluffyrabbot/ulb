@@ -356,6 +356,7 @@ public enum ArchiveVerifier: Sendable {
         }
 
         var entries: [ArchiveManifest.Entry] = []
+        let authSnapshot = store.rootAuthorizationSnapshot()
         let sortedItems = snapshot.items.sorted { $0.id.rawValue < $1.id.rawValue }
         for item in sortedItems {
             if let reactionFilter, item.reactionIdentifier != reactionFilter { continue }
@@ -380,7 +381,7 @@ public enum ArchiveVerifier: Sendable {
 
             let fileURL: URL
             do {
-                fileURL = try store.itemRepository.validatedFileURL(of: item)
+                fileURL = try store.itemRepository.validatedFileURL(of: item, authSnapshot: authSnapshot)
             } catch {
                 excluded.append(ArchiveManifest.ExcludedEntry(
                     rootID: rootID,
@@ -392,7 +393,9 @@ public enum ArchiveVerifier: Sendable {
                 continue
             }
 
-            let stat = SnapshotEntryCache.FileStat.of(fileURL)
+            let stat = try? RootIOExecutor.shared.perform(for: bindingID) {
+                SnapshotEntryCache.FileStat.of(fileURL)
+            }
             if stat?.isDirectory == true {
                 // Package directory: deterministically hash every regular member file inside it.
                 let packageResult = hashPackage(
@@ -441,7 +444,9 @@ public enum ArchiveVerifier: Sendable {
             case .hashed(let byteLength, let rawSHA256):
                 let isImage = ItemKind(of: item) == .images
                 let logicalSHA256: String
-                if isImage, let logical = try? ContentDigest.ofFile(fileURL, isPicture: true) {
+                if isImage, let logical = try? RootIOExecutor.shared.perform(for: bindingID, {
+                    try ContentDigest.ofFile(fileURL, isPicture: true)
+                }) {
                     logicalSHA256 = logical.description
                 } else {
                     logicalSHA256 = rawSHA256
@@ -506,7 +511,7 @@ public enum ArchiveVerifier: Sendable {
     ) -> ArchiveVerificationReport {
         let manifest: ArchiveManifest
         do {
-            manifest = try JSONDecoder().decode(ArchiveManifest.self, from: manifestData)
+            manifest = try StoreCodec.decoder.decode(ArchiveManifest.self, from: manifestData)
         } catch {
             return invalidReport("Malformed manifest JSON: \(error.localizedDescription)")
         }
@@ -715,17 +720,17 @@ public enum ArchiveVerifier: Sendable {
                 }
             }
 
-            // Verify sibling `.ulb.json` companion if declared in manifest OR present on disk.
+            // Verify sibling `.ulb.json` companion if declared in manifest OR present on disk (single bounded read).
             if let expectedCompanion = entry.companion {
                 let compURL = targetURL.deletingLastPathComponent()
                     .appending(path: expectedCompanion.fileName, directoryHint: .notDirectory)
-                switch streamHashRegularFile(
+                switch readCompanionBounded(
                     at: compURL,
                     bindingID: bindingID,
                     isFileDataless: store.itemRepository.isFileDataless
                 ) {
-                case .hashed(let cBytes, let cHash):
-                    if cBytes != expectedCompanion.byteLength || cHash != expectedCompanion.rawSHA256 {
+                case .read(let bytes, let hash, let comp):
+                    if bytes != expectedCompanion.byteLength || hash != expectedCompanion.rawSHA256 {
                         entryOK = false
                         findings.append(ArchiveVerificationFinding(
                             severity: .changed,
@@ -735,8 +740,10 @@ public enum ArchiveVerifier: Sendable {
                             detail: "Companion '\(expectedCompanion.fileName)' digest mismatch."
                         ))
                     }
-                    if let comp = PortableCompanion.read(from: compURL) {
-                        let record = StoreCodec.readRecord(of: targetURL) ?? ImageMetadata.readRecord(of: targetURL)
+                    if let comp {
+                        let record = (try? RootIOExecutor.shared.perform(for: bindingID) {
+                            StoreCodec.readRecord(of: targetURL) ?? ImageMetadata.readRecord(of: targetURL)
+                        }) ?? nil
                         let resolution = PortableCompanion.resolve(
                             record: record,
                             companion: comp,
@@ -771,7 +778,7 @@ public enum ArchiveVerifier: Sendable {
                         itemID: entry.itemID,
                         detail: "Companion '\(expectedCompanion.fileName)' is cloud-evicted."
                     ))
-                case .changedDuringRead, .symlinkRefused, .unreadable:
+                case .unreadable:
                     entryOK = false
                     findings.append(ArchiveVerificationFinding(
                         severity: .incomplete,
@@ -1065,6 +1072,50 @@ public enum ArchiveVerifier: Sendable {
         ))
     }
 
+    private enum CompanionReadResult {
+        case read(byteLength: Int64, rawSHA256: String, companion: PortableCompanion?)
+        case missing
+        case dataless
+        case unreadable(String)
+    }
+
+    private static func readCompanionBounded(
+        at compURL: URL,
+        bindingID: RootBindingID?,
+        isFileDataless: @escaping @Sendable (URL) -> Bool
+    ) -> CompanionReadResult {
+        do {
+            return try RootIOExecutor.shared.perform(for: bindingID) {
+                if FileAvailability.hasCloudPlaceholder(for: compURL) {
+                    return .dataless
+                }
+                guard let stat = SnapshotEntryCache.FileStat.of(compURL) else {
+                    return .missing
+                }
+                if stat.isDirectory { return .unreadable("Expected regular companion file.") }
+                if stat.hasDatalessFlag || isFileDataless(compURL) { return .dataless }
+                let data = try VerifiedPath.localData(compURL, limit: PortableCompanion.maximumCompanionBytes)
+                guard let afterStat = SnapshotEntryCache.FileStat.of(compURL),
+                      stat.fingerprint.matchesContentIdentity(of: afterStat.fingerprint)
+                else {
+                    return .unreadable("Companion changed while reading.")
+                }
+                let hash = ContentDigest(of: data).description
+                return .read(
+                    byteLength: Int64(data.count),
+                    rawSHA256: hash,
+                    companion: PortableCompanion.decode(from: data)
+                )
+            }
+        } catch LocalFileReadError.datalessCloudFile {
+            return .dataless
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return .missing
+        } catch {
+            return .unreadable(error.localizedDescription)
+        }
+    }
+
     private static func hashCompanionIfPresent(
         for payloadURL: URL,
         bindingID: RootBindingID?,
@@ -1072,18 +1123,16 @@ public enum ArchiveVerifier: Sendable {
     ) -> (digest: ArchiveManifest.CompanionDigest, originalAcquisitionSHA256: String?)? {
         let compName = PortableCompanion.companionFileName(for: payloadURL.lastPathComponent)
         let compURL = payloadURL.deletingLastPathComponent().appending(path: compName, directoryHint: .notDirectory)
-        guard let stat = SnapshotEntryCache.FileStat.of(compURL), !stat.isDirectory else {
-            return nil
-        }
-        guard case .hashed(let bytes, let hash) = streamHashRegularFile(
+        guard case .read(let bytes, let hash, let companion) = readCompanionBounded(
             at: compURL,
             bindingID: bindingID,
             isFileDataless: isFileDataless
         ) else {
             return nil
         }
-        let companion = PortableCompanion.read(from: compURL)
-        let record = StoreCodec.readRecord(of: payloadURL) ?? ImageMetadata.readRecord(of: payloadURL)
+        let record = (try? RootIOExecutor.shared.perform(for: bindingID) {
+            StoreCodec.readRecord(of: payloadURL) ?? ImageMetadata.readRecord(of: payloadURL)
+        }) ?? nil
         let resolution = PortableCompanion.resolve(
             record: record,
             companion: companion,

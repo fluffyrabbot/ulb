@@ -398,15 +398,6 @@ package struct ItemRepository: Sendable {
         }
     }
 
-    struct PlaceholderUpgradeResult: Sendable {
-        let reaction: Reaction
-        let savedItems: [Item]
-        let anchorItem: Item?
-        let anchorFingerprint: ItemStore.PlaceholderFingerprint?
-        let carriedMediaNotFetched: [URL]?
-        let carriedMediaNotFetchedKinds: [String: String]?
-    }
-
     func upgradePlaceholder(
         _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
         with captures: [Capture], method: Provenance.Method, externalReaction: ExternalReaction?,
@@ -423,7 +414,7 @@ package struct ItemRepository: Sendable {
         _ identifier: ItemID, reaction reactionIdentifier: ReactionID, fingerprint: ItemStore.PlaceholderFingerprint,
         with captures: [Capture], method: Provenance.Method, externalReaction: ExternalReaction?,
         application: SourceApplication?, date: Date, replacesPlaceholder: Bool = true
-    ) throws -> PlaceholderUpgradeResult? {
+    ) throws -> ItemStore.PlaceholderUpgradeResult? {
         guard !captures.isEmpty else { return nil }
         try lock.ensureNotBeingMoved()
         return try withStagedCaptures(captures, method: method, externalReaction: externalReaction,
@@ -487,7 +478,7 @@ package struct ItemRepository: Sendable {
                     }
                     let anchorItem = replacesPlaceholder ? savedItems.first : found.item
                     let anchorFingerprint = anchorItem.flatMap { try? self.placeholderFingerprint(of: $0) }
-                    return PlaceholderUpgradeResult(
+                    return ItemStore.PlaceholderUpgradeResult(
                         reaction: found.reaction,
                         savedItems: savedItems,
                         anchorItem: anchorItem,
@@ -748,20 +739,6 @@ package struct ItemRepository: Sendable {
 
         entries.sort { left, right in (left.item.captureDate, left.item.id) > (right.item.captureDate, right.item.id) }
         return entries
-    }
-
-    func readEntries(
-        for reactionList: [Reaction],
-        unreadableFolders: inout [String: String],
-        mountedRootCoverages: inout [RootCoverage]
-    ) -> [(item: Item, fileSize: Int?, modificationDate: Date?, isDataless: Bool, rawSearchableText: String, foldedSearchableText: String)] {
-        var primaryTruncatedCount = 0
-        return readEntries(
-            for: reactionList,
-            unreadableFolders: &unreadableFolders,
-            mountedRootCoverages: &mountedRootCoverages,
-            primaryTruncatedCount: &primaryTruncatedCount
-        )
     }
 
     func readEntries(
@@ -1839,16 +1816,6 @@ package struct ItemRepository: Sendable {
         return (item, metadata.fileSize, metadata.modificationDate, metadata.isDataless, rawSearchableText)
     }
 
-    static func payload(of file: URL, isDirectory: Bool) -> Item.Payload {
-        payload(
-            of: file,
-            isDirectory: isDirectory,
-            isDataless: false,
-            record: nil,
-            linkContents: isDirectory ? nil : LinkFile.read(from: file)
-        )
-    }
-
     private static func payload(
         of file: URL,
         isDirectory: Bool,
@@ -1975,13 +1942,20 @@ package struct ItemRepository: Sendable {
         ))
     }
 
-    func validatedFileURL(of item: Item, requireExisting: Bool = true) throws -> URL {
+    func validatedFileURL(
+        of item: Item,
+        authSnapshot: RootAuthorization.Snapshot? = nil,
+        requireExisting: Bool = true
+    ) throws -> URL {
         guard let locator = ItemLocator(itemID: item.id) else {
             throw CocoaError(.fileReadInvalidFileName)
         }
         return try locator.resolveURL(
             primaryRoot: rootDirectory,
-            mountedRoot: rootAuthorization.rootDirectory(for:),
+            mountedRoot: { id in
+                if let authSnapshot { return authSnapshot.rootDirectory(for: id) }
+                return rootAuthorization.rootDirectory(for: id)
+            },
             requireExisting: requireExisting
         )
     }

@@ -74,11 +74,26 @@ public extension VisitArchive {
                 ORDER BY time_us DESC,profile DESC,native_id DESC LIMIT ?
                 """)
             try query.bind(values + [.number(Int64(limit))])
+            struct ProfileCacheKey: Hashable {
+                let family: BrowserFamily
+                let label: String
+            }
+            var profileCache: [ProfileCacheKey: BrowserProfile] = [:]
             var visits: [Visit] = []
             while try query.next() {
                 guard let family = try BrowserFamily(rawValue: query.text(0)) else { throw HistoryError.invalidArchive }
+                let label = try query.text(1)
+                let key = ProfileCacheKey(family: family, label: label)
+                let profile: BrowserProfile
+                if let cached = profileCache[key] {
+                    profile = cached
+                } else {
+                    let created = try BrowserProfile(family: family, label: label)
+                    profileCache[key] = created
+                    profile = created
+                }
                 visits.append(try Visit(
-                    profile: BrowserProfile(family: family, label: query.text(1)), nativeID: query.integer(2),
+                    profile: profile, nativeID: query.integer(2),
                     address: query.text(3), title: query.type(4) == SQLITE_NULL ? nil : query.text(4),
                     unixMicroseconds: query.integer(5), kind: query.type(6) == SQLITE_NULL ? nil : query.integer(6)
                 ))

@@ -236,6 +236,12 @@ public enum ReplicaCapabilityProbe: Sendable {
         )
     }
 
+    /// Read-only check for whether `directory` supports reliable restorable Trash (never writes
+    /// temporary probe files into `directory`).
+    package static func supportsReliableTrash(for directory: URL) -> Bool {
+        detectReliableTrash(for: directory, volumeIdentity: PhysicalVolumeIdentity.of(directory))
+    }
+
     private static func detectReliableTrash(
         for directory: URL,
         volumeIdentity: PhysicalVolumeIdentity?
