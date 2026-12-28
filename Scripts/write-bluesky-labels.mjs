@@ -121,19 +121,25 @@ export function labelsOf(catalogs) {
     for (const [language, catalog] of catalogs) {
       if (catalog.has(given) && catalog.has(notGiven)) languages.push([language, catalog.get(given), catalog.get(notGiven)]);
     }
-    const accepted = languages.map(([language, givenText, notGivenText]) => ({
-      language,
-      given: givenText,
-      notGiven: notGivenText,
-      givenPattern: patternOf(givenText),
-      notGivenPattern: patternOf(notGivenText),
-    }));
+    const accepted = languages.map(([language, givenText, notGivenText]) => {
+      const givenPattern = patternOf(givenText);
+      const notGivenPattern = patternOf(notGivenText);
+      return {
+        language,
+        renderedGiven: rendered(givenText),
+        renderedNotGiven: rendered(notGivenText),
+        givenPattern,
+        notGivenPattern,
+        givenRegex: new RegExp(givenPattern, "su"),
+        notGivenRegex: new RegExp(notGivenPattern, "su"),
+      };
+    });
     // A label that a pattern of the other state matches too says neither.
     const ambiguous = new Set();
     for (const one of accepted) {
       for (const other of accepted) {
-        if (new RegExp(other.notGivenPattern, "su").test(rendered(one.given))) ambiguous.add(one.language);
-        if (new RegExp(other.givenPattern, "su").test(rendered(one.notGiven))) ambiguous.add(one.language);
+        if (other.notGivenRegex.test(one.renderedGiven)) ambiguous.add(one.language);
+        if (other.givenRegex.test(one.renderedNotGiven)) ambiguous.add(one.language);
       }
     }
     if (ambiguous.has("en")) throw new Error(`English ${gesture} labels are ambiguous`);
@@ -167,7 +173,8 @@ async function main() {
     catalogs.push([language, translations(catalog)]);
   }
   const { labels, omitted } = labelsOf(catalogs);
-  const output = `// What Bluesky's like and save controls say, in every language Bluesky ships: one
+  const output = `// SPDX-License-Identifier: MIT
+// What Bluesky's like and save controls say, in every language Bluesky ships: one
 // pattern to a language and state, matched against the whole of a control's label.
 // Written by Scripts/write-bluesky-labels.mjs from the translation catalogs of
 // ${REPOSITORY} at ${revision}; run it again, not an edit, to change this.

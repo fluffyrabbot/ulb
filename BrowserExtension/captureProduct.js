@@ -2,7 +2,15 @@
 // Product identity, structured metadata, and live storefront offer resolution.
 
 (() => {
-  const { collapsed, isWebAddress, normalizeHost, parseURL, shortened, withoutQuery } = globalThis.universalLikeButtonCommon;
+  const {
+    PRODUCT_FIELD_LIMITS,
+    collapsed,
+    isWebAddress,
+    normalizeHost,
+    parseURL,
+    shortened,
+    withoutQuery,
+  } = globalThis.universalLikeButtonCommon;
   const { bestImageAddress, createElementMatcher, hostDetail, isSavableImageAddress, isVisibleElement } = globalThis.universalLikeButtonCaptureDOM;
 
   const { MAXIMUM_LIVE_ARTICLE_LENGTH } = globalThis.universalLikeButtonCaptureText;
@@ -131,13 +139,6 @@
     if (!candidate || !page || !isWebAddress(candidate.href) || !isWebAddress(page.href)) return false;
     if (page.protocol === "https:" && candidate.protocol !== "https:") return false;
     return candidate.origin === page.origin;
-  }
-
-  function schemaTypeNames(rawType) {
-    const list = Array.isArray(rawType) ? rawType : typeof rawType === "string" ? [rawType] : [];
-    return list
-      .filter((each) => typeof each === "string")
-      .map((each) => collapsed(each).replace(/^https?:\/\/schema\.org\//i, ""));
   }
 
   const SCHEMA_PAGE_TYPES = new Set(["webpage", "itempage"]);
@@ -297,31 +298,45 @@
     return entries;
   }
 
-  function hasAnyVariantParam(parsedURL) {
-    return variantEntriesOf(parsedURL).length > 0;
-  }
+  const parsedURLParamCache = new WeakMap();
+  const EMPTY_ANALYZED_PARAMS = Object.freeze({
+    variants: new Map(),
+    nonVariantsSorted: new Map(),
+    nonVariantsOrdered: new Map(),
+    nonVariantsExact: new Map(),
+  });
 
-  function paramValueMap(parsedURL, { onlyVariants = false, excludeVariants = false, sortValues = true, caseSensitiveKeys = false } = {}) {
-    const map = new Map();
-    if (!parsedURL) return map;
-    for (const [key, value] of parsedURL.searchParams.entries()) {
-      const lower = key.toLowerCase();
-      const isVariant = VARIANT_QUERY_PARAMS.includes(lower);
-      if ((onlyVariants && (!isVariant || !value)) || (excludeVariants && isVariant)) continue;
-      const mapKey = caseSensitiveKeys ? key : lower;
-      let values = map.get(mapKey);
+  function analyzeProductURLParams(parsedURL) {
+    if (!parsedURL || !parsedURL.search) return EMPTY_ANALYZED_PARAMS;
+    const cached = parsedURLParamCache.get(parsedURL);
+    if (cached) return cached;
+    const variants = new Map();
+    const nonVariantsOrdered = new Map();
+    const nonVariantsExact = new Map();
+    const pushTo = (map, key, value) => {
+      let values = map.get(key);
       if (!values) {
         values = [];
-        map.set(mapKey, values);
+        map.set(key, values);
       }
       values.push(value);
-    }
-    if (sortValues) {
-      for (const values of map.values()) {
-        values.sort();
+    };
+    for (const [key, value] of parsedURL.searchParams.entries()) {
+      const lower = key.toLowerCase();
+      if (VARIANT_QUERY_PARAMS.includes(lower)) {
+        if (value) pushTo(variants, lower, value);
+      } else {
+        pushTo(nonVariantsOrdered, lower, value);
+        pushTo(nonVariantsExact, key, value);
       }
     }
-    return map;
+    const nonVariantsSorted = new Map();
+    for (const [key, values] of nonVariantsOrdered.entries()) {
+      nonVariantsSorted.set(key, values.length > 1 ? [...values].sort() : values);
+    }
+    const analyzed = { variants, nonVariantsSorted, nonVariantsOrdered, nonVariantsExact };
+    parsedURLParamCache.set(parsedURL, analyzed);
+    return analyzed;
   }
 
   function sameValueList(first, second) {
@@ -360,12 +375,26 @@
       }
     }
 
-    const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: true });
-    const referenceNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: true });
-    const candidateOrderedNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false });
-    const referenceOrderedNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: false });
-    const candidateExactNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
-    const referenceExactNonVariants = paramValueMap(referenceParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
+    if (!candidateParsed.search && !referenceParsed.search) {
+      return {
+        sameOrigin,
+        samePath,
+        hashRelation,
+        queryConflict: false,
+        identityKeyMismatch: false,
+        variantRelation: "unspecified",
+        candidateCanonical: candidateCanonical ?? candidateParsed.href,
+      };
+    }
+
+    const cParams = analyzeProductURLParams(candidateParsed);
+    const rParams = analyzeProductURLParams(referenceParsed);
+    const candidateNonVariants = cParams.nonVariantsSorted;
+    const referenceNonVariants = rParams.nonVariantsSorted;
+    const candidateOrderedNonVariants = cParams.nonVariantsOrdered;
+    const referenceOrderedNonVariants = rParams.nonVariantsOrdered;
+    const candidateExactNonVariants = cParams.nonVariantsExact;
+    const referenceExactNonVariants = rParams.nonVariantsExact;
     let queryConflict = false;
     let identityKeyMismatch = false;
     for (const [key, values] of candidateNonVariants.entries()) {
@@ -424,8 +453,8 @@
       }
     }
 
-    const candidateVariants = paramValueMap(candidateParsed, { onlyVariants: true, sortValues: false });
-    const referenceVariants = paramValueMap(referenceParsed, { onlyVariants: true, sortValues: false });
+    const candidateVariants = cParams.variants;
+    const referenceVariants = rParams.variants;
     let variantRelation = "unspecified";
     let hasMatchingVariant = false;
     for (const param of VARIANT_QUERY_PARAMS) {
@@ -466,15 +495,11 @@
     if (!firstParsed || !secondParsed) return false;
     if (firstParsed.origin !== secondParsed.origin || firstParsed.pathname !== secondParsed.pathname) return false;
     if (hashRouteOf(firstParsed) !== hashRouteOf(secondParsed)) return false;
+    const firstParams = analyzeProductURLParams(firstParsed);
+    const secondParams = analyzeProductURLParams(secondParsed);
     return (
-      sameParamMaps(
-        paramValueMap(firstParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true }),
-        paramValueMap(secondParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true }),
-      ) &&
-      sameParamMaps(
-        paramValueMap(firstParsed, { onlyVariants: true, sortValues: false, caseSensitiveKeys: false }),
-        paramValueMap(secondParsed, { onlyVariants: true, sortValues: false, caseSensitiveKeys: false }),
-      )
+      sameParamMaps(firstParams.nonVariantsExact, secondParams.nonVariantsExact) &&
+      sameParamMaps(firstParams.variants, secondParams.variants)
     );
   }
 
@@ -581,10 +606,6 @@
   function hasConflictingVariantParam(rawCandidateURL, referenceCanonicalURL) {
     const relation = classifyProductURLRelation(rawCandidateURL, referenceCanonicalURL);
     return Boolean(relation && relation.sameOrigin && relation.variantRelation === "conflict");
-  }
-
-  function matchingVariantParam(rawCandidateURL, referenceCanonicalURL) {
-    return isEligibleOfferURL(rawCandidateURL, referenceCanonicalURL, { requireVariantMatch: true });
   }
 
   function hasUsablePriceValue(value) {
@@ -832,7 +853,7 @@
     if (list.length === 0) return {};
 
     const refs = (Array.isArray(referenceCanonicalURLs) ? referenceCanonicalURLs : [referenceCanonicalURLs]).filter(Boolean);
-    const parsedRefs = refs.map((ref) => parseURL(ref));
+    const parsedRefs = refs.map((ref) => parseURL(canonicalizeProductURL(ref) ?? ref));
     const activeBrowserURL = currentCanonicalURL ?? refs[refs.length - 1] ?? null;
     const activeBrowserParsed = activeBrowserURL ? parseURL(activeBrowserURL) : null;
     const activeBrowserHash = activeBrowserParsed ? hashRouteOf(activeBrowserParsed) : "";
@@ -842,15 +863,13 @@
 
     const targetVariants = new Map();
     for (const refParsed of parsedRefs) {
-      for (const [key, values] of paramValueMap(refParsed, { onlyVariants: true, sortValues: false }).entries()) {
+      for (const [key, values] of analyzeProductURLParams(refParsed).variants.entries()) {
         if (!targetVariants.has(key)) {
           targetVariants.set(key, values);
         }
       }
     }
-    const browserNonVariants = activeBrowserParsed
-      ? paramValueMap(activeBrowserParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true })
-      : new Map();
+    const browserNonVariants = analyzeProductURLParams(activeBrowserParsed).nonVariantsExact;
 
     const compareScoredOffers = (a, b) => {
       if (a.hasPrice !== b.hasPrice) return a.hasPrice ? -1 : 1;
@@ -866,57 +885,26 @@
     const scoreOfferURL = (offer, rawOfferURL, hasPrice, inStock, index) => {
       const offerCanonical = canonicalizeProductURL(rawOfferURL);
       const offerParsed = offerCanonical ? parseURL(offerCanonical) : parseURL(rawOfferURL, document.baseURI);
-      const offerVariants = paramValueMap(offerParsed, { onlyVariants: true, sortValues: false });
-      let matchedVariantKeys = 0;
-      for (const [key, targetValues] of targetVariants.entries()) {
-        if (sameValueList(offerVariants.get(key), targetValues)) {
-          matchedVariantKeys += 1;
-        }
-      }
-      const matchesAllTargetVariants = targetVariants.size > 0 && matchedVariantKeys === targetVariants.size;
-
-      const offerNonVariants = paramValueMap(offerParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
-      let matchedBrowserNonVariants = 0;
-      for (const [key, browserValues] of browserNonVariants.entries()) {
-        if (sameValueList(offerNonVariants.get(key), browserValues)) {
-          matchedBrowserNonVariants += 1;
-        }
-      }
-      const matchedBrowserHash = Boolean(activeBrowserHash && offerParsed && hashRouteOf(offerParsed) === activeBrowserHash);
-
-      let bestTier = 0;
-      let bestRefIndex = refs.length;
-      for (let refIndex = 0; refIndex < refs.length; refIndex += 1) {
-        const ref = refs[refIndex];
-        if (!isEligibleOfferURL(rawOfferURL, ref)) continue;
-        const isExact = areEquivalentProductURLs(offerParsed, parsedRefs[refIndex]);
-        let tier = 1;
-        if (isExact && (targetVariants.size === 0 || matchesAllTargetVariants)) {
-          tier = 5;
-        } else if (matchesAllTargetVariants) {
-          tier = 4;
-        } else if (matchedVariantKeys > 0) {
-          tier = 3;
-        } else if (isExact) {
-          tier = 2;
-        }
-        if (tier > bestTier || (tier === bestTier && refIndex < bestRefIndex)) {
-          bestTier = tier;
-          bestRefIndex = refIndex;
-        }
-      }
-
-      if (bestTier === 0) return null;
+      const score = scoreCandidateURLAgainstRefs(
+        offerCanonical ?? rawOfferURL,
+        refs,
+        parsedRefs,
+        targetVariants,
+        browserNonVariants,
+        activeBrowserHash,
+        { maxTier: 5, candidateParsed: offerParsed },
+      );
+      if (!score) return null;
       return {
         offer,
         rawOfferURL,
         hasPrice,
-        tier: bestTier,
-        matchedVariantKeys,
-        matchedBrowserNonVariants,
-        matchedBrowserHash,
+        tier: score.tier,
+        matchedVariantKeys: score.matchedVariantKeys,
+        matchedBrowserNonVariants: score.matchedBrowserNonVariants,
+        matchedBrowserHash: score.matchedBrowserHash,
         inStock,
-        refIndex: bestRefIndex,
+        refIndex: score.refIndex,
         index,
       };
     };
@@ -994,14 +982,6 @@
     };
   }
 
-  function hasDeclaredSchemaURL(value, depth = 0) {
-    if (!value || depth > 2) return false;
-    if (typeof value === "string") return collapsed(value).length > 0;
-    if (Array.isArray(value)) return value.slice(0, 4).some((entry) => hasDeclaredSchemaURL(entry, depth + 1));
-    if (typeof value === "object") return hasDeclaredSchemaURL(value.url ?? value["@id"], depth + 1);
-    return false;
-  }
-
   function extractSchemaURL(value, depth = 0) {
     if (!value || depth > 2) return null;
     if (typeof value === "string") {
@@ -1044,9 +1024,8 @@
     return { urls, isUnlinked: false, hasInvalidOrTruncated: false };
   }
 
-  function validCanonicalLinkRawURL(currentCanonicalURL) {
+  function validCanonicalLinkRawURL(currentCanonicalURL, raw = document.querySelector("link[rel='canonical']")?.getAttribute("href")) {
     if (!currentCanonicalURL) return null;
-    const raw = document.querySelector("link[rel='canonical']")?.getAttribute("href");
     if (!raw || !isAllowedPageProductURL(raw, location.href)) return null;
     const relation = classifyProductURLRelation(raw, currentCanonicalURL);
     if (
@@ -1061,9 +1040,9 @@
     return raw;
   }
 
-  function pageCanonicalAliasURL(currentCanonicalURL) {
+  function pageCanonicalAliasURL(currentCanonicalURL, rawCanonicalHref) {
     if (!currentCanonicalURL) return null;
-    const canonicalLinkRaw = validCanonicalLinkRawURL(currentCanonicalURL);
+    const canonicalLinkRaw = validCanonicalLinkRawURL(currentCanonicalURL, rawCanonicalHref);
     if (!canonicalLinkRaw || !isCanonicalReferenceURL(canonicalLinkRaw, currentCanonicalURL)) {
       return null;
     }
@@ -1082,7 +1061,8 @@
   ) {
     const candidateParsed = preParsedCandidate ?? parseURL(candidateURL);
     if (!candidateParsed) return null;
-    const candidateVariants = paramValueMap(candidateParsed, { onlyVariants: true, sortValues: false });
+    const candidateParams = analyzeProductURLParams(candidateParsed);
+    const candidateVariants = candidateParams.variants;
     let matchedVariantKeys = 0;
     for (const [key, targetValues] of targetVariants.entries()) {
       if (sameValueList(candidateVariants.get(key), targetValues)) {
@@ -1091,7 +1071,7 @@
     }
     const matchesAllTargetVariants = targetVariants.size > 0 && matchedVariantKeys === targetVariants.size;
 
-    const candidateNonVariants = paramValueMap(candidateParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true });
+    const candidateNonVariants = candidateParams.nonVariantsExact;
     let matchedBrowserNonVariants = 0;
     for (const [key, browserValues] of browserNonVariants.entries()) {
       if (sameValueList(candidateNonVariants.get(key), browserValues)) {
@@ -1205,21 +1185,19 @@
     return out;
   }
 
-  function extractJsonLdProduct(currentCanonicalURL) {
+  function extractJsonLdProduct(currentCanonicalURL, canonicalLinkHref) {
     const scripts = Array.from(document.querySelectorAll("script[type='application/ld+json']")).slice(0, 16);
     if (scripts.length === 0) return { product: null, sawItemList: false };
 
-    const pageCanonical = pageCanonicalAliasURL(currentCanonicalURL);
+    const pageCanonical = pageCanonicalAliasURL(currentCanonicalURL, canonicalLinkHref);
     const matchRefs = [currentCanonicalURL, pageCanonical].filter(Boolean);
     const parsedMatchRefs = matchRefs.map((ref) => parseURL(ref));
     const currentParsed = parseURL(currentCanonicalURL);
     const activeBrowserHash = currentParsed ? hashRouteOf(currentParsed) : "";
-    const browserNonVariants = currentParsed
-      ? paramValueMap(currentParsed, { excludeVariants: true, sortValues: false, caseSensitiveKeys: true })
-      : new Map();
+    const browserNonVariants = analyzeProductURLParams(currentParsed).nonVariantsExact;
     const targetVariants = new Map();
     for (const refParsed of parsedMatchRefs) {
-      for (const [key, values] of paramValueMap(refParsed, { onlyVariants: true, sortValues: false }).entries()) {
+      for (const [key, values] of analyzeProductURLParams(refParsed).variants.entries()) {
         if (!targetVariants.has(key)) targetVariants.set(key, values);
       }
     }
@@ -1579,8 +1557,13 @@
       },
     });
     const parts = [];
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      parts.push(node.nodeValue ?? "");
+    let visited = 0;
+    let totalLength = 0;
+    for (let node = walker.nextNode(); node && visited < 4096 && totalLength < 50_000; node = walker.nextNode()) {
+      visited += 1;
+      const chunk = node.nodeValue ?? "";
+      parts.push(chunk);
+      totalLength += chunk.length;
     }
     return collapsed(parts.join(" "));
   }
@@ -1858,14 +1841,7 @@
       availability: collapsed(product.availability),
     };
     const structuredProduct = {};
-    for (const [key, limit] of [
-      ["price", 200],
-      ["currency", 16],
-      ["brand", 200],
-      ["merchant", 200],
-      ["sku", 200],
-      ["availability", 200],
-    ]) {
+    for (const [key, limit] of PRODUCT_FIELD_LIMITS) {
       const value = rawSnapshot[key];
       if (value) structuredProduct[key] = value.slice(0, limit);
     }
@@ -1885,64 +1861,8 @@
     };
   }
 
-  /** Recognizes products from hovered cards, storefront metadata, and retail DOM with zero host permissions. */
-  function productCandidatesAt(path, matchElements = createElementMatcher()) {
-    const currentCanonical = canonicalizeProductURL(location.href);
-    if (!currentCanonical) return [];
-
-    // 1. Hovered Microdata product card linking to another product page.
-    const hoveredCard = path.find((node) => isProductMicrodataElement(node));
-    let cachedScopes = null;
-    const getMicrodataScopes = () => {
-      return (cachedScopes ??= matchElements(document.body ?? document.documentElement, isProductMicrodataElement, 32_768, 32));
-    };
-    if (hoveredCard) {
-      const cardData = extractMicrodataProduct(hoveredCard, matchElements, { isCard: true });
-      const cardURL = cardData?.url ? canonicalizeProductURL(cardData.url) : null;
-      if (cardURL && (cardURL !== currentCanonical || getMicrodataScopes().length > 1)) {
-        const candidate = buildProductCandidate(cardData, cardURL);
-        if (candidate) return [candidate];
-      }
-    }
-
-    const ebayCard = ebaySearchCardCandidate(path);
-    if (ebayCard) return [ebayCard];
-    const ebay = ebayVariationCandidates(currentCanonical);
-    if (ebay) return ebay;
-    const bellroy = bellroyProductCandidate(currentCanonical);
-    if (bellroy) return [bellroy];
-    const amazonDom = extractAmazonDomProduct(currentCanonical);
-    if (amazonDom?.isKindle) {
-      const kindle = buildProductCandidate(amazonDom, currentCanonical);
-      return kindle ? [kindle] : [];
-    }
-
-    // 2. Page-level JSON-LD, Microdata, OpenGraph, and Amazon DOM signals.
-    const { product: jsonLd, sawItemList } = extractJsonLdProduct(currentCanonical);
-    let microdata = null;
-    if (!jsonLd) {
-      const microdataScopes = getMicrodataScopes();
-      for (const scope of microdataScopes) {
-        const parsed = extractMicrodataProduct(scope, matchElements);
-        const scopedURL = parsed?.url ? canonicalizeProductURL(parsed.url) : null;
-        if (!scopedURL) {
-          if (microdataScopes.length === 1 && !sawItemList) microdata = parsed;
-          break;
-        }
-        if (scopedURL === currentCanonical) {
-          microdata = parsed;
-          break;
-        }
-      }
-    }
-    const og = extractOpenGraphProduct();
-    const amazon = (!jsonLd && !microdata) ? amazonDom : null;
-
-    if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
-
-    const primary = jsonLd ?? microdata ?? amazon ?? {};
-    const validCanonicalLinkRaw = validCanonicalLinkRawURL(currentCanonical);
-    const canonicalLinkHref = document.querySelector("link[rel='canonical']")?.getAttribute("href");
+  function mergeProductSignals(primary, og, amazon, currentCanonical, canonicalLinkHref) {
+    const validCanonicalLinkRaw = validCanonicalLinkRawURL(currentCanonical, canonicalLinkHref);
     const canonicalLinkRef = validCanonicalLinkRaw ? canonicalizeProductURL(validCanonicalLinkRaw) : null;
     const primaryListingConflict = Boolean(
       primary.hasListingConflict ||
@@ -1976,13 +1896,9 @@
         ogPathMismatch
       ),
     );
-    const pageCanonical = (() => {
-      if (validCanonicalLinkRaw && isCanonicalReferenceURL(validCanonicalLinkRaw, currentCanonical)) {
-        const canonical = canonicalizeProductURL(validCanonicalLinkRaw);
-        return canonical ? applyBrowserVariantParams(canonical, currentCanonical) : null;
-      }
-      return null;
-    })();
+    const pageCanonical = (validCanonicalLinkRaw && isCanonicalReferenceURL(validCanonicalLinkRaw, currentCanonical))
+      ? (canonicalLinkRef ? applyBrowserVariantParams(canonicalLinkRef, currentCanonical) : null)
+      : null;
     const primaryVariantConflict = Boolean(
       primary.hasVariantConflict ||
       (primary.url && hasConflictingVariantParam(primary.url, currentCanonical)) ||
@@ -2029,8 +1945,18 @@
       description: primarySource.description || ogSource.description || primaryListing.description || ogListing.description || "",
       merchant: ogListing.merchant || amazon?.merchant || "",
     };
+    return { merged, primaryListing, primarySource, ogSource, canonicalLinkRef, pageCanonical };
+  }
 
-    const canonicalHref = canonicalLinkHref;
+  function resolveCanonicalProductAddress({
+    currentCanonical,
+    canonicalHref,
+    canonicalLinkRef,
+    pageCanonical,
+    primaryListing,
+    primarySource,
+    ogSource,
+  }) {
     const shouldPreferCanonicalOverPrimaryURL = (() => {
       if (!primaryListing.url || !canonicalHref) return false;
       if (!isAllowedPageProductURL(primaryListing.url, location.href) || !isAllowedPageProductURL(canonicalHref, location.href)) {
@@ -2064,8 +1990,8 @@
       if (!primaryParsed || !canonicalParsed) return false;
       const primaryHash = hashRouteOf(primaryParsed);
       if (primaryHash && hashRouteOf(canonicalParsed) !== primaryHash) return false;
-      const canonicalNonVariants = paramValueMap(canonicalParsed, { excludeVariants: true, sortValues: true });
-      for (const key of paramValueMap(primaryParsed, { excludeVariants: true, sortValues: true }).keys()) {
+      const canonicalNonVariants = analyzeProductURLParams(canonicalParsed).nonVariantsSorted;
+      for (const key of analyzeProductURLParams(primaryParsed).nonVariantsSorted.keys()) {
         if (!canonicalNonVariants.has(key)) return false;
       }
       return true;
@@ -2277,6 +2203,77 @@
         }
       }
     }
+    return address;
+  }
+
+  /** Recognizes products from hovered cards, storefront metadata, and retail DOM with zero host permissions. */
+  function productCandidatesAt(path, matchElements = createElementMatcher()) {
+    const currentCanonical = canonicalizeProductURL(location.href);
+    if (!currentCanonical) return [];
+
+    // 1. Hovered Microdata product card linking to another product page.
+    const hoveredCard = path.find((node) => isProductMicrodataElement(node));
+    let cachedScopes = null;
+    const getMicrodataScopes = () => {
+      return (cachedScopes ??= matchElements(document.body ?? document.documentElement, isProductMicrodataElement, 32_768, 32));
+    };
+    if (hoveredCard) {
+      const cardData = extractMicrodataProduct(hoveredCard, matchElements, { isCard: true });
+      const cardURL = cardData?.url ? canonicalizeProductURL(cardData.url) : null;
+      if (cardURL && (cardURL !== currentCanonical || getMicrodataScopes().length > 1)) {
+        const candidate = buildProductCandidate(cardData, cardURL);
+        if (candidate) return [candidate];
+      }
+    }
+
+    const ebayCard = ebaySearchCardCandidate(path);
+    if (ebayCard) return [ebayCard];
+    const ebay = ebayVariationCandidates(currentCanonical);
+    if (ebay) return ebay;
+    const bellroy = bellroyProductCandidate(currentCanonical);
+    if (bellroy) return [bellroy];
+    const amazonDom = extractAmazonDomProduct(currentCanonical);
+    if (amazonDom?.isKindle) {
+      const kindle = buildProductCandidate(amazonDom, currentCanonical);
+      return kindle ? [kindle] : [];
+    }
+
+    // 2. Page-level JSON-LD, Microdata, OpenGraph, and Amazon DOM signals.
+    const canonicalLinkHref = document.querySelector("link[rel='canonical']")?.getAttribute("href");
+    const { product: jsonLd, sawItemList } = extractJsonLdProduct(currentCanonical, canonicalLinkHref);
+    let microdata = null;
+    if (!jsonLd) {
+      const microdataScopes = getMicrodataScopes();
+      for (const scope of microdataScopes) {
+        const parsed = extractMicrodataProduct(scope, matchElements);
+        const scopedURL = parsed?.url ? canonicalizeProductURL(parsed.url) : null;
+        if (!scopedURL) {
+          if (microdataScopes.length === 1 && !sawItemList) microdata = parsed;
+          break;
+        }
+        if (scopedURL === currentCanonical) {
+          microdata = parsed;
+          break;
+        }
+      }
+    }
+    const og = extractOpenGraphProduct();
+    const amazon = (!jsonLd && !microdata) ? amazonDom : null;
+
+    if (!jsonLd && !microdata && !og.hasSignal && !amazon) return [];
+
+    const primary = jsonLd ?? microdata ?? amazon ?? {};
+    const { merged, primaryListing, primarySource, ogSource, canonicalLinkRef, pageCanonical } =
+      mergeProductSignals(primary, og, amazon, currentCanonical, canonicalLinkHref);
+    const address = resolveCanonicalProductAddress({
+      currentCanonical,
+      canonicalHref: canonicalLinkHref,
+      canonicalLinkRef,
+      pageCanonical,
+      primaryListing,
+      primarySource,
+      ogSource,
+    });
 
     const candidate = buildProductCandidate(merged, address);
     return candidate ? [candidate] : [];

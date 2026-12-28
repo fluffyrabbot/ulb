@@ -3,7 +3,7 @@
 // Everything here is a pure function, so it runs unchanged under Node for tests.
 
 import "./siteScriptCommon.js";
-import { HostTimeoutError, isHostAction, sendViaHostClient } from "./hostClient.js";
+import { HostTimeoutError, UNUSABLE_HOST_REPLY, isHostAction, sendViaHostClient } from "./hostClient.js";
 import { REQUEST_DEFINITION } from "./requestDefinition.js";
 
 /** The native messaging host the application registers with the browser. */
@@ -198,13 +198,24 @@ export const {
   CAPTURE_BAR_SITE_SCOPES,
   CAPTURE_BAR_TARGET_FAMILIES,
   CLIPBOARD_ORIGIN_SETTING_KEY,
+  DEFAULT_DISCORD_SAVE_EMOJI,
+  DISCORD_INCLUDE_DMS_SETTING_KEY,
+  DISCORD_SAVE_EMOJI_SETTING_KEY,
+  EXTERNAL_REACTIONS_SETTING_KEY,
+  EXTERNAL_REACTION_MESSAGE_TYPE,
+  MAXIMUM_COPY_COUNT,
+  MAXIMUM_SEEN_ADDRESSES,
+  PAGE_COPY_MESSAGE_TYPE,
+  POSTS_SEEN_MESSAGE_TYPE,
+  POSTS_SEEN_SETTING_KEY,
+  PRODUCT_FIELD_LIMITS,
+  REACTION_COUNTED_MESSAGE_TYPE,
+  RECORDED_CHECK_MESSAGE_TYPE,
   RESCUE_LIST_KEYS_MESSAGE_TYPE,
   RESCUE_START_MESSAGE_TYPE,
   SITE_CHECK_FINDINGS,
   SITE_CHECK_MESSAGE_TYPE,
-  availabilityForTargets,
   bundledSiteMatches,
-  canonicalCaptureTargets,
   detectBacklogRescueTarget,
   externalSubjectKey,
   isCheckoutOrPaymentURL,
@@ -216,8 +227,11 @@ export const {
   isWebAddress,
   matchesPattern,
   normalizeCaptureBarConfiguration,
+  normalizeDiscordSaveEmoji,
   normalizeHost,
+  safeDecodeURIComponent,
   subjectIdentity,
+  withoutQuery,
 } = globalThis.universalLikeButtonCommon;
 
 export function listReactionsRequest(knownRevision = undefined) {
@@ -274,14 +288,12 @@ function validReactionId(value) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= 256;
 }
 
-const PRODUCT_FIELD_LIMITS = [
-  ["price", 200],
-  ["currency", 16],
-  ["brand", 200],
-  ["merchant", 200],
-  ["sku", 200],
-  ["availability", 200],
-];
+function sanitizeMediaList(rawMedia) {
+  return (Array.isArray(rawMedia) ? rawMedia : [])
+    .filter((each) => (each?.kind === "image" || each?.kind === "video") && isWebAddress(each.url))
+    .slice(0, MAXIMUM_COPY_COUNT)
+    .map(({ kind, url }) => ({ kind, url }));
+}
 
 function sanitizeProduct(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -353,11 +365,7 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
     case "post": {
       if (!isWebAddress(candidate.address)) return null;
       const request = { ...base, url: candidate.address };
-      const rawMedia = Array.isArray(resolved?.media) ? resolved.media : [];
-      const copies = rawMedia
-        .filter((each) => (each?.kind === "image" || each?.kind === "video") && isWebAddress(each.url))
-        .slice(0, MAXIMUM_COPY_COUNT)
-        .map(({ kind, url }) => ({ kind, url }));
+      const copies = sanitizeMediaList(resolved?.media);
       if (copies.length > 0) request.media = copies;
       if (typeof candidate.text === "string" && candidate.text.trim()) {
         request.text = candidate.text.slice(0, MAXIMUM_WORDS_LENGTH);
@@ -412,20 +420,6 @@ export function saveRequestForPage(tab, reactionId) {
   };
 }
 
-/** The request for an image or video saved from the pointer capture bar. */
-export function saveRequestForMedia(tab, reactionId, kind, address) {
-  if (!["video", "image"].includes(kind) || !validReactionId(reactionId) || !isWebAddress(tab?.url) || !isWebAddress(address)) return null;
-  return {
-    version: PROTOCOL_VERSION,
-    action: "save",
-    reaction: reactionId,
-    kind,
-    url: address,
-    pageURL: tab?.url,
-    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
-  };
-}
-
 /**
  * The external reactions the application records: reactions a person gives with a
  * site's own control, each one gesture on one site.
@@ -456,15 +450,9 @@ export function externalReaction(identifier) {
   return EXTERNAL_REACTIONS.find((each) => each.identifier === identifier);
 }
 
-/** The message a page's script sends the service worker when an external reaction was given or taken back. */
-export const EXTERNAL_REACTION_MESSAGE_TYPE = "external-reaction";
-export const EXTERNAL_REACTIONS_SETTING_KEY = "externalReactions";
-
 export function isRecorded(setting, identifier) {
   return setting?.[identifier] === true;
 }
-
-export const RECORDED_CHECK_MESSAGE_TYPE = "external-reactions-recorded-check";
 
 export function recordedSetting(reply) {
   const recorded = reply?.state?.recordedExternalReactions;
@@ -556,8 +544,6 @@ export function setRecordingRequest(recorded) {
   return { version: PROTOCOL_VERSION, action: "set-recording", recorded };
 }
 
-export const POSTS_SEEN_SETTING_KEY = "countsPostsSeen";
-
 export function isCounting(stored) {
   return stored === true;
 }
@@ -587,23 +573,12 @@ export function noteSiteCheckRequest(site, found) {
   return { version: PROTOCOL_VERSION, action: "note-site-check", site, found };
 }
 
-export const POSTS_SEEN_MESSAGE_TYPE = "posts-seen";
-export const REACTION_COUNTED_MESSAGE_TYPE = "reaction-counted";
-export const MAXIMUM_SEEN_ADDRESSES = 200;
-
 export const COUNT_SEND_ALARM_NAME = "count-send";
 export const COUNT_SEND_DELAY_IN_MINUTES = 0.5;
-
-export const DISCORD_SAVE_EMOJI_SETTING_KEY = "discordSaveEmoji";
-export const DISCORD_INCLUDE_DMS_SETTING_KEY = "discordIncludeDirectMessages";
-export const DEFAULT_DISCORD_SAVE_EMOJI = "🔖";
-export const normalizeDiscordSaveEmoji = globalThis.universalLikeButtonCommon.normalizeDiscordSaveEmoji;
 
 export function isNotingClipboardOrigin(stored) {
   return stored === true;
 }
-
-export const PAGE_COPY_MESSAGE_TYPE = "page-copy";
 
 export function noteCopyRequest(tab, message) {
   if (!isWebAddress(tab?.url) || !Number.isSafeInteger(message?.time) || message.time <= 0) return null;
@@ -656,7 +631,6 @@ export async function requestHostSettings(api, request) {
 }
 
 export const MAXIMUM_EXTERNAL_TITLE_LENGTH = 300;
-export const MAXIMUM_COPY_COUNT = 4;
 export const MAXIMUM_WORDS_LENGTH = 100_000;
 
 const messageFields = {
@@ -815,9 +789,7 @@ export function validInternalMessage(message, sender, runtime) {
 /** Canonical subject for ordering transitions, including equivalent site permalink forms. */
 export function externalReactionSubjectURL(message) {
   const url = new URL(message.address);
-  const parts = url.pathname.split("/").filter(Boolean).map((part) => {
-    try { return decodeURIComponent(part); } catch { return part; }
-  });
+  const parts = url.pathname.split("/").filter(Boolean).map(safeDecodeURIComponent);
   switch (externalReaction(message.externalReaction)?.siteIdentifier) {
     case "x": {
       const statusIndex = parts[0] === "i" && parts[1] === "web" ? 2 : 1;
@@ -884,10 +856,7 @@ export function externalReactionRequest(tab, message, media = []) {
     request.title = message.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
   }
   if (!message.given) return request;
-  const copies = (Array.isArray(media) ? media : [])
-    .filter((each) => (each?.kind === "image" || each?.kind === "video") && isWebAddress(each.url))
-    .slice(0, MAXIMUM_COPY_COUNT)
-    .map(({ kind, url }) => ({ kind, url }));
+  const copies = sanitizeMediaList(media);
   if (copies.length > 0) request.media = copies;
   if (typeof message.words === "string" && message.words.trim()) {
     request.text = message.words.slice(0, MAXIMUM_WORDS_LENGTH);
@@ -931,8 +900,6 @@ function diagnosticDetail(error) {
   const cleaned = raw.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 200);
   return cleaned || undefined;
 }
-
-const UNUSABLE_HOST_REPLY = "The application sent no usable reply.";
 
 export async function sendToHost(api, request) {
   if (!isDefinedRequest(request)) return { ok: false, error: "Invalid application request." };

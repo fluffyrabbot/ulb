@@ -70,7 +70,6 @@ import {
   sitesNotFound,
   requestHostSettings,
   saveRequestForCandidate,
-  saveRequestForMedia,
   saveRequestForPage,
   saveRequestFromMenuClick,
   sendToHost,
@@ -195,7 +194,7 @@ const requestCases = [
   [listReactionsRequest(), { action: "list-reactions" }],
   [listReactionsRequest("digest"), { action: "list-reactions", knownRevision: "digest" }],
   [saveRequestForPage(tab, "heart"), { action: "save", reaction: "heart", kind: "page", ...page }],
-  [saveRequestForMedia(tab, "heart", "image", imageURL), {
+  [saveRequestForCandidate(tab, "heart", { kind: "image", address: imageURL }), {
     action: "save", reaction: "heart", kind: "image", ...page, url: imageURL,
   }],
   [saveRequestFromMenuClick({ selectionText: "Selected text" }, tab, { menuName: "text", reactionId: "heart" }), {

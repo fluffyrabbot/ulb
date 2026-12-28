@@ -338,13 +338,22 @@ function applyHostReply(reply) {
   };
 }
 
-async function setSwitch(box, request) {
+async function toggleHostSwitch({ box, controls = [box], request, field, errorFallback }) {
   const wanted = box.checked;
-  recordingSwitch.disabled = true;
-  for (const each of externalSwitches.values()) each.disabled = true;
+  for (const control of controls) control.disabled = true;
   const reply = await requestHostSettings(api, request);
-  if (!applyHostReply(reply.ok ? reply : lastHostReply).recorded) box.checked = !wanted;
-  if (!reply.ok) showStatus(reply.error ?? "The record was not turned on or off.", "error");
+  if (!applyHostReply(reply.ok ? reply : lastHostReply)[field]) box.checked = !wanted;
+  if (!reply.ok) showStatus(reply.error ?? errorFallback, "error");
+}
+
+function setSwitch(box, request) {
+  return toggleHostSwitch({
+    box,
+    controls: [recordingSwitch, ...externalSwitches.values()],
+    request,
+    field: "recorded",
+    errorFallback: "The record was not turned on or off.",
+  });
 }
 
 async function makeExternalSwitches() {
@@ -403,13 +412,14 @@ function showCounting(reply) {
 async function makeCountingSwitch() {
   const stored = (await api.storage.local.get(POSTS_SEEN_SETTING_KEY))[POSTS_SEEN_SETTING_KEY];
   countingSwitch.checked = isCounting(stored);
-  countingSwitch.addEventListener("change", async () => {
-    const wanted = countingSwitch.checked;
-    countingSwitch.disabled = true;
-    const reply = await requestHostSettings(api, setCountingSeenRequest(wanted));
-    if (!applyHostReply(reply.ok ? reply : lastHostReply).counting) countingSwitch.checked = !wanted;
-    if (!reply.ok) showStatus(reply.error ?? "The count was not turned on or off.", "error");
-  });
+  countingSwitch.addEventListener("change", () =>
+    toggleHostSwitch({
+      box: countingSwitch,
+      request: setCountingSeenRequest(countingSwitch.checked),
+      field: "counting",
+      errorFallback: "The count was not turned on or off.",
+    }),
+  );
 }
 
 const clipboardOriginSection = document.getElementById("clipboard-origin");
@@ -428,13 +438,14 @@ function showClipboardOrigin(reply) {
 }
 
 function makeClipboardOriginSwitch() {
-  clipboardOriginSwitch.addEventListener("change", async () => {
-    const wanted = clipboardOriginSwitch.checked;
-    clipboardOriginSwitch.disabled = true;
-    const reply = await requestHostSettings(api, setNotingClipboardOriginRequest(wanted));
-    if (!applyHostReply(reply.ok ? reply : lastHostReply).clipboardOrigin) clipboardOriginSwitch.checked = !wanted;
-    if (!reply.ok) showStatus(reply.error ?? "Noting where copies come from was not turned on or off.", "error");
-  });
+  clipboardOriginSwitch.addEventListener("change", () =>
+    toggleHostSwitch({
+      box: clipboardOriginSwitch,
+      request: setNotingClipboardOriginRequest(clipboardOriginSwitch.checked),
+      field: "clipboardOrigin",
+      errorFallback: "Noting where copies come from was not turned on or off.",
+    }),
+  );
 }
 
 // MARK: Diagnostics

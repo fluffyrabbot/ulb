@@ -34,7 +34,7 @@
     firstEligibleElement, firstVisibleHeadingText, formatFencedCode, hasExcludedOrHiddenAncestor,
     visibleHeadingText,
   } = globalThis.universalLikeButtonCaptureText;
-  const { canonicalizeProductURL, formatProductPrice, productCandidatesAt } = globalThis.universalLikeButtonCaptureProduct;
+  const { productCandidatesAt } = globalThis.universalLikeButtonCaptureProduct;
   const { readingSiteCandidatesAt, upgradeWikimediaImageAddress } = globalThis.universalLikeButtonCaptureReading;
 
   const MINIMUM_BACKGROUND_SIDE = 32;
@@ -223,18 +223,28 @@
       if (candidate) return candidate;
       if (topmost instanceof HTMLVideoElement) return null;
     }
+    const tested = new Set();
+    const collectUntestedVisible = (elements) => {
+      const fresh = [];
+      for (const element of elements) {
+        if (tested.has(element)) continue;
+        tested.add(element);
+        if (isVisible(element)) fresh.push(element);
+      }
+      return fresh;
+    };
     for (const node of path) {
       if (!(node instanceof Element) || node === document.body || node === document.documentElement) continue;
       const scoped = matchingElements(node, "img, video, audio");
       if (scoped.length > 0) {
-        const hit = smallestAt(scoped.filter(isVisible), x, y, rectangle);
+        const hit = smallestAt(collectUntestedVisible(scoped), x, y, rectangle);
         if (hit) {
           const candidate = describedMediaElement(hit, rectangle);
           if (candidate) return candidate;
         }
       }
     }
-    const visible = matchingElements(document, "img, video, audio").filter(isVisible);
+    const visible = collectUntestedVisible(matchingElements(document, "img, video, audio"));
     const hit = smallestAt(visible, x, y, rectangle);
     if (hit) {
       const candidate = describedMediaElement(hit, rectangle);
@@ -475,77 +485,226 @@
     return null;
   }
 
+  const YOUTUBE_NON_VIDEO_SELECTOR =
+    "ytd-comments, ytd-comment-view-model, ytd-comment-thread-renderer, ytd-backstage-post-renderer, ytd-post-renderer";
+  const SITES_WITH_POINTED_MEDIA = new Set(["bluesky", "reddit", "pinterest", "discord"]);
+
+  function pointedPostImage(post, path, x, y, { atPoint, isVisible, matchingElements, rectangle }) {
+    return (
+      path.find((el) => el instanceof HTMLImageElement) ??
+      atPoint().find((el) => el instanceof HTMLImageElement) ??
+      smallestAt(matchingElements(post, "img").filter(isVisible), x, y, rectangle)
+    );
+  }
+
+  function xSiteCandidatesAt(xDom, xExtractor, path, x, y, { media, posts }, { atPoint, matchingElements, rectangle }) {
+    const candidates = [];
+    if (media) {
+      const { isXMediaImage, postIdentifier, videoDescriptor } = xDom;
+      const isScope = (element) =>
+        element instanceof Element && (element.localName === "article" || element.matches("[role='dialog']"));
+      const scope = path.find(isScope) ?? atPoint().find(isScope) ?? null;
+      const root = scope ?? document;
+      const video = smallestAt(matchingElements(root, "video"), x, y, rectangle);
+      if (video) {
+        candidates.push({
+          family: "media",
+          kind: "video",
+          source: "site",
+          site: "x",
+          label: "Video",
+          detail: dimensionsDetail(video, rectangle) || "X",
+          videoDescriptor: videoDescriptor(video, postIdentifier(video)),
+        });
+      } else {
+        const images = matchingElements(root, "img").filter((image) => isXMediaImage(image.currentSrc || image.src));
+        const image = smallestAt(images, x, y, rectangle);
+        if (image) {
+          candidates.push({
+            family: "media",
+            kind: "image",
+            source: "site",
+            site: "x",
+            label: "Image",
+            detail: dimensionsDetail(image, rectangle) || "X",
+            address: image.currentSrc || image.src,
+          });
+        }
+      }
+    }
+    if (posts && xExtractor) {
+      const article = findScopeForSelector(xExtractor.postSelector, path, atPoint);
+      const extracted = article ? xExtractor.extractPost(article) : null;
+      if (extracted?.address) {
+        const handle = /^https:\/\/x\.com\/([^/]+)\/status\//.exec(extracted.address)?.[1];
+        candidates.push({
+          family: "posts-and-cards",
+          kind: "post",
+          source: "site",
+          site: "x",
+          label: "Post",
+          detail: handle ? `@${handle}` : "X",
+          address: extracted.address,
+          title: extracted.title || undefined,
+          text: extracted.words || undefined,
+          media: Array.isArray(extracted.media) ? extracted.media : [],
+        });
+      }
+    }
+    return candidates;
+  }
+
+  const SITE_CANDIDATE_ADAPTERS = {
+    bluesky({ post, extracted, path, x, y, media, posts, context }) {
+      const out = [];
+      const pointedImage = media && pointedPostImage(post, path, x, y, context);
+      const pointedSrc = pointedImage?.currentSrc || pointedImage?.src || "";
+      if (
+        pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/") ||
+        pointedSrc.startsWith("https://cdn.bsky.app/img/feed_fullsize/")
+      ) {
+        const fullSize = pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/")
+          ? "https://cdn.bsky.app/img/feed_fullsize/" + pointedSrc.slice("https://cdn.bsky.app/img/feed_thumbnail/".length)
+          : pointedSrc;
+        out.push({
+          family: "media",
+          kind: "image",
+          source: "site",
+          site: "bluesky",
+          label: "Image",
+          detail: dimensionsDetail(pointedImage, context.rectangle) || "Bluesky",
+          address: fullSize,
+          title: extracted.title || undefined,
+        });
+      }
+      if (posts) {
+        const handle = /^https:\/\/bsky\.app\/profile\/([^/]+)\/post\//.exec(extracted.address)?.[1];
+        out.push({
+          family: "posts-and-cards",
+          kind: "post",
+          source: "site",
+          site: "bluesky",
+          label: "Post",
+          detail: handle ? `@${handle}` : "Bluesky",
+          address: extracted.address,
+          title: extracted.title || undefined,
+          text: extracted.words || undefined,
+          media: Array.isArray(extracted.media) ? extracted.media : [],
+        });
+      }
+      return out;
+    },
+    reddit({ post, extracted, path, x, y, media, posts, context }) {
+      const out = [];
+      if (media && Array.isArray(extracted.media) && extracted.media.length === 1 && extracted.media[0].kind === "image") {
+        const pointedImage = pointedPostImage(post, path, x, y, context);
+        if (pointedImage) {
+          out.push({
+            family: "media",
+            kind: "image",
+            source: "site",
+            site: "reddit",
+            label: "Image",
+            detail: dimensionsDetail(pointedImage, context.rectangle) || "Reddit",
+            address: extracted.media[0].address,
+            title: extracted.title || undefined,
+          });
+        }
+      }
+      if (posts) {
+        const subreddit = /\/r\/([^/]+)\//.exec(extracted.address)?.[1];
+        out.push({
+          family: "posts-and-cards",
+          kind: "post",
+          source: "site",
+          site: "reddit",
+          label: "Post",
+          detail: subreddit ? `r/${subreddit}` : "Reddit",
+          address: extracted.address,
+          title: extracted.title || undefined,
+          text: extracted.words || undefined,
+          media: Array.isArray(extracted.media) ? extracted.media : [],
+        });
+      }
+      return out;
+    },
+    youtube({ extracted, posts }) {
+      return posts
+        ? [{
+            family: "posts-and-cards",
+            kind: "link",
+            source: "site",
+            site: "youtube",
+            label: "Video",
+            detail: "YouTube",
+            address: extracted.address,
+            title: extracted.title || undefined,
+          }]
+        : [];
+    },
+    github({ extracted, posts }) {
+      if (!posts) return [];
+      const repoName = extracted.address.replace(/^https:\/\/github\.com\//, "");
+      return [{
+        family: "posts-and-cards",
+        kind: "link",
+        source: "site",
+        site: "github",
+        label: "Repository",
+        detail: shortened(repoName, 28),
+        address: extracted.address,
+        title: extracted.title || undefined,
+      }];
+    },
+    pinterest({ extracted, media, posts }) {
+      const out = [];
+      if (media && Array.isArray(extracted.media) && extracted.media[0]?.kind === "image") {
+        out.push({
+          family: "media",
+          kind: "image",
+          source: "site",
+          site: "pinterest",
+          label: "Image",
+          detail: "Pinterest",
+          address: extracted.media[0].address,
+          title: extracted.title || undefined,
+        });
+      }
+      if (posts) {
+        out.push({
+          family: "posts-and-cards",
+          kind: "link",
+          source: "site",
+          site: "pinterest",
+          label: "Pin",
+          detail: "Pinterest",
+          address: extracted.address,
+          title: extracted.title || undefined,
+        });
+      }
+      return out;
+    },
+  };
+
   /** Tier 1: Site-specific candidates from `universalLikeButtonSiteExtractors` and `xDom`. */
   function siteCandidatesAt(event, path, x, y, enabled = allFamilies, context = createResolutionContext(x, y)) {
-    const { atPoint, isVisible, matchingElements, rectangle } = context;
+    const { atPoint, matchingElements, rectangle } = context;
     const media = enabled.has("media");
     const posts = enabled.has("posts-and-cards");
     const links = enabled.has("links");
-    const candidates = [];
     const extractors = globalThis.universalLikeButtonSiteExtractors ?? {};
     const xDom = globalThis.xDom ?? null;
 
     if (xDom) {
-      if (media) {
-        const { isXMediaImage, postIdentifier, videoDescriptor } = xDom;
-        const isScope = (element) =>
-          element instanceof Element && (element.localName === "article" || element.matches("[role='dialog']"));
-        const scope = path.find(isScope) ?? atPoint().find(isScope) ?? null;
-        const root = scope ?? document;
-        const video = smallestAt(matchingElements(root, "video"), x, y, rectangle);
-        if (video) {
-          candidates.push({
-            family: "media",
-            kind: "video",
-            source: "site",
-            site: "x",
-            label: "Video",
-            detail: dimensionsDetail(video, rectangle) || "X",
-            videoDescriptor: videoDescriptor(video, postIdentifier(video)),
-          });
-        } else {
-          const images = matchingElements(root, "img").filter((image) => isXMediaImage(image.currentSrc || image.src));
-          const image = smallestAt(images, x, y, rectangle);
-          if (image) {
-            candidates.push({
-              family: "media",
-              kind: "image",
-              source: "site",
-              site: "x",
-              label: "Image",
-              detail: dimensionsDetail(image, rectangle) || "X",
-              address: image.currentSrc || image.src,
-            });
-          }
-        }
-      }
-      const xExtractor = extractors.x;
-      if (posts && xExtractor) {
-        const article = findScopeForSelector(xExtractor.postSelector, path, atPoint);
-        const extracted = article ? xExtractor.extractPost(article) : null;
-        if (extracted?.address) {
-          const handle = /^https:\/\/x\.com\/([^/]+)\/status\//.exec(extracted.address)?.[1];
-          candidates.push({
-            family: "posts-and-cards",
-            kind: "post",
-            source: "site",
-            site: "x",
-            label: "Post",
-            detail: handle ? `@${handle}` : "X",
-            address: extracted.address,
-            title: extracted.title || undefined,
-            text: extracted.words || undefined,
-            media: Array.isArray(extracted.media) ? extracted.media : [],
-          });
-        }
-      }
-      return candidates;
+      return xSiteCandidatesAt(xDom, extractors.x, path, x, y, { media, posts }, context);
     }
 
+    const candidates = [];
     for (const extractor of Object.values(extractors)) {
       if (!extractor || extractor.identifier === "x") continue;
-      const hasPointedMedia = ["bluesky", "reddit", "pinterest", "discord"].includes(extractor.identifier);
-      if (!posts && !(media && hasPointedMedia) && !(links && extractor.identifier === "discord")) continue;
+      if (!posts && !(media && SITES_WITH_POINTED_MEDIA.has(extractor.identifier)) && !(links && extractor.identifier === "discord")) {
+        continue;
+      }
       if (typeof extractor.candidatesAt === "function") {
         const custom = extractor.candidatesAt(event, { path, x, y, enabled, atPoint, rectangle });
         if (Array.isArray(custom) && custom.length > 0) {
@@ -558,146 +717,18 @@
       if (!post && extractor.identifier === "github") {
         post = document.body;
       } else if (!post && extractor.identifier === "youtube") {
-        const inComments = path.some(
-          (node) =>
-            node instanceof Element &&
-            node.closest?.("ytd-comments, ytd-comment-view-model, ytd-comment-thread-renderer"),
+        const inNonVideo = path.some(
+          (node) => node instanceof Element && node.closest?.(YOUTUBE_NON_VIDEO_SELECTOR),
         );
-        if (!inComments) {
-          post = document.querySelector(extractor.postSelector);
-        }
+        if (!inNonVideo) post = document.querySelector(extractor.postSelector);
       }
       if (!post) continue;
       const extracted = extractor.extractPost(post);
       if (!extracted?.address) continue;
 
-      if (extractor.identifier === "bluesky") {
-        const pointedImage = media && (
-          path.find((el) => el instanceof HTMLImageElement) ??
-          atPoint().find((el) => el instanceof HTMLImageElement) ??
-          smallestAt(matchingElements(post, "img").filter(isVisible), x, y, rectangle));
-        const pointedSrc = pointedImage?.currentSrc || pointedImage?.src || "";
-        if (
-          pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/") ||
-          pointedSrc.startsWith("https://cdn.bsky.app/img/feed_fullsize/")
-        ) {
-          const fullSize = pointedSrc.startsWith("https://cdn.bsky.app/img/feed_thumbnail/")
-            ? "https://cdn.bsky.app/img/feed_fullsize/" + pointedSrc.slice("https://cdn.bsky.app/img/feed_thumbnail/".length)
-            : pointedSrc;
-          candidates.push({
-            family: "media",
-            kind: "image",
-            source: "site",
-            site: "bluesky",
-            label: "Image",
-            detail: dimensionsDetail(pointedImage, rectangle) || "Bluesky",
-            address: fullSize,
-            title: extracted.title || undefined,
-          });
-        }
-        const handle = /^https:\/\/bsky\.app\/profile\/([^/]+)\/post\//.exec(extracted.address)?.[1];
-        if (posts) candidates.push({
-          family: "posts-and-cards",
-          kind: "post",
-          source: "site",
-          site: "bluesky",
-          label: "Post",
-          detail: handle ? `@${handle}` : "Bluesky",
-          address: extracted.address,
-          title: extracted.title || undefined,
-          text: extracted.words || undefined,
-          media: Array.isArray(extracted.media) ? extracted.media : [],
-        });
-        break;
-      }
-
-      if (extractor.identifier === "reddit") {
-        if (media && Array.isArray(extracted.media) && extracted.media.length === 1 && extracted.media[0].kind === "image") {
-          const pointedImage =
-            path.find((el) => el instanceof HTMLImageElement) ??
-            atPoint().find((el) => el instanceof HTMLImageElement) ??
-            smallestAt(matchingElements(post, "img").filter(isVisible), x, y, rectangle);
-          if (pointedImage) {
-            candidates.push({
-              family: "media",
-              kind: "image",
-              source: "site",
-              site: "reddit",
-              label: "Image",
-              detail: dimensionsDetail(pointedImage, rectangle) || "Reddit",
-              address: extracted.media[0].address,
-              title: extracted.title || undefined,
-            });
-          }
-        }
-        const subreddit = /\/r\/([^/]+)\//.exec(extracted.address)?.[1];
-        if (posts) candidates.push({
-          family: "posts-and-cards",
-          kind: "post",
-          source: "site",
-          site: "reddit",
-          label: "Post",
-          detail: subreddit ? `r/${subreddit}` : "Reddit",
-          address: extracted.address,
-          title: extracted.title || undefined,
-          text: extracted.words || undefined,
-          media: Array.isArray(extracted.media) ? extracted.media : [],
-        });
-        break;
-      }
-
-      if (extractor.identifier === "youtube") {
-        if (posts) candidates.push({
-          family: "posts-and-cards",
-          kind: "link",
-          source: "site",
-          site: "youtube",
-          label: "Video",
-          detail: "YouTube",
-          address: extracted.address,
-          title: extracted.title || undefined,
-        });
-        break;
-      }
-
-      if (extractor.identifier === "github") {
-        const repoName = extracted.address.replace(/^https:\/\/github\.com\//, "");
-        if (posts) candidates.push({
-          family: "posts-and-cards",
-          kind: "link",
-          source: "site",
-          site: "github",
-          label: "Repository",
-          detail: shortened(repoName, 28),
-          address: extracted.address,
-          title: extracted.title || undefined,
-        });
-        break;
-      }
-
-      if (extractor.identifier === "pinterest") {
-        if (media && Array.isArray(extracted.media) && extracted.media[0]?.kind === "image") {
-          candidates.push({
-            family: "media",
-            kind: "image",
-            source: "site",
-            site: "pinterest",
-            label: "Image",
-            detail: "Pinterest",
-            address: extracted.media[0].address,
-            title: extracted.title || undefined,
-          });
-        }
-        if (posts) candidates.push({
-          family: "posts-and-cards",
-          kind: "link",
-          source: "site",
-          site: "pinterest",
-          label: "Pin",
-          detail: "Pinterest",
-          address: extracted.address,
-          title: extracted.title || undefined,
-        });
+      const adapt = SITE_CANDIDATE_ADAPTERS[extractor.identifier];
+      if (adapt) {
+        candidates.push(...adapt({ post, extracted, path, x, y, media, posts, context }));
         break;
       }
     }
@@ -916,26 +947,11 @@
   }
 
   globalThis.universalLikeButtonCaptureDetectors = {
-    isEditablePath,
-    isCheckoutOrPaymentURL,
-    canonicalizeProductURL,
-    formatProductPrice,
     bestImageAddress,
-    upgradeWikimediaImageAddress,
-    formatFencedCode,
-    extractBlockquote,
-    extractLiveArticleText,
-    selectionCandidateAt,
-    mediaCandidateAt,
-    linkCandidateAt,
     blockCandidatesAt,
-    pageCandidate,
-    siteCandidatesAt,
-    readingSiteCandidatesAt,
+    extractLiveArticleText,
     productCandidatesAt,
-    rankCandidates,
     resolveCandidates,
     resolveKeyboardCandidates,
-    normalizeHost,
   };
 })();

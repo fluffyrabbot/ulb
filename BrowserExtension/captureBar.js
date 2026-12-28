@@ -334,27 +334,7 @@
     }
   }
 
-  function open(candidates, x, y, { focusFirstReaction = false, placementHint = "pointer" } = {}) {
-    const labelText = (value) => typeof value === "string" ? value.slice(0, 80).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
-    candidates = candidates.map(candidate => ({ ...candidate, label: labelText(candidate.label), detail: labelText(candidate.detail) }));
-    close();
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    let activeIndex = 0;
-    const activeCandidate = () => candidates[activeIndex];
-    let renderedButtons = [];
-    let focusedOnce = false;
-
-    const host = document.createElement("div");
-    host.setAttribute("data-universal-like-button-bar", "");
-    const root = host.attachShadow({ mode: "closed" });
-    const style = document.createElement("style");
-    style.textContent = STYLE;
-
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    bar.setAttribute("role", "dialog");
-    bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
-
+  function buildContextStrip(candidates, { focusFirstReaction, onSelect }) {
     const contextStrip = document.createElement("div");
     contextStrip.className = "context-strip";
     const candidateGroup = document.createElement("div");
@@ -362,52 +342,51 @@
     candidateGroup.setAttribute("role", "group");
     candidateGroup.setAttribute("aria-label", "Capture target");
 
-    const selectCandidate = (nextIndex, focusChip = false) => {
-      activeIndex = (nextIndex + candidates.length) % candidates.length;
-      bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
-      renderCandidates();
-      place(bar, group, x, y, placementHint);
-      if (focusChip) {
-        candidateGroup.querySelectorAll("button")[activeIndex]?.focus({ preventScroll: true });
+    const chipEntries = candidates.map((candidate, index) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "candidate";
+      chip.dataset.candidateKind = candidate.kind;
+      chip.dataset.candidateFamily = candidate.family;
+      const labelSpan = document.createElement("span");
+      labelSpan.textContent = candidate.label;
+      chip.append(labelSpan);
+      let detailSpan = null;
+      if (candidate.detail) {
+        detailSpan = document.createElement("span");
+        detailSpan.className = "candidate-detail";
+        detailSpan.textContent = `· ${candidate.detail}`;
       }
-    };
-
-    const renderCandidates = () => {
-      candidateGroup.replaceChildren();
-      candidates.forEach((candidate, index) => {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "candidate";
-        chip.dataset.candidateKind = candidate.kind;
-        chip.dataset.candidateFamily = candidate.family;
-        chip.setAttribute("aria-pressed", String(index === activeIndex));
-        const labelSpan = document.createElement("span");
-        labelSpan.textContent = candidate.label;
-        chip.append(labelSpan);
-        if (index === activeIndex && candidate.detail) {
-          const detailSpan = document.createElement("span");
-          detailSpan.className = "candidate-detail";
-          detailSpan.textContent = `· ${candidate.detail}`;
-          chip.append(detailSpan);
-        }
-        chip.addEventListener("click", (event) => {
-          if (!event.isTrusted) return;
-          selectCandidate(index);
-        });
-        chip.addEventListener("keydown", (event) => {
-          if (!event.isTrusted || candidates.length <= 1) return;
-          if (event.key === "ArrowRight") {
-            event.preventDefault();
-            selectCandidate(activeIndex + 1, true);
-          } else if (event.key === "ArrowLeft") {
-            event.preventDefault();
-            selectCandidate(activeIndex - 1, true);
-          }
-        });
-        candidateGroup.append(chip);
+      chip.addEventListener("click", (event) => {
+        if (!event.isTrusted) return;
+        onSelect(index, false);
       });
+      chip.addEventListener("keydown", (event) => {
+        if (!event.isTrusted || candidates.length <= 1) return;
+        if (event.key === "ArrowRight") {
+          event.preventDefault();
+          onSelect(index + 1, true);
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          onSelect(index - 1, true);
+        }
+      });
+      candidateGroup.append(chip);
+      return { chip, detailSpan };
+    });
+
+    const syncSelection = (activeIndex, focusChip = false) => {
+      chipEntries.forEach(({ chip, detailSpan }, index) => {
+        const active = index === activeIndex;
+        chip.setAttribute("aria-pressed", String(active));
+        if (detailSpan) {
+          if (active && !detailSpan.isConnected) chip.append(detailSpan);
+          else if (!active && detailSpan.isConnected) detailSpan.remove();
+        }
+      });
+      if (focusChip) chipEntries[activeIndex]?.chip.focus({ preventScroll: true });
     };
-    renderCandidates();
+    syncSelection(0);
     contextStrip.append(candidateGroup);
 
     if (focusFirstReaction) {
@@ -448,33 +427,12 @@
     actions.append(closeButton);
     contextStrip.append(actions);
 
-    const group = document.createElement("div");
-    group.className = "reactions";
-    group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Reactions");
-    const message = document.createElement("div");
-    message.className = "message";
-    message.setAttribute("role", "status");
-    message.setAttribute("aria-live", "polite");
-    message.setAttribute("aria-atomic", "true");
-    bar.append(contextStrip, group, message);
-    root.append(style, bar);
-    bar.style.maxWidth = `${document.documentElement.clientWidth - 2 * MARGIN}px`;
-    document.documentElement.append(host);
+    return { contextStrip, syncSelection };
+  }
 
-    let closeTimer = null;
-    const closeLater = (delay) => {
-      clearTimeout(closeTimer);
-      closeTimer = setTimeout(close, delay);
-    };
-    const showMessage = (text, kind = "information") => {
-      const urgent = kind === "error" || kind === "warning";
-      message.setAttribute("aria-live", urgent ? "assertive" : "polite");
-      message.textContent = text;
-      message.dataset.kind = kind;
-      place(bar, group, x, y, placementHint);
-    };
-
+  function attachBarListeners(host, root, {
+    candidatesCount, focusFirstReaction, previousFocus, onCycleCandidate, onShortcutDigit,
+  }) {
     const onPointerDown = (event) => {
       if (!event.composedPath().includes(host)) close();
     };
@@ -488,17 +446,13 @@
         return;
       }
       if (!root.activeElement || !event.composedPath().includes(host)) return;
-      if ((event.key === "[" || event.key === "]") && candidates.length > 1) {
+      if ((event.key === "[" || event.key === "]") && candidatesCount > 1) {
         event.preventDefault();
-        selectCandidate(event.key === "]" ? activeIndex + 1 : activeIndex - 1);
+        onCycleCandidate(event.key === "]" ? 1 : -1);
         return;
       }
       if (/^[1-9]$/.test(event.key)) {
-        const entry = renderedButtons[Number(event.key) - 1];
-        if (entry && !entry.button.disabled) {
-          event.preventDefault();
-          save(entry.reaction, entry.button);
-        }
+        if (onShortcutDigit(Number(event.key) - 1)) event.preventDefault();
       }
     };
     const openedAt = performance.now();
@@ -523,19 +477,96 @@
     window.addEventListener("hashchange", close);
     window.navigation?.addEventListener("currententrychange", onHistoryEntryChange);
 
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("popstate", close);
+      window.removeEventListener("hashchange", close);
+      window.navigation?.removeEventListener("currententrychange", onHistoryEntryChange);
+    };
+  }
+
+  function open(candidates, x, y, { focusFirstReaction = false, placementHint = "pointer" } = {}) {
+    const labelText = (value) => typeof value === "string" ? value.slice(0, 80).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+    candidates = candidates.map((candidate) => ({ ...candidate, label: labelText(candidate.label), detail: labelText(candidate.detail) }));
+    close();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    let activeIndex = 0;
+    const activeCandidate = () => candidates[activeIndex];
+    let renderedButtons = [];
+    let focusedOnce = false;
+
+    const host = document.createElement("div");
+    host.setAttribute("data-universal-like-button-bar", "");
+    const root = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = STYLE;
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.setAttribute("role", "dialog");
+    bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
+
+    const group = document.createElement("div");
+    group.className = "reactions";
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", "Reactions");
+    const message = document.createElement("div");
+    message.className = "message";
+    message.setAttribute("role", "status");
+    message.setAttribute("aria-live", "polite");
+    message.setAttribute("aria-atomic", "true");
+
+    let syncSelection;
+    const selectCandidate = (nextIndex, focusChip = false) => {
+      activeIndex = (nextIndex + candidates.length) % candidates.length;
+      bar.setAttribute("aria-label", barLabelFor(activeCandidate()));
+      syncSelection(activeIndex, focusChip);
+      place(bar, group, x, y, placementHint);
+    };
+
+    const strip = buildContextStrip(candidates, { focusFirstReaction, onSelect: selectCandidate });
+    syncSelection = strip.syncSelection;
+
+    bar.append(strip.contextStrip, group, message);
+    root.append(style, bar);
+    bar.style.maxWidth = `${document.documentElement.clientWidth - 2 * MARGIN}px`;
+    document.documentElement.append(host);
+
+    let closeTimer = null;
+    const closeLater = (delay) => {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(close, delay);
+    };
+    const showMessage = (text, kind = "information") => {
+      const urgent = kind === "error" || kind === "warning";
+      message.setAttribute("aria-live", urgent ? "assertive" : "polite");
+      message.textContent = text;
+      message.dataset.kind = kind;
+      place(bar, group, x, y, placementHint);
+    };
+
     let disposed = false;
+    const detachListeners = attachBarListeners(host, root, {
+      candidatesCount: candidates.length,
+      focusFirstReaction,
+      previousFocus,
+      onCycleCandidate: (delta) => selectCandidate(activeIndex + delta),
+      onShortcutDigit: (index) => {
+        const entry = renderedButtons[index];
+        if (!entry || entry.button.disabled) return false;
+        save(entry.reaction, entry.button);
+        return true;
+      },
+    });
     shown = {
       host,
       dispose() {
         disposed = true;
         clearTimeout(closeTimer);
-        window.removeEventListener("pointerdown", onPointerDown, true);
-        window.removeEventListener("keydown", onKeyDown, true);
-        window.removeEventListener("scroll", onScroll, true);
-        window.removeEventListener("resize", close);
-        window.removeEventListener("popstate", close);
-        window.removeEventListener("hashchange", close);
-        window.navigation?.removeEventListener("currententrychange", onHistoryEntryChange);
+        detachListeners();
         host.remove();
       },
     };

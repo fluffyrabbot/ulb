@@ -4,7 +4,7 @@
 // (`.starring-container` forms), ignoring signed-out sign-in links.
 
 (() => {
-  const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
+  const { collapsed, parseURL, registerSiteExtractor } = globalThis.universalLikeButtonCommon;
 
   const NAMED = "button[data-testid='star-button'], button[data-testid='unstar-button']";
   const FORMS = "form[action$='/star'], form[action$='/unstar']";
@@ -78,23 +78,7 @@
     },
   ];
 
-  (globalThis.universalLikeButtonSiteExtractors ??= {}).github = {
-    identifier: "github",
-    postSelector: POST,
-    extractPost,
-    gestures: Object.fromEntries(
-      gestures.map((each) => [
-        each.externalReaction,
-        {
-          controlIn: each.controlIn,
-          isGivenIn(post) {
-            const control = each.controlIn(post);
-            return control ? each.isGiven(control) : null;
-          },
-        },
-      ]),
-    ),
-  };
+  registerSiteExtractor("github", { postSelector: POST, extractPost, gestures });
 
   globalThis.watchExternalReactions({
     identifier: "github",

@@ -15,6 +15,14 @@ const entriesByNumber = new Map(
   reactionRegistry.map(([number, emoji, title, meaning]) => [number, { number, emoji, title, meaning }]),
 );
 
+const entriesByEmojiAndTitle = new Map();
+for (const [number, emoji, title, meaning] of reactionRegistry) {
+  const key = `${emoji.normalize("NFC")}\0${title.normalize("NFC").toLowerCase()}`;
+  if (!entriesByEmojiAndTitle.has(key)) {
+    entriesByEmojiAndTitle.set(key, { number, emoji, title, meaning });
+  }
+}
+
 /**
  * The set a code stands for: the registry's entries it numbers, in order and each
  * once, and the count of the reactions a person made themselves. Null for text that
@@ -59,13 +67,11 @@ export function reactionSetOfReactions(reactions) {
   for (const reaction of reactions) {
     const title = (reaction.title ?? "").trim().normalize("NFC").toLowerCase();
     const emoji = (reaction.emoji ?? "").normalize("NFC");
-    const match = reactionRegistry.find(
-      ([, entryEmoji, entryTitle]) => entryEmoji.normalize("NFC") === emoji && entryTitle.normalize("NFC").toLowerCase() === title,
-    );
+    const match = entriesByEmojiAndTitle.get(`${emoji}\0${title}`);
     if (match) {
-      if (!seen.has(match[0])) {
-        seen.add(match[0]);
-        entries.push({ number: match[0], emoji: match[1], title: match[2], meaning: match[3] });
+      if (!seen.has(match.number)) {
+        seen.add(match.number);
+        entries.push(match);
       }
     } else {
       customCount += 1;

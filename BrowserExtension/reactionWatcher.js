@@ -56,6 +56,7 @@
     SITE_CHECK_FINDINGS,
     EXTENSION_VERSION,
     collapsed,
+    observeLocalSettings,
     shortened,
   } = globalThis.universalLikeButtonCommon;
 
@@ -188,7 +189,7 @@
       return !disposed && (recorded.size > 0 || counting);
     }
 
-    let onStorageChanged = null;
+    let settingsObserver = null;
     let onVisibilityChange = null;
     let onClick = null;
     let onKeyDown = null;
@@ -200,13 +201,8 @@
       disposed = true;
       for (const cleanup of [...activeFollowCleanups]) cleanup();
       activeFollowCleanups.clear();
-      if (onStorageChanged) {
-        try {
-          api.storage.onChanged.removeListener(onStorageChanged);
-        } catch {
-          // The extension context is already gone.
-        }
-      }
+      settingsObserver?.dispose();
+      settingsObserver = null;
       if (onVisibilityChange) document.removeEventListener("visibilitychange", onVisibilityChange);
       if (onClick) window.removeEventListener("click", onClick, { capture: true });
       if (onKeyDown) window.removeEventListener("keydown", onKeyDown, { capture: true });
@@ -226,22 +222,15 @@
     const seenCounter = countsPostsSeen(site, report, ensureLive);
     const pageChecks = checksPages(site, report, ensureLive, findingIn);
 
-    onStorageChanged = (changes, area) => {
-      if (!ensureLive() || area !== "local") return;
-      if (Object.hasOwn(changes, EXTERNAL_REACTIONS_SETTING_KEY)) readSetting(changes[EXTERNAL_REACTIONS_SETTING_KEY].newValue);
-      if (Object.hasOwn(changes, POSTS_SEEN_SETTING_KEY)) readCounting(changes[POSTS_SEEN_SETTING_KEY].newValue);
-    };
-
     try {
-      api.storage.local.get([EXTERNAL_REACTIONS_SETTING_KEY, POSTS_SEEN_SETTING_KEY]).then(
+      settingsObserver = observeLocalSettings(
+        [EXTERNAL_REACTIONS_SETTING_KEY, POSTS_SEEN_SETTING_KEY],
         (stored) => {
           if (!ensureLive()) return;
           readSetting(stored[EXTERNAL_REACTIONS_SETTING_KEY]);
           readCounting(stored[POSTS_SEEN_SETTING_KEY]);
         },
-        () => {},
       );
-      api.storage.onChanged.addListener(onStorageChanged);
     } catch {
       // The extension was reloaded or removed since this page was opened.
       dispose();
@@ -861,11 +850,21 @@
         );
         additions = new MutationObserver((records) => {
           if (!ensureLive()) return;
+          const targetPosts = new Map();
+          const postForTarget = (target) => {
+            if (targetPosts.has(target)) return targetPosts.get(target);
+            const post = observed.has(target) ? target : target.closest(site.postSelector);
+            targetPosts.set(target, post);
+            return post;
+          };
           for (const record of records) {
             const target = record.target;
-            if (target instanceof Element) {
-              const post = observed.has(target) ? target : target.closest(site.postSelector);
-              if (post && (record.type === "attributes" || (record.type === "childList" && onScreen.has(post)))) {
+            if (
+              target instanceof Element &&
+              (record.type === "attributes" || (record.type === "childList" && onScreen.size > 0))
+            ) {
+              const post = postForTarget(target);
+              if (post && (record.type === "attributes" || onScreen.has(post))) {
                 pendingIdentity.add(post);
               }
             }

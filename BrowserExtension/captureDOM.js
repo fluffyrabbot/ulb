@@ -2,7 +2,8 @@
 // Shared DOM and presentation helpers for the classic capture scripts.
 
 (() => {
-  const { collapsed, isInlineImageAddress, isWebAddress, parseURL } = globalThis.universalLikeButtonCommon;
+  const { bestSrcsetAddress, collapsed, isInlineImageAddress, isWebAddress, parseURL, safeDecodeURIComponent } =
+    globalThis.universalLikeButtonCommon;
 
   function isVisibleElement(element, rectangle = (node) => node.getBoundingClientRect()) {
     if (typeof element.checkVisibility === "function") {
@@ -19,7 +20,7 @@
   }
 
   function decodedFileName(value) {
-    try { return decodeURIComponent(value); } catch { return value; }
+    return safeDecodeURIComponent(value);
   }
 
   function wordCountDetail(text) {
@@ -49,40 +50,12 @@
   /** Picks the largest-resolution URL from `srcset` when present, falling back to `currentSrc || src`. */
   function bestImageAddress(image) {
     if (!image) return null;
-    const srcset = image.getAttribute?.("srcset") ?? "";
-    let bestAddress = image.currentSrc || image.src || "";
-    if (typeof srcset === "string" && srcset.length <= 16384 && !srcset.toLowerCase().includes("data:") && srcset.trim()) {
-      const widthCandidates = [];
-      const densityCandidates = [];
-      for (const candidate of srcset.split(",", 64)) {
-        const [rawUrl, descriptor] = candidate.trim().split(/\s+/);
-        if (!parseURL(rawUrl, document.baseURI)) continue;
-        if (!descriptor) {
-          densityCandidates.push({ address: rawUrl, size: 1 });
-          continue;
-        }
-        const widthMatch = /^(\d+(?:\.\d+)?)w$/i.exec(descriptor);
-        if (widthMatch) {
-          widthCandidates.push({ address: rawUrl, size: Number.parseFloat(widthMatch[1]) });
-          continue;
-        }
-        const densityMatch = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
-        if (densityMatch) {
-          densityCandidates.push({ address: rawUrl, size: Number.parseFloat(densityMatch[1]) });
-        }
-      }
-      const pool = widthCandidates.length > 0 ? widthCandidates : densityCandidates;
-      let bestSize = 0;
-      for (const entry of pool) {
-        if (entry.size > bestSize) {
-          bestAddress = entry.address;
-          bestSize = entry.size;
-        }
-      }
-    }
-    if (!bestAddress) return null;
-    if (isInlineImageAddress(bestAddress)) return bestAddress;
-    const resolved = parseURL(bestAddress, document.baseURI)?.href ?? null;
+    const fromSrcset = bestSrcsetAddress(image, document.baseURI);
+    if (fromSrcset) return isSavableImageAddress(fromSrcset) ? fromSrcset : null;
+    const fallback = image.currentSrc || image.src || "";
+    if (!fallback) return null;
+    if (isInlineImageAddress(fallback)) return fallback;
+    const resolved = parseURL(fallback, document.baseURI)?.href ?? null;
     return isSavableImageAddress(resolved) ? resolved : null;
   }
 

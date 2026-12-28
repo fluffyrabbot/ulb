@@ -9,8 +9,11 @@ import { execFile } from "node:child_process";
 import { access, lstat, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
+
+import { parseCommandLineOptions } from "./lib/commandLine.mjs";
+import { REPOSITORY_DIRECTORY, parseProjectMetadata } from "./lib/projectMetadata.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -113,31 +116,7 @@ export function parseLegalUrls(postureText, posturePath = "docs/business-posture
 }
 
 export function parseProjectVersion(projectYmlText) {
-  const lines = projectYmlText.split(/\r?\n/);
-  let inTargets = false;
-  let inMainTarget = false;
-  for (const line of lines) {
-    if (/^targets:\s*$/.test(line)) {
-      inTargets = true;
-      continue;
-    }
-    if (inTargets && /^[A-Za-z]/.test(line)) {
-      break;
-    }
-    if (!inTargets) continue;
-    if (/^  UniversalLikeButton:\s*$/.test(line)) {
-      inMainTarget = true;
-      continue;
-    }
-    if (inMainTarget && /^  [A-Za-z0-9_]+:\s*$/.test(line)) {
-      break;
-    }
-    if (inMainTarget) {
-      const match = /CFBundleShortVersionString:\s*["']?([^"'\s]+)["']?/.exec(line);
-      if (match) return match[1];
-    }
-  }
-  throw new Error("project.yml: could not find CFBundleShortVersionString for UniversalLikeButton");
+  return parseProjectMetadata(projectYmlText).version;
 }
 
 export function auditEmails(content, label) {
@@ -395,35 +374,31 @@ async function verifyLive({ release, legalUrls }) {
   return checked;
 }
 
+const COMMAND_LINE_OPTIONS = {
+  repo: { type: "string" },
+  "company-site": { type: "string" },
+  "skip-publication": { type: "boolean" },
+  "skip-fleet-audit": { type: "boolean" },
+  live: { type: "boolean" },
+  json: { type: "boolean" },
+};
+
+const USAGE =
+  "Usage: node Scripts/verify-site.mjs [--repo <path>] [--company-site <path>] " +
+  "[--skip-publication] [--skip-fleet-audit] [--live] [--json]";
+
 function parseArguments(argv) {
-  const defaultRepo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const args = {
-    repo: defaultRepo,
-    companySite: path.join(os.homedir(), "apps", "memorysynchub-placeholder"),
-    skipPublication: false,
-    skipFleetAudit: false,
-    live: false,
-    json: false,
+  const parsed = parseCommandLineOptions(argv, COMMAND_LINE_OPTIONS, USAGE);
+  return {
+    repo: parsed.repo ? path.resolve(parsed.repo) : REPOSITORY_DIRECTORY,
+    companySite: parsed.companySite
+      ? path.resolve(parsed.companySite)
+      : path.join(os.homedir(), "apps", "memorysynchub-placeholder"),
+    skipPublication: parsed.skipPublication === true,
+    skipFleetAudit: parsed.skipFleetAudit === true,
+    live: parsed.live === true,
+    json: parsed.json === true,
   };
-  for (let i = 0; i < argv.length; i += 1) {
-    const flag = argv[i];
-    if (flag === "--repo") args.repo = path.resolve(argv[++i]);
-    else if (flag === "--company-site") args.companySite = path.resolve(argv[++i]);
-    else if (flag === "--skip-publication") args.skipPublication = true;
-    else if (flag === "--skip-fleet-audit") args.skipFleetAudit = true;
-    else if (flag === "--live") args.live = true;
-    else if (flag === "--json") args.json = true;
-    else if (flag === "--help" || flag === "-h") {
-      console.log(
-        "Usage: node Scripts/verify-site.mjs [--repo <path>] [--company-site <path>] " +
-          "[--skip-publication] [--skip-fleet-audit] [--live] [--json]",
-      );
-      process.exit(0);
-    } else {
-      throw new Error(`Unknown option: ${flag}`);
-    }
-  }
-  return args;
 }
 
 async function verify(args) {

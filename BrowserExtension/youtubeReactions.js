@@ -3,7 +3,7 @@
 // (`like-button-view-model button[aria-pressed]`), excluding comment and community-post likes.
 
 (() => {
-  const { matchingElements, collapsed, parseURL } = globalThis.universalLikeButtonCommon;
+  const { matchingElements, collapsed, parseURL, registerSiteExtractor } = globalThis.universalLikeButtonCommon;
 
   const CONTROL = "like-button-view-model button[aria-pressed]";
   const POST = "ytd-watch-metadata, ytd-reel-video-renderer, #movie_player";
@@ -54,23 +54,7 @@
     },
   ];
 
-  (globalThis.universalLikeButtonSiteExtractors ??= {}).youtube = {
-    identifier: "youtube",
-    postSelector: POST,
-    extractPost,
-    gestures: Object.fromEntries(
-      gestures.map((each) => [
-        each.externalReaction,
-        {
-          controlIn: each.controlIn,
-          isGivenIn(post) {
-            const control = each.controlIn(post);
-            return control ? each.isGiven(control) : null;
-          },
-        },
-      ]),
-    ),
-  };
+  registerSiteExtractor("youtube", { postSelector: POST, extractPost, gestures });
 
   globalThis.watchExternalReactions({
     identifier: "youtube",

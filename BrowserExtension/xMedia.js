@@ -7,7 +7,12 @@
 // the application can fetch.
 // Everything here is a pure function, or takes the fetch it needs, so it runs under Node.
 
-import { isWebAddress, CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE } from "./protocol.js";
+import {
+  isWebAddress,
+  withoutQuery,
+  CAPTURE_BAR_REACTIONS_MESSAGE_TYPE,
+  CAPTURE_BAR_SAVE_MESSAGE_TYPE,
+} from "./protocol.js";
 
 export { CAPTURE_BAR_REACTIONS_MESSAGE_TYPE, CAPTURE_BAR_SAVE_MESSAGE_TYPE };
 
@@ -74,16 +79,6 @@ export function syndicationAddress(postIdentifier) {
   url.searchParams.set("lang", "en");
   url.searchParams.set("token", token);
   return url.href;
-}
-
-/** An address with its query and fragment removed, for comparing the files two addresses name. */
-function withoutQuery(address) {
-  try {
-    const url = new URL(address);
-    return `${url.origin}${url.pathname}`;
-  } catch {
-    return null;
-  }
 }
 
 /**

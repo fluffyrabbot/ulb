@@ -4,7 +4,15 @@
 // `i.pinimg.com` image candidate from `srcset`.
 
 (() => {
-  const { matchingElements, MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
+  const {
+    bestSrcsetAddress,
+    matchingElements,
+    MAXIMUM_TEXT_LENGTH,
+    collapsed,
+    parseURL,
+    registerSiteExtractor,
+    shortened,
+  } = globalThis.universalLikeButtonCommon;
 
   const NAMED = ":is([data-test-id='quick-save-button'], [data-test-id='PinBetterSaveButton'], [data-test-id='closeup-save-button'], [data-test-id='SaveButton'])";
   /** Where the pin a page is of is laid out. */
@@ -18,39 +26,15 @@
     return PIN_PATH.exec(path)?.[1] ?? null;
   }
 
+  const isPinterestImageURL = (url) => url.protocol === "https:" && url.hostname === "i.pinimg.com";
+
   /** The address of an image at the largest size the page offers it in, when Pinterest's host for pictures serves it. */
   function pictureAddress(image) {
     if (!image) return null;
-    const widthCandidates = [];
-    const densityCandidates = [];
-    for (const candidate of (image.getAttribute("srcset") ?? "").slice(0, 16384).split(",", 64)) {
-      const [address, descriptor] = candidate.trim().split(/\s+/);
-      if (!address) continue;
-      if (!descriptor) {
-        densityCandidates.push({ address, size: 1 });
-        continue;
-      }
-      const widthMatch = /^(\d+(?:\.\d+)?)w$/i.exec(descriptor);
-      if (widthMatch) {
-        widthCandidates.push({ address, size: Number.parseFloat(widthMatch[1]) });
-        continue;
-      }
-      const densityMatch = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
-      if (densityMatch) {
-        densityCandidates.push({ address, size: Number.parseFloat(densityMatch[1]) });
-      }
-    }
-    const pool = widthCandidates.length > 0 ? widthCandidates : densityCandidates;
-    let bestAddress = image.currentSrc || image.src;
-    let bestSize = 0;
-    for (const entry of pool) {
-      if (entry.size > bestSize) {
-        bestAddress = entry.address;
-        bestSize = entry.size;
-      }
-    }
-    const address = parseURL(bestAddress, location.href);
-    return address && address.protocol === "https:" && address.hostname === "i.pinimg.com" ? address.href : null;
+    const fromSrcset = bestSrcsetAddress(image, location.href, isPinterestImageURL);
+    if (fromSrcset) return fromSrcset;
+    const address = parseURL(image.currentSrc || image.src, location.href);
+    return address && isPinterestImageURL(address) ? address.href : null;
   }
 
   /**
@@ -132,23 +116,7 @@
     },
   ];
 
-  (globalThis.universalLikeButtonSiteExtractors ??= {}).pinterest = {
-    identifier: "pinterest",
-    postSelector: POST,
-    extractPost,
-    gestures: Object.fromEntries(
-      gestures.map((each) => [
-        each.externalReaction,
-        {
-          controlIn: each.controlIn,
-          isGivenIn(post) {
-            const control = each.controlIn(post);
-            return control ? each.isGiven(control) : null;
-          },
-        },
-      ]),
-    ),
-  };
+  registerSiteExtractor("pinterest", { postSelector: POST, extractPost, gestures });
 
   globalThis.watchExternalReactions({
     identifier: "pinterest",

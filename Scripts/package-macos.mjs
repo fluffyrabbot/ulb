@@ -21,7 +21,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { access, mkdtemp, mkdir, link, lstat, realpath, readlink, open, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, link, lstat, realpath, readlink, open, readdir, readFile, rename, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -34,9 +34,11 @@ import {
   readBuiltAppMetadata,
   readBuiltSafariExtensionMetadata,
   readLicenseKeySetting,
+  readPlistString,
   readProjectMetadata,
   readSafariExtensionProductName,
   readStoreExtensionIdentifier,
+  writeFileAtomically,
 } from "./lib/projectMetadata.mjs";
 import { packagePath, parsePackagingOptions } from "./package-extension.mjs";
 import {
@@ -165,29 +167,6 @@ async function exists(targetPath) {
   }
 }
 
-/** Reads the string `key` of the built application's Info.plist. */
-async function infoPlistValue(appPath, key) {
-  const { stdout } = await execFileAsync("plutil", [
-    "-extract",
-    key,
-    "raw",
-    "-o",
-    "-",
-    path.join(appPath, "Contents", "Info.plist"),
-  ]);
-  return stdout.trim();
-}
-
-/** Reads the string `key` of an `Info.plist` if defined, or returns `null` when the key is absent. */
-async function optionalPlistStringValue(plistPath, key) {
-  try {
-    const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plistPath]);
-    return stdout.trim();
-  } catch {
-    return null;
-  }
-}
-
 /** Returns `true` when `filePath` is a Mach-O executable, shared library, bundle binary, or Universal fat binary. */
 export async function isMachOFile(filePath) {
   let handle;
@@ -231,7 +210,7 @@ async function bundleExecutableName(bundlePath, fallbackName) {
   ];
   for (const plistPath of candidates) {
     if (!(await exists(plistPath))) continue;
-    const value = await optionalPlistStringValue(plistPath, "CFBundleExecutable");
+    const value = await readPlistString(plistPath, "CFBundleExecutable", { optional: true });
     if (value) {
       assertFileName(value);
       return value;
@@ -282,19 +261,22 @@ export async function nestedSigningTargets(appPath, productName) {
   await validateBundle(normalizedApp);
   const discovered = [];
 
-  async function scanFrameworkDirectory(directoryPath, frameworkMainExecutableName, isVersionRoot) {
+  async function scanCodeDirectory(directoryPath, {
+    skipPath = null,
+    frameworkMainExecutableName = null,
+    isVersionRoot = false,
+  } = {}) {
     const entries = (await readdir(directoryPath, { withFileTypes: true })).sort((a, b) =>
       a.name.localeCompare(b.name),
     );
     for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
-      if (entry.name === "_CodeSignature") continue;
+      if (entry.isSymbolicLink() || entry.name === "_CodeSignature") continue;
       const entryPath = path.join(directoryPath, entry.name);
       if (isNestedBundleDirectory(entry)) {
         await collectInsideBundle(entryPath, null);
         discovered.push(entryPath);
       } else if (entry.isDirectory()) {
-        if (entry.name === "Versions") {
+        if (frameworkMainExecutableName && entry.name === "Versions") {
           const versions = (await readdir(entryPath, { withFileTypes: true })).sort((a, b) =>
             a.name.localeCompare(b.name),
           );
@@ -302,36 +284,15 @@ export async function nestedSigningTargets(appPath, productName) {
             if (versionEntry.isSymbolicLink() || !versionEntry.isDirectory()) continue;
             const versionDir = path.join(entryPath, versionEntry.name);
             const versionExec = await bundleExecutableName(versionDir, frameworkMainExecutableName);
-            await scanFrameworkDirectory(versionDir, versionExec, true);
+            await scanCodeDirectory(versionDir, { frameworkMainExecutableName: versionExec, isVersionRoot: true });
           }
         } else {
-          await scanFrameworkDirectory(entryPath, frameworkMainExecutableName, false);
+          await scanCodeDirectory(entryPath, { skipPath, frameworkMainExecutableName, isVersionRoot: false });
         }
       } else if (entry.isFile()) {
-        // The framework's own main shared library is signed when signing the `.framework` bundle.
-        if (isVersionRoot && entry.name === frameworkMainExecutableName) continue;
-        if (entry.name.endsWith(".dylib") || (await isMachOFile(entryPath))) {
-          discovered.push(entryPath);
-        }
-      }
-    }
-  }
-
-  async function scanBundleSubdirectory(directoryPath, mainExecutablePath) {
-    const entries = (await readdir(directoryPath, { withFileTypes: true })).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
-    for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
-      if (entry.name === "_CodeSignature") continue;
-      const entryPath = path.join(directoryPath, entry.name);
-      if (isNestedBundleDirectory(entry)) {
-        await collectInsideBundle(entryPath, null);
-        discovered.push(entryPath);
-      } else if (entry.isDirectory()) {
-        await scanBundleSubdirectory(entryPath, mainExecutablePath);
-      } else if (entry.isFile()) {
-        if (mainExecutablePath && entryPath === mainExecutablePath) continue;
+        if (skipPath && entryPath === skipPath) continue;
+        // A framework's main shared library is signed when signing the enclosing `.framework` bundle.
+        if (isVersionRoot && frameworkMainExecutableName && entry.name === frameworkMainExecutableName) continue;
         if (entry.name.endsWith(".dylib") || (await isMachOFile(entryPath))) {
           discovered.push(entryPath);
         }
@@ -343,7 +304,7 @@ export async function nestedSigningTargets(appPath, productName) {
     const extension = path.extname(bundlePath);
     if (extension === ".framework") {
       const frameworkExecName = await bundleExecutableName(bundlePath, path.basename(bundlePath, ".framework"));
-      await scanFrameworkDirectory(bundlePath, frameworkExecName, true);
+      await scanCodeDirectory(bundlePath, { frameworkMainExecutableName: frameworkExecName, isVersionRoot: true });
       return;
     }
 
@@ -354,9 +315,8 @@ export async function nestedSigningTargets(appPath, productName) {
       for (const subdir of BUNDLE_CODE_SUBDIRECTORIES) {
         const subdirPath = path.join(contentsDir, subdir);
         if (!(await exists(subdirPath))) continue;
-        const mainExecutablePath =
-          subdir === "MacOS" ? path.join(subdirPath, execName) : null;
-        await scanBundleSubdirectory(subdirPath, mainExecutablePath);
+        const mainExecutablePath = subdir === "MacOS" ? path.join(subdirPath, execName) : null;
+        await scanCodeDirectory(subdirPath, { skipPath: mainExecutablePath });
         if (subdir === "MacOS" && explicitMainExecutableName && explicitMainExecutableName !== execName) {
           // Ensure an overridden productName executable is never signed before its enclosing bundle.
           const altPath = path.join(subdirPath, explicitMainExecutableName);
@@ -365,7 +325,7 @@ export async function nestedSigningTargets(appPath, productName) {
         }
       }
     } else if (extension === ".bundle") {
-      await scanBundleSubdirectory(bundlePath, path.join(bundlePath, execName));
+      await scanCodeDirectory(bundlePath, { skipPath: path.join(bundlePath, execName) });
     }
   }
 
@@ -539,6 +499,107 @@ end
 `;
 }
 
+async function resolvePackagingSigning({ release, configuration, options, environment, licensePublicKey, licenseKeySetting }) {
+  const identities = !release && environment.APPLE_SIGNING_IDENTITY?.trim() === "-" ? [] : await readCodeSigningIdentities();
+  if (!release) {
+    if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
+      throw new Error("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
+    }
+    if (options.feedUrl) assertAppcastUrl(options.feedUrl, "--feed-url");
+    if (options.downloadUrl) assertAppcastUrl(options.downloadUrl, "--download-url");
+    return developmentSigning({ environment, identities });
+  }
+  // Everything a release needs from this Mac is checked before anything is built.
+  const storeExtensionIdentifier = await readStoreExtensionIdentifier(REPOSITORY_DIRECTORY);
+  const licenseProblems = [];
+  if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
+    licenseProblems.push("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
+  } else if (licenseKeySetting.defined && licensePublicKey === undefined) {
+    licenseProblems.push("--license-public-key is required for a release when project.yml defines ULB_LICENSE_PUBLIC_KEY.");
+  }
+  const problems = [
+    ...(configuration === "Release" ? [] : [`A release is built in the Release configuration, not ${configuration}.`]),
+    ...releaseFeedProblems(options),
+    ...releaseStoreExtensionProblems(storeExtensionIdentifier),
+    ...licenseProblems,
+    ...releaseSigningProblems({
+      environment,
+      identities,
+      notaryProfileProblem: await notaryProfileProblem(environment.APPLE_NOTARY_PROFILE?.trim()),
+    }),
+  ];
+  if (problems.length > 0) {
+    throw new Error(`A release cannot be made:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+  }
+  return releaseSigning({ environment, identities });
+}
+
+async function verifyBuiltAppBundle({ appPath, repoDir, metadata, licensePublicKey, release, feedUrl }) {
+  await validateBundle(appPath);
+  for (const requiredRelative of [
+    path.join("Contents", "MacOS", metadata.productName),
+    path.join("Contents", "Frameworks", "Sparkle.framework"),
+    path.join("Contents", "Info.plist"),
+    path.join("Contents", "Resources", "PrivacyInfo.xcprivacy"),
+  ]) {
+    const requiredPath = path.join(appPath, requiredRelative);
+    assert.ok(await exists(requiredPath), `Expected built app asset missing: ${requiredPath}`);
+  }
+  const built = await readBuiltAppMetadata(appPath, metadata);
+  const safariExtensionName = await readSafariExtensionProductName(repoDir);
+  if (safariExtensionName) {
+    assertFileName(safariExtensionName);
+    await readBuiltSafariExtensionMetadata(appPath, safariExtensionName, metadata);
+    const safariPrivacyPath = path.join(
+      appPath,
+      "Contents",
+      "PlugIns",
+      `${safariExtensionName}.appex`,
+      "Contents",
+      "Resources",
+      "PrivacyInfo.xcprivacy",
+    );
+    assert.ok(
+      await exists(safariPrivacyPath),
+      `Expected embedded Safari extension privacy manifest missing: ${safariPrivacyPath}`,
+    );
+  }
+  const appPlist = path.join(appPath, "Contents", "Info.plist");
+  const builtLicensePublicKey = await readPlistString(appPlist, "ULBLicensePublicKey", { optional: true });
+  validateBuiltLicensePublicKey({
+    configuredLicensePublicKey: licensePublicKey,
+    builtLicensePublicKey,
+    release,
+  });
+  if (release) {
+    assert.equal(
+      await readPlistString(appPlist, "SUFeedURL"),
+      feedUrl,
+      "The built application's SUFeedURL is not --feed-url; build it again without --skip-build",
+    );
+  }
+  return built;
+}
+
+async function assessMountedDmgWithGatekeeper({ stagedDmg, stagingDirectory, productName, setMounted }) {
+  await execFileAsync("spctl", [
+    "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", stagedDmg,
+  ]);
+  const mountDirectory = path.join(stagingDirectory, "mount");
+  await mkdir(mountDirectory);
+  await execFileAsync("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDirectory, stagedDmg]);
+  setMounted(true);
+  try {
+    const mountedAppPath = path.join(mountDirectory, `${productName}.app`);
+    assert.ok(await exists(mountedAppPath), `Expected mounted app missing inside DMG: ${mountedAppPath}`);
+    await execFileAsync("spctl", ["--assess", "--type", "execute", "--verbose", mountedAppPath]);
+  } finally {
+    await execFileAsync("hdiutil", ["detach", mountDirectory]).catch(() =>
+      execFileAsync("hdiutil", ["detach", "-force", mountDirectory]));
+    setMounted(false);
+  }
+}
+
 /**
  * Generates the Xcode project, builds `Universal Like Button.app`, signs it inside out
  * with the Hardened Runtime, and creates a compressed `.dmg`. A release also signs,
@@ -562,40 +623,14 @@ export async function packageMacOS(options = {}) {
   const metadata = await readProjectMetadata(repoDir);
   const licenseKeySetting = await readLicenseKeySetting(repoDir);
   for (const name of [projectName, configuration, metadata.productName, metadata.version]) assertFileName(name);
-  const identities = !release && environment.APPLE_SIGNING_IDENTITY?.trim() === "-" ? [] : await readCodeSigningIdentities();
-  let signing;
-  if (release) {
-    // Everything a release needs from this Mac is checked before anything is built.
-    const storeExtensionIdentifier = await readStoreExtensionIdentifier(REPOSITORY_DIRECTORY);
-    const licenseProblems = [];
-    if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
-      licenseProblems.push("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
-    } else if (licenseKeySetting.defined && licensePublicKey === undefined) {
-      licenseProblems.push("--license-public-key is required for a release when project.yml defines ULB_LICENSE_PUBLIC_KEY.");
-    }
-    const problems = [
-      ...(configuration === "Release" ? [] : [`A release is built in the Release configuration, not ${configuration}.`]),
-      ...releaseFeedProblems(options),
-      ...releaseStoreExtensionProblems(storeExtensionIdentifier),
-      ...licenseProblems,
-      ...releaseSigningProblems({
-        environment,
-        identities,
-        notaryProfileProblem: await notaryProfileProblem(environment.APPLE_NOTARY_PROFILE?.trim()),
-      }),
-    ];
-    if (problems.length > 0) {
-      throw new Error(`A release cannot be made:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
-    }
-    signing = releaseSigning({ environment, identities });
-  } else {
-    if (licensePublicKey !== undefined && !isValidPublicEdKey(licensePublicKey)) {
-      throw new Error("--license-public-key must be a base64-encoded 32-byte Ed25519 public key.");
-    }
-    if (options.feedUrl) assertAppcastUrl(options.feedUrl, "--feed-url");
-    if (options.downloadUrl) assertAppcastUrl(options.downloadUrl, "--download-url");
-    signing = developmentSigning({ environment, identities });
-  }
+  const signing = await resolvePackagingSigning({
+    release,
+    configuration,
+    options,
+    environment,
+    licensePublicKey,
+    licenseKeySetting,
+  });
 
   if (!options.skipBuild) {
     await execFileAsync("xcodegen", ["generate"], { cwd: repoDir });
@@ -638,52 +673,14 @@ export async function packageMacOS(options = {}) {
     assert.ok(relative.startsWith(".." + path.sep) || path.isAbsolute(relative), "release output must be outside the app bundle");
     await assertReleaseOutput(output);
   }
-  await validateBundle(appPath);
-  for (const requiredRelative of [
-    path.join("Contents", "MacOS", metadata.productName),
-    path.join("Contents", "Frameworks", "Sparkle.framework"),
-    path.join("Contents", "Info.plist"),
-    path.join("Contents", "Resources", "PrivacyInfo.xcprivacy"),
-  ]) {
-    const requiredPath = path.join(appPath, requiredRelative);
-    assert.ok(await exists(requiredPath), `Expected built app asset missing: ${requiredPath}`);
-  }
-  const built = await readBuiltAppMetadata(appPath, metadata);
-  const safariExtensionName = await readSafariExtensionProductName(repoDir);
-  if (safariExtensionName) {
-    assertFileName(safariExtensionName);
-    await readBuiltSafariExtensionMetadata(appPath, safariExtensionName, metadata);
-    const safariPrivacyPath = path.join(
-      appPath,
-      "Contents",
-      "PlugIns",
-      `${safariExtensionName}.appex`,
-      "Contents",
-      "Resources",
-      "PrivacyInfo.xcprivacy",
-    );
-    assert.ok(
-      await exists(safariPrivacyPath),
-      `Expected embedded Safari extension privacy manifest missing: ${safariPrivacyPath}`,
-    );
-  }
-  const builtLicensePublicKey = await optionalPlistStringValue(
-    path.join(appPath, "Contents", "Info.plist"),
-    "ULBLicensePublicKey",
-  );
-  validateBuiltLicensePublicKey({
-    configuredLicensePublicKey: licensePublicKey,
-    builtLicensePublicKey,
+  const built = await verifyBuiltAppBundle({
+    appPath,
+    repoDir,
+    metadata,
+    licensePublicKey,
     release,
+    feedUrl: options.feedUrl,
   });
-
-  if (release) {
-    assert.equal(
-      await infoPlistValue(appPath, "SUFeedURL"),
-      options.feedUrl,
-      "The built application's SUFeedURL is not --feed-url; build it again without --skip-build",
-    );
-  }
 
   await mkdir(path.dirname(outputDmg), { recursive: true });
   const stagingDirectory = await mkdtemp(path.join(path.dirname(outputDmg), ".ulb-release-"));
@@ -732,22 +729,12 @@ export async function packageMacOS(options = {}) {
     }
 
     if (release) {
-      await execFileAsync("spctl", [
-        "--assess", "--type", "open", "--context", "context:primary-signature", "--verbose", stagedDmg,
-      ]);
-      const mountDirectory = path.join(stagingDirectory, "mount");
-      await mkdir(mountDirectory);
-      await execFileAsync("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDirectory, stagedDmg]);
-      mounted = true;
-      try {
-        const mountedAppPath = path.join(mountDirectory, `${metadata.productName}.app`);
-        assert.ok(await exists(mountedAppPath), `Expected mounted app missing inside DMG: ${mountedAppPath}`);
-        await execFileAsync("spctl", ["--assess", "--type", "execute", "--verbose", mountedAppPath]);
-      } finally {
-        await execFileAsync("hdiutil", ["detach", mountDirectory]).catch(() =>
-          execFileAsync("hdiutil", ["detach", "-force", mountDirectory]));
-        mounted = false;
-      }
+      await assessMountedDmgWithGatekeeper({
+        stagedDmg,
+        stagingDirectory,
+        productName: metadata.productName,
+        setMounted: (value) => { mounted = value; },
+      });
     }
 
     const dmgBytes = await readFile(stagedDmg);
@@ -755,26 +742,16 @@ export async function packageMacOS(options = {}) {
     await promoteRelease(stagedDmg, outputDmg, appcast?.outputPath, outputAppcast);
     if (appcast) appcast.outputPath = outputAppcast;
     if (outputChecksums) {
-      const stagedChecksums = path.join(stagingDirectory, "SHA256SUMS");
-      await writeFile(stagedChecksums, `${sha256}  ${path.basename(outputDmg)}\n`, "utf8");
-      await rename(stagedChecksums, outputChecksums);
+      await writeFileAtomically(outputChecksums, `${sha256}  ${path.basename(outputDmg)}\n`, { prefix: ".ulb-sums-" });
     }
     if (outputHomebrewCask && options.downloadUrl) {
-      await mkdir(path.dirname(outputHomebrewCask), { recursive: true });
-      const caskStagingDir = await mkdtemp(path.join(path.dirname(outputHomebrewCask), ".ulb-cask-"));
-      try {
-        const stagedCask = path.join(caskStagingDir, "universal-like-button.rb");
-        const caskText = renderHomebrewCask({
-          version: built.version,
-          sha256,
-          downloadUrl: options.downloadUrl,
-          appName: `${metadata.productName}.app`,
-        });
-        await writeFile(stagedCask, caskText, "utf8");
-        await rename(stagedCask, outputHomebrewCask);
-      } finally {
-        await rm(caskStagingDir, { recursive: true, force: true });
-      }
+      const caskText = renderHomebrewCask({
+        version: built.version,
+        sha256,
+        downloadUrl: options.downloadUrl,
+        appName: `${metadata.productName}.app`,
+      });
+      await writeFileAtomically(outputHomebrewCask, caskText, { prefix: ".ulb-cask-" });
     }
     return {
       outputDmg,

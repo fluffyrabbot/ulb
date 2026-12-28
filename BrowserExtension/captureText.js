@@ -25,8 +25,6 @@
     return `${fence}${info}\n${code}\n${fence}`;
   }
 
-  /** Extracts quote text and optional citation from a `<blockquote>` and enclosing `<figure>`. */
-
   const LIVE_ARTICLE_IGNORED_SELECTOR =
     "nav, aside, footer, form, button, script, style, noscript, svg, template, [contenteditable]:not([contenteditable='false']), textarea, input, select, [role='navigation'], [role='complementary'], [aria-hidden='true'], .subscription-widget, .subscription-widget-wrap, .paywall, .comments-section, .post-ufi";
   const LIVE_ARTICLE_BLOCK_SELECTOR = "h1, h2, h3, h4, p, li, blockquote, pre";
@@ -60,9 +58,21 @@
   }
 
   function isHiddenInlineElement(element) {
-    if (isSubtreeHiddenElement(element)) return true;
+    if (element.hidden || element.getAttribute("aria-hidden") === "true") return true;
     const style = getComputedStyle(element);
-    return style.visibility === "hidden" || style.visibility === "collapse";
+    return (
+      style.display === "none" ||
+      parseFloat(style.opacity) === 0 ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse"
+    );
+  }
+
+  function isVisualParentHidden(frame) {
+    if (frame.visualParentHidden !== undefined) return frame.visualParentHidden;
+    frame.visualParentHidden =
+      frame.visualParent instanceof Element ? isHiddenInlineElement(frame.visualParent) : false;
+    return frame.visualParentHidden;
   }
 
   function isSubtreeExcludedOrHidden(element, excludeSelector) {
@@ -395,7 +405,7 @@
       if (remainingLength <= 0) break;
 
       if (node.nodeType === Node.TEXT_NODE) {
-        if (frame.visualParent instanceof Element && isHiddenInlineElement(frame.visualParent)) continue;
+        if (isVisualParentHidden(frame)) continue;
         if (!frame.isSlottedProjection && isSlottedIntoExcludedOrHidden(node, stripInlineSelector)) continue;
         const rawChunk = node.nodeValue ?? "";
         if (!rawChunk) continue;
@@ -519,7 +529,7 @@
             !blockStack[blockStack.length - 1].visible &&
             node.nodeValue &&
             node.nodeValue.trim() &&
-            !(frame.visualParent instanceof Element && isHiddenInlineElement(frame.visualParent)) &&
+            !isVisualParentHidden(frame) &&
             !(!frame.isSlottedProjection && isSlottedIntoExcludedOrHidden(node, ignoredSelector))
           ) {
             markBlockVisible(blockStack[blockStack.length - 1]);
@@ -668,7 +678,7 @@
       const node = step.node;
       if (node.nodeType === Node.TEXT_NODE) {
         if (!node.nodeValue || !node.nodeValue.trim()) continue;
-        if (frame.visualParent instanceof Element && isHiddenInlineElement(frame.visualParent)) continue;
+        if (isVisualParentHidden(frame)) continue;
         if (!frame.isSlottedProjection && isSlottedIntoExcludedOrHidden(node, excludeSelector)) continue;
         return true;
       }

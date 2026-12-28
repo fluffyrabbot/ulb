@@ -139,20 +139,32 @@
       media.push({ kind, address: parsed.href });
     };
 
-    for (const video of matchingElements(scope, "video")) {
+    const videos = [];
+    const anchors = [];
+    const images = [];
+    for (const node of matchingElements(scope, "video, a[href], img")) {
+      if (node.localName === "video" || (!node.localName && node.matches("video"))) videos.push(node);
+      else if (node.localName === "a" || (!node.localName && node.matches("a[href]"))) anchors.push(node);
+      else if (node.localName === "img" || (!node.localName && node.matches("img"))) images.push(node);
+    }
+
+    for (const video of videos) {
+      if (media.length >= MAXIMUM_COPY_COUNT) break;
       const source = video.currentSrc || video.src || video.querySelector("source[src]")?.src || "";
       add("video", source);
     }
 
     // Prefer original attachment anchor hrefs (cdn.discordapp.com) over resized proxy thumbnails.
-    for (const anchor of matchingElements(scope, "a[href]")) {
+    for (const anchor of anchors) {
+      if (media.length >= MAXIMUM_COPY_COUNT) break;
       const href = anchor.getAttribute("href");
       if (!isDiscordAttachmentURL(href)) continue;
       const kind = mediaKindForURL(href, anchor.querySelector("video") ? "video" : "image");
       add(kind, href);
     }
 
-    for (const img of matchingElements(scope, "img")) {
+    for (const img of images) {
+      if (media.length >= MAXIMUM_COPY_COUNT) break;
       const src = img.currentSrc || img.src || "";
       if (!isDiscordAttachmentURL(src)) continue;
       add("image", src);

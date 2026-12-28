@@ -17,7 +17,7 @@ import {
   syndicationAddress,
   videoAddressFromPost,
 } from "../BrowserExtension/xMedia.js";
-import { CAPTURE_BAR_SCRIPTS, saveRequestForMedia } from "../BrowserExtension/protocol.js";
+import { CAPTURE_BAR_SCRIPTS, saveRequestForCandidate } from "../BrowserExtension/protocol.js";
 import { extensionDirectory, readManifest } from "./support.js";
 
 const thumbnail = "https://pbs.twimg.com/ext_tw_video_thumb/1585341912877146112/pu/img/DwJ7wlGIe9iryk6N.jpg";
@@ -178,15 +178,18 @@ test("a streamed video with no post, or a post the service will not give, resolv
 
 test("the request for media saved from the bar names the content and the page it was on", () => {
   const tab = { url: "https://x.com/NASA/status/1", title: "NASA on X" };
-  assert.deepEqual(saveRequestForMedia(tab, "heart", "video", "https://video.twimg.com/a.mp4"), {
-    version: 2,
-    action: "save",
-    reaction: "heart",
-    kind: "video",
-    url: "https://video.twimg.com/a.mp4",
-    pageURL: "https://x.com/NASA/status/1",
-    pageTitle: "NASA on X",
-  });
+  assert.deepEqual(
+    saveRequestForCandidate(tab, "heart", { kind: "video" }, { address: "https://video.twimg.com/a.mp4" }),
+    {
+      version: 2,
+      action: "save",
+      reaction: "heart",
+      kind: "video",
+      url: "https://video.twimg.com/a.mp4",
+      pageURL: "https://x.com/NASA/status/1",
+      pageTitle: "NASA on X",
+    },
+  );
 });
 
 test("the bar's script uses the message types the service worker answers", async () => {

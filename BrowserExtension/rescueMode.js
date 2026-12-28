@@ -28,6 +28,8 @@
     observeLocalSettings,
   } = common;
 
+  if (api?.extension?.inIncognitoContext) return;
+
   const existing = globalThis.universalLikeButtonRescue;
   if (existing?.EXTENSION_VERSION === EXTENSION_VERSION) return;
   existing?.dispose?.();
@@ -74,9 +76,11 @@
   let scanTimer = null;
   let domObserver = null;
   let scrollListenerInstalled = false;
+  let watchingRoute = false;
   let routeTimer = null;
   let hudHost = null;
   let hudShadow = null;
+  let hudNodes = null;
   let disposed = false;
 
   function extractorFor(target) {
@@ -116,6 +120,7 @@
       hudHost.remove();
       hudHost = null;
       hudShadow = null;
+      hudNodes = null;
     }
   }
 
@@ -134,7 +139,7 @@
   }
 
   function ensureHUD() {
-    if (hudHost && hudShadow) return true;
+    if (hudHost && hudShadow && hudNodes) return true;
     if (!document.documentElement) return false;
     hudHost = document.createElement("div");
     hudHost.setAttribute(HUD_HOST_ATTR, "true");
@@ -184,12 +189,50 @@
       button.primary { background: #1d4ed8; color: #ffffff; border-color: transparent; }
       button.icon { padding: 2px 6px; border: none; background: transparent; font-size: 14px; line-height: 1; }
       button:disabled { opacity: 0.55; cursor: default; }
+      [hidden] { display: none; }
     `;
     const card = document.createElement("div");
     card.className = "card";
+
+    const header = document.createElement("div");
+    header.className = "header";
+    const title = document.createElement("span");
+    title.className = "title";
+    const dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "icon";
+    dismiss.setAttribute("aria-label", "Dismiss Scroll Rescue");
+    dismiss.textContent = "×";
+    dismiss.addEventListener("click", (event) => {
+      if (event && event.isTrusted === false) return;
+      dismissedForRoute = routeKey();
+      stopRescue(false);
+    });
+    header.append(title, dismiss);
+
+    const detail = document.createElement("div");
+    detail.className = "muted";
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+
+    card.append(header, detail, actions);
     hudShadow.append(style, card);
     document.documentElement.append(hudHost);
+    hudNodes = { title, dismiss, detail, actions, renderedState: null };
     return true;
+  }
+
+  function makeButton(label, onClick, className = "") {
+    const button = document.createElement("button");
+    button.type = "button";
+    if (className) button.className = className;
+    button.textContent = label;
+    button.addEventListener("click", (event) => {
+      if (event && event.isTrusted === false) return;
+      onClick();
+    });
+    return button;
   }
 
   function renderHUD() {
@@ -202,32 +245,11 @@
       return;
     }
     if (!ensureHUD()) return;
-    const card = hudShadow.querySelector(".card");
-    if (!card) return;
-    card.textContent = "";
 
-    const header = document.createElement("div");
-    header.className = "header";
-    const title = document.createElement("span");
-    title.className = "title";
+    const { title, dismiss, detail, actions } = hudNodes;
     title.textContent = `Scroll Rescue · ${currentTarget.label}`;
-    header.append(title);
+    dismiss.hidden = state !== "idle" && state !== "error";
 
-    if (state === "idle" || state === "error") {
-      const dismiss = document.createElement("button");
-      dismiss.type = "button";
-      dismiss.className = "icon";
-      dismiss.setAttribute("aria-label", "Dismiss Scroll Rescue");
-      dismiss.textContent = "×";
-      dismiss.addEventListener("click", () => {
-        dismissedForRoute = routeKey();
-        stopRescue(false);
-      });
-      header.append(dismiss);
-    }
-    card.append(header);
-
-    const detail = document.createElement("div");
     detail.className = state === "error" ? "error" : "muted";
     if (state === "idle") {
       detail.textContent = "Scroll through this list manually to archive unrecorded posts locally.";
@@ -241,48 +263,34 @@
     } else if (state === "error") {
       detail.textContent = errorMessage || "Scroll Rescue stopped due to an error.";
     }
-    card.append(detail);
 
-    const actions = document.createElement("div");
-    actions.className = "actions";
-    if (state === "idle" || state === "error") {
-      const startBtn = document.createElement("button");
-      startBtn.type = "button";
-      startBtn.className = "primary";
-      startBtn.textContent = state === "error" ? "Retry" : "Start Rescue";
-      startBtn.addEventListener("click", () => { startRescue(); });
-      actions.append(startBtn);
-    } else if (state === "loading") {
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.textContent = "Cancel";
-      cancelBtn.addEventListener("click", () => stopRescue(true));
-      actions.append(cancelBtn);
-    } else {
-      const toggleBtn = document.createElement("button");
-      toggleBtn.type = "button";
-      toggleBtn.textContent = state === "paused" ? "Resume" : "Pause";
-      toggleBtn.addEventListener("click", () => {
-        if (state === "paused") {
-          state = "running";
-          scanVisiblePosts();
-          scheduleDrain(0);
-        } else {
-          state = "paused";
-          if (drainTimer) {
-            clearTimeout(drainTimer);
-            drainTimer = null;
-          }
-        }
-        renderHUD();
-      });
-      const stopBtn = document.createElement("button");
-      stopBtn.type = "button";
-      stopBtn.textContent = "Stop";
-      stopBtn.addEventListener("click", () => stopRescue(true));
-      actions.append(toggleBtn, stopBtn);
+    if (hudNodes.renderedState !== state) {
+      hudNodes.renderedState = state;
+      actions.textContent = "";
+      if (state === "idle" || state === "error") {
+        actions.append(makeButton(state === "error" ? "Retry" : "Start Rescue", () => { startRescue(); }, "primary"));
+      } else if (state === "loading") {
+        actions.append(makeButton("Cancel", () => stopRescue(true)));
+      } else {
+        actions.append(
+          makeButton(state === "paused" ? "Resume" : "Pause", () => {
+            if (state === "paused") {
+              state = "running";
+              scanVisiblePosts();
+              scheduleDrain(0);
+            } else {
+              state = "paused";
+              if (drainTimer) {
+                clearTimeout(drainTimer);
+                drainTimer = null;
+              }
+            }
+            renderHUD();
+          }),
+          makeButton("Stop", () => stopRescue(true)),
+        );
+      }
     }
-    card.append(actions);
   }
 
   function scanVisiblePosts() {
@@ -455,22 +463,52 @@
       stopRescue(true);
       return;
     }
-    renderHUD();
+    if (changed || !hudHost) renderHUD();
+  }
+
+  function hasNavigationAPI() {
+    return typeof globalThis.navigation?.addEventListener === "function";
+  }
+
+  function syncFallbackRouteTimer() {
+    if (!watchingRoute || hasNavigationAPI() || document.visibilityState === "hidden") {
+      if (routeTimer) {
+        clearInterval(routeTimer);
+        routeTimer = null;
+      }
+      return;
+    }
+    if (!routeTimer) {
+      routeTimer = setInterval(syncRoute, ROUTE_POLL_MS);
+    }
+  }
+
+  function onVisibilityChange() {
+    syncFallbackRouteTimer();
+    if (document.visibilityState !== "hidden") syncRoute();
   }
 
   function startRouteWatching() {
-    if (routeTimer) return;
+    if (watchingRoute) return;
+    watchingRoute = true;
     window.addEventListener("popstate", syncRoute);
     window.addEventListener("hashchange", syncRoute);
-    routeTimer = setInterval(syncRoute, ROUTE_POLL_MS);
+    globalThis.navigation?.addEventListener?.("navigatesuccess", syncRoute);
+    document.addEventListener?.("visibilitychange", onVisibilityChange);
+    syncFallbackRouteTimer();
   }
 
   function stopRouteWatching() {
-    if (!routeTimer) return;
+    if (!watchingRoute) return;
+    watchingRoute = false;
     window.removeEventListener("popstate", syncRoute);
     window.removeEventListener("hashchange", syncRoute);
-    clearInterval(routeTimer);
-    routeTimer = null;
+    globalThis.navigation?.removeEventListener?.("navigatesuccess", syncRoute);
+    document.removeEventListener?.("visibilitychange", onVisibilityChange);
+    if (routeTimer) {
+      clearInterval(routeTimer);
+      routeTimer = null;
+    }
   }
 
   const settingsObserver = observeLocalSettings([BACKLOG_RESCUE_AVAILABLE_KEY], (values) => {
@@ -486,8 +524,9 @@
     }
   });
 
-  function onRuntimeMessage(message, _sender, sendResponse) {
+  function onRuntimeMessage(message, sender, sendResponse) {
     if (message?.type !== RESCUE_START_MESSAGE_TYPE) return;
+    if (!api.runtime?.id || sender?.id !== api.runtime.id || sender.tab) return;
     dismissedForRoute = null;
     startRescue().then(sendResponse, () => sendResponse({ ok: false }));
     return true;

@@ -24,7 +24,7 @@
 // or `.usertext-body` text; galleries and streamed videos fall back to post text or link.
 
 (() => {
-  const { collapsed, parseURL } = globalThis.universalLikeButtonCommon;
+  const { collapsed, parseURL, registerSiteExtractor } = globalThis.universalLikeButtonCommon;
   const { wordsOf } = globalThis.externalReactionText;
 
   const REDDIT_HOSTS = new Set(["reddit.com", "www.reddit.com", "old.reddit.com", "new.reddit.com", "np.reddit.com", "sh.reddit.com"]);
@@ -148,10 +148,26 @@
     );
   }
 
-  function hasNavigationLink(element) {
-    if (element.localName === "a" && element.hasAttribute("href")) return true;
-    if (findAncestorInPost(element, (node) => node.localName === "a" && node.hasAttribute("href"))) return true;
-    return Boolean(findControlInShadowTree(element, (descendant) => descendant.localName === "a" && descendant.hasAttribute("href")));
+  function inspectPostAncestors(element) {
+    let node = element;
+    let post = null;
+    let inTextBody = false;
+    let hasAnchorAncestor = false;
+    let hasExplicitAncestor = false;
+    let inOverflowMenu = false;
+    for (let depth = 0; node && depth < 64; depth++) {
+      if (node.localName === "shreddit-comment") return null;
+      if (node.getAttribute?.("slot") === "text-body") inTextBody = true;
+      if (node.localName === "a" && node.hasAttribute("href")) hasAnchorAncestor = true;
+      if (node.matches?.(EXPLICIT_CURRENT_SAVE_SELECTOR)) hasExplicitAncestor = true;
+      if (node.localName === "shreddit-post-overflow-menu") inOverflowMenu = true;
+      if (node.localName === "shreddit-post") {
+        post = node;
+        break;
+      }
+      node = node.parentElement ?? node.getRootNode()?.host ?? null;
+    }
+    return post ? { post, inTextBody, hasAnchorAncestor, hasExplicitAncestor, inOverflowMenu } : null;
   }
 
   /** Whether `element` is a `shreddit-post` Save control (button or overflow menuitem), ignoring comments and login links. */
@@ -159,13 +175,17 @@
     const isInteractive = element.matches(SAVE_INTERACTIVE_SELECTOR);
     const isExplicit = element.matches(EXPLICIT_CURRENT_SAVE_SELECTOR);
     if (!isInteractive && !isExplicit && element.localName !== "li") return false;
-    if (!currentPostOf(element)) return false;
-    if (findAncestorInPost(element, (node) => node.getAttribute?.("slot") === "text-body")) return false;
-    if (hasNavigationLink(element)) return false;
-    if (hasNestedSaveControl(element)) return false;
-    if (isExplicit || findAncestorInPost(element, (node) => node.matches?.(EXPLICIT_CURRENT_SAVE_SELECTOR))) return true;
-    if (element.localName === "li" && !isInteractive && !overflowMenuOf(element)) return false;
-    return labelsOf(element).some((label) => SAVE_LABEL.test(label) || SAVED_LABEL.test(label));
+    if (element.localName === "a" && element.hasAttribute("href")) return false;
+    const ancestors = inspectPostAncestors(element);
+    if (!ancestors || ancestors.inTextBody || ancestors.hasAnchorAncestor) return false;
+    if (!isExplicit && !ancestors.hasExplicitAncestor) {
+      if (element.localName === "li" && !isInteractive && !ancestors.inOverflowMenu) return false;
+      if (!labelsOf(element).some((label) => SAVE_LABEL.test(label) || SAVED_LABEL.test(label))) return false;
+    }
+    if (findControlInShadowTree(element, (descendant) => descendant.localName === "a" && descendant.hasAttribute("href"))) {
+      return false;
+    }
+    return !hasNestedSaveControl(element);
   }
 
   /** Locates the active Save control on a `shreddit-post`, falling back to a stateful overflow menu or post host if unmounted. */
@@ -316,23 +336,7 @@
     },
   ];
 
-  (globalThis.universalLikeButtonSiteExtractors ??= {}).reddit = {
-    identifier: "reddit",
-    postSelector: POST,
-    extractPost,
-    gestures: Object.fromEntries(
-      gestures.map((each) => [
-        each.externalReaction,
-        {
-          controlIn: each.controlIn,
-          isGivenIn(post) {
-            const control = each.controlIn(post);
-            return control ? each.isGiven(control) : null;
-          },
-        },
-      ]),
-    ),
-  };
+  registerSiteExtractor("reddit", { postSelector: POST, extractPost, gestures });
 
   globalThis.watchExternalReactions({
     identifier: "reddit",

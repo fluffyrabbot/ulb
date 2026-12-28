@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createPublicKey, verify } from "node:crypto";
-import { access, constants, mkdir, mkdtemp, readFile, lstat, rename, rm, writeFile } from "node:fs/promises";
+import { access, constants, lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
@@ -23,6 +23,7 @@ import {
   isValidEdSignature,
   readBuiltAppMetadata,
   readProjectMetadata,
+  writeFileAtomically,
 } from "./lib/projectMetadata.mjs";
 import { packagePath, parsePackagingOptions } from "./package-extension.mjs";
 
@@ -270,15 +271,7 @@ export async function generateAppcast({
 
   const resolvedOutput = await packagePath(outputPath);
   assert.notEqual(resolvedArchive, resolvedOutput, "appcast would overwrite its archive");
-  await mkdir(path.dirname(resolvedOutput), { recursive: true });
-  const staging = await mkdtemp(path.join(path.dirname(resolvedOutput), ".appcast-"));
-  try {
-    const file = path.join(staging, "appcast.xml");
-    await writeFile(file, xml, { flag: "wx" });
-    await rename(file, resolvedOutput);
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
+  await writeFileAtomically(resolvedOutput, xml, { prefix: ".appcast-" });
 
   return {
     outputPath: resolvedOutput,

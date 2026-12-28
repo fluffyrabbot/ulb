@@ -49,10 +49,12 @@ function stripRequestId(reply) {
   return cleaned;
 }
 
+export const UNUSABLE_HOST_REPLY = "The application sent no usable reply.";
+
 function usableReply(reply) {
   return reply && !Array.isArray(reply) && typeof reply.ok === "boolean"
     ? stripRequestId(reply)
-    : { ok: false, error: "The application sent no usable reply." };
+    : { ok: false, error: UNUSABLE_HOST_REPLY };
 }
 
 function createPortTransport(runtime, hostName, idleTimeoutMs, pump) {

@@ -43,6 +43,19 @@
   const MAXIMUM_TEXT_LENGTH = 200;
   const CAPTURE_BAR_MAXIMUM_CANDIDATES = 4;
   const CAPTURE_BAR_MAXIMUM_HOST_RULES = 500;
+  const PRODUCT_FIELD_LIMITS = Object.freeze([
+    ["price", 200],
+    ["currency", 16],
+    ["brand", 200],
+    ["merchant", 200],
+    ["sku", 200],
+    ["availability", 200],
+  ]);
+  const GRAPHEME_SEGMENTER =
+    typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+      : null;
+  const TEXT_ENCODER = typeof TextEncoder === "function" ? new TextEncoder() : null;
 
   const CAPTURE_BAR_SITE_SCOPES = ["all-sites", "integrated-sites-only", "disabled"];
   const CAPTURE_BAR_AVAILABILITIES = ["everywhere", "content-only", "media-and-selections", "custom"];
@@ -278,15 +291,18 @@
     };
 
     api.storage?.onChanged?.addListener(update);
-    const ready = (async () => {
-      const stored = await api.storage?.local?.get(keys);
-      if (disposed || !stored) return;
-      for (const key of keys) {
-        if (!changed.has(key)) values[key] = stored[key];
-      }
-      initialized = true;
-      apply(values);
-    })().catch(() => {});
+    const pending = api.storage?.local?.get(keys);
+    const ready = (pending?.then
+      ? pending.then((stored) => {
+          if (disposed || !stored) return;
+          for (const key of keys) {
+            if (!changed.has(key)) values[key] = stored[key];
+          }
+          initialized = true;
+          apply(values);
+        })
+      : Promise.resolve()
+    ).catch(() => {});
     return {
       ready,
       dispose() {
@@ -381,20 +397,79 @@
     return text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
   }
 
+  /** Picks the highest-resolution valid URL from an image element's `srcset`, or null. */
+  function bestSrcsetAddress(image, baseURI, accept = null) {
+    const srcset = image?.getAttribute?.("srcset") ?? "";
+    if (typeof srcset !== "string" || srcset.length > 16384 || srcset.toLowerCase().includes("data:") || !srcset.trim()) {
+      return null;
+    }
+    const widthCandidates = [];
+    const densityCandidates = [];
+    for (const candidate of srcset.split(",", 64)) {
+      const [rawUrl, descriptor] = candidate.trim().split(/\s+/);
+      const parsed = parseURL(rawUrl, baseURI);
+      if (!parsed || (accept && !accept(parsed))) continue;
+      if (!descriptor) {
+        densityCandidates.push({ address: parsed.href, size: 1 });
+        continue;
+      }
+      const widthMatch = /^(\d+(?:\.\d+)?)w$/i.exec(descriptor);
+      if (widthMatch) {
+        widthCandidates.push({ address: parsed.href, size: Number.parseFloat(widthMatch[1]) });
+        continue;
+      }
+      const densityMatch = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor);
+      if (densityMatch) {
+        densityCandidates.push({ address: parsed.href, size: Number.parseFloat(densityMatch[1]) });
+      }
+    }
+    const pool = widthCandidates.length > 0 ? widthCandidates : densityCandidates;
+    let bestAddress = null;
+    let bestSize = 0;
+    for (const entry of pool) {
+      if (entry.size > bestSize) {
+        bestAddress = entry.address;
+        bestSize = entry.size;
+      }
+    }
+    return bestAddress;
+  }
+
+  /** Registers a site extractor and wraps its reaction gestures for capture bar and rescue use. */
+  function registerSiteExtractor(identifier, { gestures, ...spec }) {
+    const registered = { identifier, ...spec };
+    if (Array.isArray(gestures)) {
+      registered.gestures = Object.fromEntries(
+        gestures.map((each) => [
+          each.externalReaction,
+          {
+            controlIn: each.controlIn,
+            isGivenIn(post) {
+              const control = each.controlIn(post);
+              return control ? each.isGiven(control) : null;
+            },
+          },
+        ]),
+      );
+    }
+    (globalThis.universalLikeButtonSiteExtractors ??= {})[identifier] = registered;
+    return registered;
+  }
+
   /** Normalizes a Discord trigger emoji to NFC, keeping only the first grapheme cluster. */
   function normalizeDiscordSaveEmoji(raw) {
     if (typeof raw !== "string") return DEFAULT_DISCORD_SAVE_EMOJI;
     const trimmed = raw.trim().normalize("NFC");
     if (!trimmed) return DEFAULT_DISCORD_SAVE_EMOJI;
     let single;
-    if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
-      const iterator = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed)[Symbol.iterator]();
+    if (GRAPHEME_SEGMENTER) {
+      const iterator = GRAPHEME_SEGMENTER.segment(trimmed)[Symbol.iterator]();
       single = iterator.next().value?.segment ?? "";
     } else {
       single = Array.from(trimmed)[0] ?? "";
     }
     if (!single) return DEFAULT_DISCORD_SAVE_EMOJI;
-    const byteLength = typeof TextEncoder === "function" ? new TextEncoder().encode(single).length : single.length * 4;
+    const byteLength = TEXT_ENCODER ? TEXT_ENCODER.encode(single).length : single.length * 4;
     return byteLength <= 32 ? single : DEFAULT_DISCORD_SAVE_EMOJI;
   }
 
@@ -595,17 +670,19 @@
     MAXIMUM_SEEN_ADDRESSES,
     MAXIMUM_COPY_COUNT,
     MAXIMUM_TEXT_LENGTH,
+    PRODUCT_FIELD_LIMITS,
     parseURL,
     isWebAddress,
     isInlineImageAddress,
     isCheckoutOrPaymentURL,
     withoutQuery,
+    safeDecodeURIComponent,
+    bestSrcsetAddress,
+    registerSiteExtractor,
     matchingElements,
     normalizeHost,
     isDefaultExcludedHost,
     normalizeDiscordSaveEmoji,
-    canonicalCaptureTargets,
-    availabilityForTargets,
     normalizeCaptureBarConfiguration,
     isHostAllowedByCaptureBar,
     isModifierSatisfied,

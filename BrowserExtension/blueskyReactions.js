@@ -8,14 +8,56 @@
 // excluding quoted-post and external link-card thumbnails.
 
 (() => {
-  const { matchingElements, MAXIMUM_COPY_COUNT, MAXIMUM_TEXT_LENGTH, collapsed, parseURL, shortened } = globalThis.universalLikeButtonCommon;
+  const {
+    matchingElements,
+    MAXIMUM_COPY_COUNT,
+    MAXIMUM_TEXT_LENGTH,
+    collapsed,
+    parseURL,
+    registerSiteExtractor,
+    shortened,
+  } = globalThis.universalLikeButtonCommon;
   const { wordsOf } = globalThis.externalReactionText;
 
   const POST = "[data-testid^='feedItem-by-'], [data-testid^='postThreadItem-by-']";
   const POST_PATH = /^\/profile\/([^/]+)\/post\/([A-Za-z0-9]{1,64})(\/[a-z-]+)?\/?$/;
+  const LITERAL_ANCHORED_PATTERN = /^\^((?:[^.*+?^${}()|[\]\\]|\\[.*+?^${}()|[\]\\])+)\$$/;
 
-  /** Patterns from the sources of blueskyLabels.js, which reads the whole of a label. */
-  const patterns = (sources) => (sources ?? []).map((source) => new RegExp(source, "su"));
+  /** Builds a lazy matcher from `blueskyLabels.js` pattern sources, keeping exact labels in a Set. */
+  function labelMatcher(fallback, sources) {
+    let compiled = null;
+    const ensureCompiled = () => {
+      if (compiled) return compiled;
+      const exact = new Set();
+      const dynamicSources = [];
+      for (const source of sources ?? []) {
+        const literal = LITERAL_ANCHORED_PATTERN.exec(source);
+        if (literal) {
+          exact.add(literal[1].replace(/\\(.)/g, "$1"));
+        } else {
+          dynamicSources.push(source);
+        }
+      }
+      let dynamicRegex = null;
+      let dynamicList = null;
+      if (dynamicSources.length > 0) {
+        try {
+          dynamicRegex = new RegExp(dynamicSources.map((source) => `(?:${source})`).join("|"), "su");
+        } catch {
+          dynamicList = dynamicSources.map((source) => new RegExp(source, "su"));
+        }
+      }
+      compiled = { exact, dynamicRegex, dynamicList };
+      return compiled;
+    };
+    return (label) => {
+      if (fallback.test(label)) return true;
+      const { exact, dynamicRegex, dynamicList } = ensureCompiled();
+      if (exact.has(label)) return true;
+      if (dynamicRegex) return dynamicRegex.test(label);
+      return dynamicList ? dynamicList.some((pattern) => pattern.test(label)) : false;
+    };
+  }
 
   /**
    * A gesture: the name of its control, and what the control says when the reaction is
@@ -23,16 +65,16 @@
    */
   function gesture(externalReaction, name, labels, notGiven, given) {
     const selector = `[data-testid='${name}']`;
-    const givenPatterns = [given, ...patterns(labels?.given)];
-    const notGivenPatterns = [notGiven, ...patterns(labels?.notGiven)];
+    const matchesGiven = labelMatcher(given, labels?.given);
+    const matchesNotGiven = labelMatcher(notGiven, labels?.notGiven);
     return {
       externalReaction,
       isControl: (element) => element.matches(selector),
       controlIn: (post) => post?.querySelector(selector) ?? null,
       isGiven(control) {
         const label = collapsed(control.getAttribute("aria-label"));
-        const saysGiven = givenPatterns.some((pattern) => pattern.test(label));
-        const saysNotGiven = notGivenPatterns.some((pattern) => pattern.test(label));
+        const saysGiven = matchesGiven(label);
+        const saysNotGiven = matchesNotGiven(label);
         // A label both could read says neither.
         return saysGiven === saysNotGiven ? null : saysGiven;
       },
@@ -133,23 +175,7 @@
     gesture("bluesky-save", "postBookmarkBtn", globalThis.blueskyLabels?.save, /^Add to saved\b/, /^Remove from saved\b/),
   ];
 
-  (globalThis.universalLikeButtonSiteExtractors ??= {}).bluesky = {
-    identifier: "bluesky",
-    postSelector: POST,
-    extractPost,
-    gestures: Object.fromEntries(
-      gestures.map((each) => [
-        each.externalReaction,
-        {
-          controlIn: each.controlIn,
-          isGivenIn(post) {
-            const control = each.controlIn(post);
-            return control ? each.isGiven(control) : null;
-          },
-        },
-      ]),
-    ),
-  };
+  registerSiteExtractor("bluesky", { postSelector: POST, extractPost, gestures });
 
   globalThis.watchExternalReactions({
     identifier: "bluesky",

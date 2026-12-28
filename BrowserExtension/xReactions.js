@@ -7,7 +7,15 @@
 // while excluding video poster stills, link cards, avatars, and quoted-post media.
 
 (() => {
-  const { matchingElements, MAXIMUM_COPY_COUNT, MAXIMUM_TEXT_LENGTH, collapsed, shortened, withoutQuery } = globalThis.universalLikeButtonCommon;
+  const {
+    matchingElements,
+    MAXIMUM_COPY_COUNT,
+    MAXIMUM_TEXT_LENGTH,
+    collapsed,
+    registerSiteExtractor,
+    shortened,
+    withoutQuery,
+  } = globalThis.universalLikeButtonCommon;
   const { wordsOf } = globalThis.externalReactionText;
   const { isXMediaImage, pathOfPost, pagePostPath, videoDescriptor } = globalThis.xDom;
 
@@ -145,23 +153,7 @@
     }),
   ];
 
-  (globalThis.universalLikeButtonSiteExtractors ??= {}).x = {
-    identifier: "x",
-    postSelector: POST,
-    extractPost,
-    gestures: Object.fromEntries(
-      gestures.map((each) => [
-        each.externalReaction,
-        {
-          controlIn: each.controlIn,
-          isGivenIn(post) {
-            const control = each.controlIn(post);
-            return control ? each.isGiven(control) : null;
-          },
-        },
-      ]),
-    ),
-  };
+  registerSiteExtractor("x", { postSelector: POST, extractPost, gestures });
 
   globalThis.watchExternalReactions({
     identifier: "x",

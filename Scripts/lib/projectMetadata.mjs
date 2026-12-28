@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -119,6 +119,31 @@ export async function readProjectMetadata(repositoryDirectory = REPOSITORY_DIREC
   return parseProjectMetadata(projectYaml);
 }
 
+/** Extracts a string value for `key` from `plistPath` via `plutil`. */
+export async function readPlistString(plistPath, key, { optional = false } = {}) {
+  try {
+    const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plistPath]);
+    return stdout.trim();
+  } catch (error) {
+    if (optional) return null;
+    throw error;
+  }
+}
+
+/** Atomically writes `content` to `outputPath` via a sibling temporary directory and `rename`. */
+export async function writeFileAtomically(outputPath, content, { prefix = ".tmp-", encoding = "utf8" } = {}) {
+  const parent = path.dirname(outputPath);
+  await mkdir(parent, { recursive: true });
+  const staging = await mkdtemp(path.join(parent, prefix));
+  try {
+    const stagedFile = path.join(staging, path.basename(outputPath));
+    await writeFile(stagedFile, content, { encoding, flag: "wx" });
+    await rename(stagedFile, outputPath);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
 /** Reads release metadata from the built bundle and rejects an out-of-date build. */
 export async function readBuiltAppMetadata(appPath, projectMetadata) {
   const plist = path.join(appPath, "Contents", "Info.plist");
@@ -129,10 +154,7 @@ export async function readBuiltAppMetadata(appPath, projectMetadata) {
     ["minimumSystemVersion", "LSMinimumSystemVersion"],
     ["sparklePublicEdKey", "SUPublicEDKey"],
   ];
-  const entries = await Promise.all(fields.map(async ([field, key]) => {
-    const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plist]);
-    return [field, key, stdout.trim()];
-  }));
+  const entries = await Promise.all(fields.map(async ([field, key]) => [field, key, await readPlistString(plist, key)]));
   const mismatches = entries.filter(([field, , value]) => value !== projectMetadata[field]);
   assert.ok(mismatches.length === 0,
     `Built application's Info.plist disagrees with project.yml for ${mismatches.map(([, key]) => key).join(", ")}; rebuild the application`);
@@ -149,10 +171,7 @@ export async function readBuiltSafariExtensionMetadata(appPath, safariExtensionN
   ];
   let entries;
   try {
-    entries = await Promise.all(fields.map(async ([field, key]) => {
-      const { stdout } = await execFileAsync("plutil", ["-extract", key, "raw", "-o", "-", plist]);
-      return [field, key, stdout.trim()];
-    }));
+    entries = await Promise.all(fields.map(async ([field, key]) => [field, key, await readPlistString(plist, key)]));
   } catch {
     throw new Error(`Expected embedded Safari Web Extension Info.plist missing or unreadable: ${plist}`);
   }

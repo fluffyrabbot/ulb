@@ -405,14 +405,18 @@ async function reloadIfNewerOnDisk() {
   }
 }
 
+async function injectIntoOpenTabs(matches, files, predicate = () => true) {
+  const tabs = await api.tabs.query({ url: matches });
+  await Promise.all(
+    tabs
+      .filter((tab) => !tab.discarded && !tab.incognito && predicate(tab))
+      .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files }).catch(() => {})),
+  );
+}
+
 async function addSiteScriptsToOpenTabs() {
   for (const script of api.runtime.getManifest().content_scripts ?? []) {
-    const tabs = await api.tabs.query({ url: script.matches });
-    await Promise.all(
-      tabs
-        .filter((tab) => !tab.discarded && !tab.incognito)
-        .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
-    );
+    await injectIntoOpenTabs(script.matches, script.js);
   }
 }
 
@@ -446,11 +450,10 @@ api.runtime.onStartup.addListener(() => {
 
 async function addCaptureBarToOpenTabs(script) {
   const bundledPatterns = bundledSiteMatches(api.runtime.getManifest());
-  const tabs = await api.tabs.query({ url: ALL_SITES });
-  await Promise.all(
-    tabs
-      .filter((tab) => !tab.discarded && !tab.incognito && !bundledPatterns.some((pattern) => matchesPattern(tab.url, pattern)))
-      .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
+  await injectIntoOpenTabs(
+    ALL_SITES,
+    script.js,
+    (tab) => !bundledPatterns.some((pattern) => matchesPattern(tab.url, pattern)),
   );
 }
 
@@ -458,21 +461,16 @@ function hasSameStrings(actual, expected) {
   return Array.isArray(actual) && actual.length === expected.length && expected.every((item, index) => actual[index] === item);
 }
 
-async function storedCaptureBarConfig() {
-  const stored = await api.storage.local.get(CAPTURE_BAR_SETTING_KEY);
-  return normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
-}
-
 async function applyCaptureBar({ reinjectOpenTabs = false } = {}) {
   const manifest = api.runtime.getManifest();
   const script = captureBarScript(manifest);
-  const [granted, config, registered] = await Promise.all([
+  const [granted, stored, registered] = await Promise.all([
     api.permissions.contains({ origins: ALL_SITES }),
-    storedCaptureBarConfig(),
+    api.storage.local.get([CAPTURE_BAR_SETTING_KEY, ALL_SITES_ACCESS_KEY]),
     api.scripting.getRegisteredContentScripts({ ids: [CAPTURE_BAR_SCRIPT_IDENTIFIER] }),
   ]);
-  const storedAccess = await api.storage.local.get(ALL_SITES_ACCESS_KEY);
-  if (storedAccess[ALL_SITES_ACCESS_KEY] !== granted) {
+  const config = normalizeCaptureBarConfiguration(stored[CAPTURE_BAR_SETTING_KEY]);
+  if (stored[ALL_SITES_ACCESS_KEY] !== granted) {
     await api.storage.local.set({ [ALL_SITES_ACCESS_KEY]: granted });
   }
   const wanted = granted && config.siteScope === "all-sites";
@@ -499,9 +497,6 @@ function syncCaptureBar(options = {}) {
   return runCaptureBarSync(() => applyCaptureBar(options)).catch((error) => console.warn("The capture bar could not be registered:", error));
 }
 
-api.permissions.onAdded.addListener(() => syncCaptureBar());
-api.permissions.onRemoved.addListener(() => syncCaptureBar());
-
 // MARK: Clipboard origin attribution
 
 async function applyPageCopyScript() {
@@ -523,12 +518,7 @@ async function applyPageCopyScript() {
   if (noting && !isAsWanted) {
     if (sites !== null) await api.scripting.unregisterContentScripts({ ids: [script.id] });
     await api.scripting.registerContentScripts([script]);
-    const tabs = await api.tabs.query({ url: script.matches });
-    await Promise.all(
-      tabs
-        .filter((tab) => !tab.discarded && !tab.incognito)
-        .map((tab) => api.scripting.executeScript({ target: { tabId: tab.id }, files: script.js }).catch(() => {})),
-    );
+    await injectIntoOpenTabs(script.matches, script.js);
   } else if (!noting && sites !== null) {
     await api.scripting.unregisterContentScripts({ ids: [script.id] });
   }
@@ -541,8 +531,13 @@ function syncPageCopyScript() {
   return runPageCopySync(applyPageCopyScript).catch((error) => console.warn("The page-copy script could not be registered:", error));
 }
 
-api.permissions.onAdded.addListener(syncPageCopyScript);
-api.permissions.onRemoved.addListener(syncPageCopyScript);
+function onPermissionsChanged() {
+  syncCaptureBar();
+  syncPageCopyScript();
+}
+
+api.permissions.onAdded.addListener(onPermissionsChanged);
+api.permissions.onRemoved.addListener(onPermissionsChanged);
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
   if (Object.hasOwn(changes, CAPTURE_BAR_SETTING_KEY)) {
@@ -870,6 +865,63 @@ function stripReplyDetail(reply) {
   return safe;
 }
 
+const MESSAGE_HANDLERS = {
+  [HOST_SETTINGS_MESSAGE_TYPE]: (message) => ({
+    promise: sendToHostAndSyncMenus(message.request),
+    stripDetail: false,
+  }),
+  [EXTERNAL_REACTION_MESSAGE_TYPE]: (message, sender) => ({
+    promise: enqueueExternalReaction(message, sender.tab),
+    track: true,
+    stripDetail: true,
+  }),
+  [RESCUE_LIST_KEYS_MESSAGE_TYPE]: (message) => {
+    const request = listExternalKeysRequest(message.externalReaction);
+    if (!request) return { immediate: { ok: false, error: "Unsupported backlog reaction." } };
+    return {
+      promise: sendToHostAndSyncMenus(request).then((reply) =>
+        reply?.state ? mirrorHostSettings(reply).then(() => reply) : reply,
+      ),
+      stripDetail: true,
+    };
+  },
+  [PAGE_COPY_MESSAGE_TYPE]: (message, sender) => ({
+    promise: reportPageCopy(message, sender.tab),
+    acknowledge: true,
+  }),
+  [POSTS_SEEN_MESSAGE_TYPE]: (message, sender) => ({
+    promise: noteCounted(sender.tab, (state, day) => noteSeen(state, day, message.site, message.addresses)),
+    acknowledge: true,
+  }),
+  [REACTION_COUNTED_MESSAGE_TYPE]: (message, sender) => ({
+    promise: noteCounted(sender.tab, (state, day) =>
+      noteReaction(state, day, message.externalReaction, message.address, message.given === true),
+    ),
+    acknowledge: true,
+  }),
+  [SITE_CHECK_MESSAGE_TYPE]: (message) => ({
+    promise: noteSiteCheck(message),
+    acknowledge: true,
+  }),
+  [RECORDED_CHECK_MESSAGE_TYPE]: () => ({
+    promise: listReactionsIfChanged(),
+    acknowledge: true,
+  }),
+  [CAPTURE_BAR_REACTIONS_MESSAGE_TYPE]: (_message, sender) => ({
+    promise: reactionsForCaptureBar(sender.tab),
+    stripDetail: true,
+  }),
+  [CAPTURE_BAR_SAVE_MESSAGE_TYPE]: (message, sender) => ({
+    promise: saveFromCaptureBar(message, sender.tab),
+    track: true,
+    stripDetail: true,
+  }),
+  [CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE]: (message, sender) => ({
+    promise: hideCaptureBarHost(message, sender.tab),
+    stripDetail: true,
+  }),
+};
+
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!api.runtime.id || sender?.id !== api.runtime.id) return;
   if (sender?.tab?.incognito) {
@@ -890,76 +942,22 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ ok: false });
     return false;
   }
-  if (message.type === HOST_SETTINGS_MESSAGE_TYPE) {
-    sendToHostAndSyncMenus(message.request).then(sendResponse, () => sendResponse({ ok: false }));
-    return true;
+  const handler = Object.hasOwn(MESSAGE_HANDLERS, message.type) ? MESSAGE_HANDLERS[message.type] : null;
+  if (!handler) return;
+  const dispatch = handler(message, sender);
+  if ("immediate" in dispatch) {
+    sendResponse(dispatch.immediate);
+    return false;
   }
-  if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
-    trackInFlight(enqueueExternalReaction(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
-    return true;
+  let response = dispatch.promise;
+  if (dispatch.acknowledge) {
+    response = response.then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+  } else {
+    if (dispatch.stripDetail) response = response.then(stripReplyDetail);
+    response = response.then(sendResponse, () => sendResponse({ ok: false }));
   }
-  if (message?.type === RESCUE_LIST_KEYS_MESSAGE_TYPE) {
-    const request = listExternalKeysRequest(message.externalReaction);
-    if (!request) {
-      sendResponse({ ok: false, error: "Unsupported backlog reaction." });
-      return false;
-    }
-    sendToHostAndSyncMenus(request)
-      .then((reply) => {
-        if (reply?.state) return mirrorHostSettings(reply).then(() => reply);
-        return reply;
-      })
-      .then(stripReplyDetail)
-      .then(sendResponse, () => sendResponse({ ok: false }));
-    return true;
-  }
-  if (message?.type === PAGE_COPY_MESSAGE_TYPE) {
-    reportPageCopy(message, sender.tab).then(
-      () => sendResponse({ ok: true }),
-      () => sendResponse({ ok: false }),
-    );
-    return true;
-  }
-  if (message?.type === POSTS_SEEN_MESSAGE_TYPE) {
-    noteCounted(sender.tab, (state, day) => noteSeen(state, day, message.site, message.addresses)).then(
-      () => sendResponse({ ok: true }),
-      () => sendResponse({ ok: false }),
-    );
-    return true;
-  }
-  if (message?.type === REACTION_COUNTED_MESSAGE_TYPE) {
-    noteCounted(sender.tab, (state, day) => noteReaction(state, day, message.externalReaction, message.address, message.given === true)).then(
-      () => sendResponse({ ok: true }),
-      () => sendResponse({ ok: false }),
-    );
-    return true;
-  }
-  if (message?.type === SITE_CHECK_MESSAGE_TYPE) {
-    noteSiteCheck(message).then(
-      () => sendResponse({ ok: true }),
-      () => sendResponse({ ok: false }),
-    );
-    return true;
-  }
-  if (message?.type === RECORDED_CHECK_MESSAGE_TYPE) {
-    listReactionsIfChanged().then(
-      () => sendResponse({ ok: true }),
-      () => sendResponse({ ok: false }),
-    );
-    return true;
-  }
-  if (message?.type === CAPTURE_BAR_REACTIONS_MESSAGE_TYPE) {
-    reactionsForCaptureBar(sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false }));
-    return true;
-  }
-  if (message?.type === CAPTURE_BAR_SAVE_MESSAGE_TYPE) {
-    trackInFlight(saveFromCaptureBar(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false })));
-    return true;
-  }
-  if (message?.type === CAPTURE_BAR_HIDE_HOST_MESSAGE_TYPE) {
-    hideCaptureBarHost(message, sender.tab).then(stripReplyDetail).then(sendResponse, () => sendResponse({ ok: false }));
-    return true;
-  }
+  if (dispatch.track) trackInFlight(response);
+  return true;
 });
 
 api.contextMenus.onClicked.addListener(async (info, tab) => {
