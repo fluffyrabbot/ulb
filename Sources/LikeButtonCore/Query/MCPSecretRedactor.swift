@@ -142,12 +142,9 @@ public enum MCPSecretRedactor: Sendable {
     /// Best-effort heuristic classifying saved receipts, invoices, and order confirmations so
     /// Context Packs with `excludeReceiptsAndOrders == true` hide sensitive purchase records.
     public static func looksLikeReceiptOrOrder(_ item: Item, additionalText: String? = nil) -> Bool {
-        var urls: [String] = []
-        if case .link(let url) = item.payload { urls.append(url.absoluteString.lowercased()) }
-        if let page = item.provenance.pageURL { urls.append(page.absoluteString.lowercased()) }
-        if let source = item.provenance.sourceURL { urls.append(source.absoluteString.lowercased()) }
-        for url in urls {
-            if receiptURLFragments.contains(where: { url.contains($0) }) {
+        for url in item.candidateURLs {
+            let lower = url.absoluteString.lowercased()
+            if receiptURLFragments.contains(where: { lower.contains($0) }) {
                 return true
             }
         }

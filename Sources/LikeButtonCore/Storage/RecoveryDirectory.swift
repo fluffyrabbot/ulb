@@ -292,71 +292,7 @@ public struct RecoveryDirectory: Sendable {
         from source: URL,
         to destination: URL
     ) throws -> (byteLength: Int64, rawSHA256: String) {
-        guard !FileAvailability.isDataless(source) else {
-            throw LocalFileReadError.datalessCloudFile
-        }
-        let reader = try VerifiedPath.reader(source)
-        defer { try? reader.close() }
-        var digester = ContentDigester()
-        var totalBytes: Int64 = 0
-
-        #if !os(Windows)
-        let destFD = try VerifiedPath.openFile(destination, flags: O_WRONLY | O_CREAT | O_EXCL)
-        var succeeded = false
-        defer {
-            close(destFD)
-            if !succeeded { try? FileManager.default.removeItem(at: destination) }
-        }
-        var isAtEnd = false
-        while !isAtEnd {
-            let step: () throws -> Void = {
-                guard let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty else {
-                    isAtEnd = true
-                    return
-                }
-                digester.update(chunk)
-                totalBytes += Int64(chunk.count)
-                try chunk.withUnsafeBytes { rawBuffer in
-                    guard let base = rawBuffer.baseAddress else { return }
-                    var written = 0
-                    while written < rawBuffer.count {
-                        #if canImport(Darwin)
-                        let n = Darwin.write(destFD, base.advanced(by: written), rawBuffer.count - written)
-                        #elseif canImport(Glibc)
-                        let n = Glibc.write(destFD, base.advanced(by: written), rawBuffer.count - written)
-                        #else
-                        let n = Musl.write(destFD, base.advanced(by: written), rawBuffer.count - written)
-                        #endif
-                        if n < 0 {
-                            if errno == EINTR { continue }
-                            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-                        }
-                        written += n
-                    }
-                }
-            }
-            #if canImport(ObjectiveC)
-            try autoreleasepool(invoking: step)
-            #else
-            try step()
-            #endif
-        }
-        _ = fsync(destFD)
-        succeeded = true
-        #else
-        FileManager.default.createFile(atPath: destination.nativePath, contents: nil)
-        var succeeded = false
-        defer { if !succeeded { try? FileManager.default.removeItem(at: destination) } }
-        let writer = try FileHandle(forWritingTo: destination)
-        defer { try? writer.close() }
-        while let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty {
-            digester.update(chunk)
-            totalBytes += Int64(chunk.count)
-            try writer.write(contentsOf: chunk)
-        }
-        try writer.synchronize()
-        succeeded = true
-        #endif
-        return (totalBytes, digester.finalized().description)
+        let copied = try ContentDigest.streamCopyAndHash(from: source, to: destination)
+        return (copied.byteLength, copied.digest.description)
     }
 }

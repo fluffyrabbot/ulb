@@ -44,9 +44,7 @@ public struct SiteCheckFile: Sendable {
         }
     }
 
-    private var lockURL: URL {
-        url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).lock")
-    }
+    private var lockURL: URL { LockedJSONFile.lockURL(for: url) }
 
     /// The file's form: a version, then one object for each site.
     private struct FileContents: Codable {

@@ -500,25 +500,33 @@ package struct ReactionRepository: Sendable {
         }
     }
 
-    func setDetachOnly(_ detachOnly: Bool, of identifier: ReactionID) throws {
-        try lock.ensureNotBeingMoved()
-        try lock.withLock {
-            let reaction = try currentReaction(identifier, among: reactions())
-            let folder = folder(of: reaction)
-            try verifyRecordForMutation(of: folder)
-            var record = try verifyDisplayRecordForMutation(of: folder)
-                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
-            record.detachOnly = detachOnly ? true : nil
-            try writeOrRemoveDisplayRecord(record, in: folder)
-        }
-    }
-
-    func setArchiveOnly(_ archiveOnly: Bool, of identifier: ReactionID) throws {
+    private func updateDisplayRecord(
+        of identifier: ReactionID,
+        mutate: (_ reaction: Reaction, _ current: [Reaction], _ folder: URL, _ record: inout StoreCodec.ReactionDisplayRecord) throws -> Bool
+    ) throws {
         try lock.ensureNotBeingMoved()
         try lock.withLock {
             let current = reactions()
             let reaction = try currentReaction(identifier, among: current)
-            guard !reaction.isExternal else { return }
+            let folder = folder(of: reaction)
+            try verifyRecordForMutation(of: folder)
+            var record = try verifyDisplayRecordForMutation(of: folder)
+                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+            guard try mutate(reaction, current, folder, &record) else { return }
+            try writeOrRemoveDisplayRecord(record, in: folder)
+        }
+    }
+
+    func setDetachOnly(_ detachOnly: Bool, of identifier: ReactionID) throws {
+        try updateDisplayRecord(of: identifier) { _, _, _, record in
+            record.detachOnly = detachOnly ? true : nil
+            return true
+        }
+    }
+
+    func setArchiveOnly(_ archiveOnly: Bool, of identifier: ReactionID) throws {
+        try updateDisplayRecord(of: identifier) { reaction, current, _, record in
+            guard !reaction.isExternal else { return false }
             if archiveOnly {
                 if reaction.isPinnedToButton, current.filter(\.isPinnedToButton).count <= 1 {
                     throw StoreError.lastReaction
@@ -526,34 +534,23 @@ package struct ReactionRepository: Sendable {
             } else if reaction.isArchiveOnly, current.filter(\.isPinnedToButton).count >= Reaction.maximumCount {
                 throw ReactionProblem.tooMany
             }
-            let folder = folder(of: reaction)
-            try verifyRecordForMutation(of: folder)
-            var record = try verifyDisplayRecordForMutation(of: folder)
-                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
             record.archiveOnly = archiveOnly ? true : nil
-            try writeOrRemoveDisplayRecord(record, in: folder)
+            return true
         }
     }
 
     func setWriteLayout(_ layout: BucketWriteLayout, of identifier: ReactionID) throws {
-        try lock.ensureNotBeingMoved()
-        try lock.withLock {
-            let reaction = try currentReaction(identifier, among: reactions())
-            let folder = folder(of: reaction)
-            try verifyRecordForMutation(of: folder)
-            var record = try verifyDisplayRecordForMutation(of: folder)
-                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+        try updateDisplayRecord(of: identifier) { _, _, folder, record in
             if layout == .flat {
                 record.writeLayout = nil
                 // Preserve recursive reading whenever nested non-package subdirectories already exist
                 // inside this folder so switching back to Flat never hides previously nested saves.
-                let hasNestedSubdirectories = Self.folderContainsNestedSubdirectories(folder)
-                record.readsRecursively = hasNestedSubdirectories ? true : nil
+                record.readsRecursively = Self.folderContainsNestedSubdirectories(folder) ? true : nil
             } else {
                 record.writeLayout = layout
                 record.readsRecursively = true
             }
-            try writeOrRemoveDisplayRecord(record, in: folder)
+            return true
         }
     }
 
@@ -563,15 +560,9 @@ package struct ReactionRepository: Sendable {
     }
 
     func setNamingPreset(_ preset: BucketNamingPreset, of identifier: ReactionID) throws {
-        try lock.ensureNotBeingMoved()
-        try lock.withLock {
-            let reaction = try currentReaction(identifier, among: reactions())
-            let folder = folder(of: reaction)
-            try verifyRecordForMutation(of: folder)
-            var record = try verifyDisplayRecordForMutation(of: folder)
-                ?? StoreCodec.ReactionDisplayRecord(version: Self.reactionDisplayRecordVersion)
+        try updateDisplayRecord(of: identifier) { _, _, _, record in
             record.namingPreset = preset == .standard ? nil : preset
-            try writeOrRemoveDisplayRecord(record, in: folder)
+            return true
         }
     }
 

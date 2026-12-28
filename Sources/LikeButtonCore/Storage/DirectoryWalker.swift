@@ -339,7 +339,11 @@ public enum DirectoryWalker: Sendable {
         #endif
     }
 
-    private static func isPackageDirectory(_ url: URL, name: String, packageExtensions: Set<String>) -> Bool {
+    static func isPackageDirectory(
+        _ url: URL,
+        name: String,
+        packageExtensions: Set<String> = defaultPackageExtensions
+    ) -> Bool {
         let ext = (name as NSString).pathExtension.lowercased()
         if !ext.isEmpty, packageExtensions.contains(ext) {
             return true
@@ -352,7 +356,7 @@ public enum DirectoryWalker: Sendable {
         return false
     }
 
-    private static func classifyError(_ error: any Error) -> RootCoverageStatus {
+    static func classifyError(_ error: any Error) -> RootCoverageStatus {
         if let posix = error as? POSIXError {
             switch posix.code {
             case .EACCES, .EPERM: return .denied

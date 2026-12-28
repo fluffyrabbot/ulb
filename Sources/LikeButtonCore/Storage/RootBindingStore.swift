@@ -229,7 +229,7 @@ public final class RootBindingStore: Sendable {
 
     public init(file: URL) {
         self.file = file
-        self.lockFile = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
+        self.lockFile = LockedJSONFile.lockURL(for: file)
     }
 
     public static func defaultFile(
@@ -273,6 +273,34 @@ public final class RootBindingStore: Sendable {
     /// primary store, any known store, any read-only mounted library, or any existing replica root.
     /// Must run BEFORE active filesystem probing (`ReplicaCapabilityProbe`) so a read-only library
     /// never receives temporary probe files or xattrs.
+    private static func assertNoProtectedOverlap(
+        directory: URL,
+        reportedPath: String,
+        primaryStoreDirectory: URL,
+        knownStoreDirectories: [URL],
+        additionalProtectedRoots: [URL],
+        document: StorageDocument
+    ) throws {
+        let protected = [primaryStoreDirectory]
+            + knownStoreDirectories
+            + additionalProtectedRoots
+            + document.libraries.map(\.rootDirectory)
+            + document.replicas.map(\.destinationRootDirectory)
+        for existing in protected where StoreLocation.directoriesOverlap(directory, existing) {
+            throw RootBindingError.overlapsProtectedDirectory(reportedPath)
+        }
+    }
+
+    private static func allocateBindingID(in document: StorageDocument) -> RootBindingID {
+        let retired = Set(document.retiredBindingIDs)
+        let active = Set(document.libraries.map(\.bindingID) + document.replicas.map(\.bindingID))
+        var candidate = RootBindingID.generate()
+        while retired.contains(candidate) || active.contains(candidate) {
+            candidate = RootBindingID.generate()
+        }
+        return candidate
+    }
+
     public func validateNonProtectedReplicaDirectory(
         _ directory: URL,
         primaryStoreDirectory: URL,
@@ -287,17 +315,14 @@ public final class RootBindingStore: Sendable {
             throw RootBindingError.invalidDirectory(rawPath)
         }
         let normalizedURL = directory.resolvingSymlinksInPath().standardizedFileURL
-        let document = try readDocumentThrowing()
-        let protected = [primaryStoreDirectory]
-            + knownStoreDirectories
-            + additionalProtectedRoots
-            + document.libraries.map(\.rootDirectory)
-            + document.replicas.map(\.destinationRootDirectory)
-        for existing in protected {
-            if StoreLocation.directoriesOverlap(normalizedURL, existing) {
-                throw RootBindingError.overlapsProtectedDirectory(normalizedURL.nativePath)
-            }
-        }
+        try Self.assertNoProtectedOverlap(
+            directory: normalizedURL,
+            reportedPath: normalizedURL.nativePath,
+            primaryStoreDirectory: primaryStoreDirectory,
+            knownStoreDirectories: knownStoreDirectories,
+            additionalProtectedRoots: additionalProtectedRoots,
+            document: try readDocumentThrowing()
+        )
     }
 
     /// Returns `true` if `targetFileOrDirectory` resides inside or overlaps any registered
@@ -354,22 +379,15 @@ public final class RootBindingStore: Sendable {
         let normalizedURL = URL(fileURLWithPath: normalizedPath, isDirectory: true)
 
         let record = try withLockedDocument { document -> ReplicaBindingRecord in
-            let protected = [primaryStoreDirectory]
-                + knownStoreDirectories
-                + additionalProtectedRoots
-                + document.libraries.map(\.rootDirectory)
-                + document.replicas.map(\.destinationRootDirectory)
-            for existing in protected {
-                if StoreLocation.directoriesOverlap(normalizedURL, existing) {
-                    throw RootBindingError.overlapsProtectedDirectory(normalizedPath)
-                }
-            }
-            let retired = Set(document.retiredBindingIDs)
-            let active = Set(document.libraries.map(\.bindingID) + document.replicas.map(\.bindingID))
-            var candidate = RootBindingID.generate()
-            while retired.contains(candidate) || active.contains(candidate) {
-                candidate = RootBindingID.generate()
-            }
+            try Self.assertNoProtectedOverlap(
+                directory: normalizedURL,
+                reportedPath: normalizedPath,
+                primaryStoreDirectory: primaryStoreDirectory,
+                knownStoreDirectories: knownStoreDirectories,
+                additionalProtectedRoots: additionalProtectedRoots,
+                document: document
+            )
+            let candidate = Self.allocateBindingID(in: document)
 
             let created = ReplicaBindingRecord(
                 bindingID: candidate,
@@ -480,17 +498,14 @@ public final class RootBindingStore: Sendable {
         try Self.validateProjections(projections)
         let normalizedPath = StoreLocation.comparablePath(of: directory.standardizedFileURL)
         let normalizedURL = URL(fileURLWithPath: normalizedPath, isDirectory: true)
-        let document = try readDocumentThrowing()
-        let protected = [primaryStoreDirectory]
-            + knownStoreDirectories
-            + additionalProtectedRoots
-            + document.libraries.map(\.rootDirectory)
-            + document.replicas.map(\.destinationRootDirectory)
-        for existing in protected {
-            if StoreLocation.directoriesOverlap(normalizedURL, existing) {
-                throw RootBindingError.overlapsProtectedDirectory(normalizedPath)
-            }
-        }
+        try Self.assertNoProtectedOverlap(
+            directory: normalizedURL,
+            reportedPath: normalizedPath,
+            primaryStoreDirectory: primaryStoreDirectory,
+            knownStoreDirectories: knownStoreDirectories,
+            additionalProtectedRoots: additionalProtectedRoots,
+            document: try readDocumentThrowing()
+        )
     }
 
     /// Attaches a new read-only physical `library` root with disjoint logical projections.
@@ -520,23 +535,15 @@ public final class RootBindingStore: Sendable {
         let volumeIdentity = PhysicalVolumeIdentity.of(normalizedURL)
 
         return try withLockedDocument { document in
-            let protected = [primaryStoreDirectory]
-                + knownStoreDirectories
-                + additionalProtectedRoots
-                + document.libraries.map(\.rootDirectory)
-                + document.replicas.map(\.destinationRootDirectory)
-            for existing in protected {
-                if StoreLocation.directoriesOverlap(normalizedURL, existing) {
-                    throw RootBindingError.overlapsProtectedDirectory(normalizedPath)
-                }
-            }
-
-            let retired = Set(document.retiredBindingIDs)
-            let active = Set(document.libraries.map(\.bindingID) + document.replicas.map(\.bindingID))
-            var candidate = RootBindingID.generate()
-            while retired.contains(candidate) || active.contains(candidate) {
-                candidate = RootBindingID.generate()
-            }
+            try Self.assertNoProtectedOverlap(
+                directory: normalizedURL,
+                reportedPath: normalizedPath,
+                primaryStoreDirectory: primaryStoreDirectory,
+                knownStoreDirectories: knownStoreDirectories,
+                additionalProtectedRoots: additionalProtectedRoots,
+                document: document
+            )
+            let candidate = Self.allocateBindingID(in: document)
 
             let record = LibraryRootRecord(
                 bindingID: candidate,
@@ -714,11 +721,7 @@ public final class RootBindingStore: Sendable {
             let name = url.lastPathComponent
             guard !name.hasPrefix("."), VerifiedPath.isComponent(name) else { continue }
             guard let stat = SnapshotEntryCache.FileStat.of(url), stat.isDirectory else { continue }
-            let ext = (name as NSString).pathExtension.lowercased()
-            if !ext.isEmpty, DirectoryWalker.defaultPackageExtensions.contains(ext) { continue }
-            #if canImport(Darwin)
-            if (try? url.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true { continue }
-            #endif
+            if DirectoryWalker.isPackageDirectory(url, name: name) { continue }
             folders.append(name)
         }
         return folders.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }

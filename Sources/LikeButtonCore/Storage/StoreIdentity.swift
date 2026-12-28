@@ -87,20 +87,16 @@ public struct KnownStores: Sendable {
     func note(_ id: StoreID, isIn folder: String) throws {
         guard self.folder(of: id) != folder else { return }
         try VerifiedPath.ensureDirectory(file.deletingLastPathComponent(), create: true)
-        try FileLock.withLock(at: lockFile) {
+        try FileLock.withLock(at: LockedJSONFile.lockURL(for: file)) {
             var stores = stores()
             stores[id.description] = folder
             let data = try StoreCodec.encoder.encode(Contents(version: Self.version, stores: stores))
-            try data.write(to: file, options: .atomic)
+            try VerifiedPath.write(data, to: file)
         }
     }
 
-    private var lockFile: URL {
-        file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).lock")
-    }
-
     private func stores() -> [String: String] {
-        guard let data = try? Data(contentsOf: file),
+        guard let data = try? VerifiedPath.localData(file, limit: 4 * 1024 * 1024),
               let contents = try? StoreCodec.decoder.decode(Contents.self, from: data) else { return [:] }
         return contents.stores
     }

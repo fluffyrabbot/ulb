@@ -52,9 +52,7 @@ public struct ReactionRateFile: Sendable {
         }
     }
 
-    private var lockURL: URL {
-        url.deletingLastPathComponent().appending(path: ".\(url.lastPathComponent).lock")
-    }
+    private var lockURL: URL { LockedJSONFile.lockURL(for: url) }
 
     private func write(_ tally: ReactionRateTally) throws {
         try VerifiedPath.write(StoreCodec.prettyEncoder.encode(FileContents(tally)), to: url)

@@ -375,31 +375,11 @@ extension ItemStore {
     }
 
     private func replaceFileAtomically(_ replacement: URL, inPlaceOf target: URL) throws {
-        #if canImport(Darwin)
-        if FileAvailability.isUbiquitous(rootDirectory) {
-            var coordinatorError: NSError?
-            var innerError: (any Error)?
-            let coordinator = NSFileCoordinator(filePresenter: nil)
-            coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordinatorError) { coordinatedTarget in
-                do {
-                    _ = try FileManager.default.replaceItemAt(coordinatedTarget, withItemAt: replacement)
-                } catch {
-                    innerError = error
-                }
-            }
-            if let innerError { throw innerError }
-            if let coordinatorError { throw coordinatorError }
-            return
-        }
-        _ = try FileManager.default.replaceItemAt(target, withItemAt: replacement)
-        #elseif os(Windows)
-        // Foundation has no replacement of one file by another on Windows (the call stops
-        // the program), and the store has none of its own there, so the repair of an
-        // image's embedded record fails for that item and is counted as failed.
-        throw CocoaError(.featureUnsupported)
-        #else
-        _ = try FileManager.default.replaceItemAt(target, withItemAt: replacement)
-        #endif
+        try FileCoordination.coordinateReplace(
+            replacement,
+            inPlaceOf: target,
+            coordinate: FileAvailability.isUbiquitous(rootDirectory)
+        )
     }
 
     private static func provenanceTypeIdentifier(forFileName fileName: String) -> String? {

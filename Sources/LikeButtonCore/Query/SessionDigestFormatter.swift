@@ -140,17 +140,7 @@ public enum SessionDigestFormatter: Sendable {
     /// Returns a safe, credential-free, non-local outbound web URL for `item`, or `nil` when
     /// `item` is local-only or carries only private/signed/credential-bearing URLs.
     public static func safeOutboundURL(for item: Item) -> URL? {
-        var candidates: [URL] = []
-        if case .link(let url) = item.payload {
-            candidates.append(url)
-        }
-        if let pageURL = item.provenance.pageURL {
-            candidates.append(pageURL)
-        }
-        if let sourceURL = item.provenance.sourceURL {
-            candidates.append(sourceURL)
-        }
-        for candidate in candidates {
+        for candidate in item.candidateURLs {
             if let safe = sanitizeOutboundURL(candidate) {
                 return safe
             }
@@ -187,11 +177,7 @@ public enum SessionDigestFormatter: Sendable {
     // MARK: - Private Formatting Helpers
 
     private static func isDirectMessageItem(_ item: Item) -> Bool {
-        let urls = [item.provenance.pageURL, item.provenance.sourceURL].compactMap { $0 }
-        if case .link(let url) = item.payload, DiscordAddress.message(from: url)?.isDirectMessage == true {
-            return true
-        }
-        return urls.contains { DiscordAddress.message(from: $0)?.isDirectMessage == true }
+        item.isDiscordDirectMessage
     }
 
     private static func topReactionSummary(for items: [Item], reactionsByID: [ReactionID: Reaction]) -> String? {

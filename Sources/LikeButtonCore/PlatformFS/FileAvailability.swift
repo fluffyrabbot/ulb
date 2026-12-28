@@ -409,6 +409,37 @@ package enum FileCoordination: Sendable {
         try body(source, destination)
         #endif
     }
+
+    /// Replaces `target` with `replacement` atomically, coordinating writes under `NSFileCoordinator`
+    /// when `coordinate` is true on Darwin. Throws `.featureUnsupported` on Windows.
+    package static func coordinateReplace(
+        _ replacement: URL,
+        inPlaceOf target: URL,
+        coordinate: Bool
+    ) throws {
+        #if canImport(Darwin)
+        if coordinate {
+            var coordinatorError: NSError?
+            var innerError: (any Error)?
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordinatorError) { coordinatedTarget in
+                do {
+                    _ = try FileManager.default.replaceItemAt(coordinatedTarget, withItemAt: replacement)
+                } catch {
+                    innerError = error
+                }
+            }
+            if let innerError { throw innerError }
+            if let coordinatorError { throw coordinatorError }
+            return
+        }
+        _ = try FileManager.default.replaceItemAt(target, withItemAt: replacement)
+        #elseif os(Windows)
+        throw CocoaError(.featureUnsupported)
+        #else
+        _ = try FileManager.default.replaceItemAt(target, withItemAt: replacement)
+        #endif
+    }
 }
 
 /// Root-scoped I/O execution router that keeps every external/mounted root isolated on its own

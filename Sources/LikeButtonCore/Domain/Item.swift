@@ -250,6 +250,21 @@ extension Item {
         provenance.product?.isEmpty == false
     }
 
+    /// URLs directly associated with this item in link-then-page-then-source precedence order.
+    package var candidateURLs: [URL] {
+        var urls: [URL] = []
+        urls.reserveCapacity(3)
+        if case .link(let url) = payload { urls.append(url) }
+        if let pageURL = provenance.pageURL { urls.append(pageURL) }
+        if let sourceURL = provenance.sourceURL { urls.append(sourceURL) }
+        return urls
+    }
+
+    /// Whether any associated URL points to a Discord Direct Message (`discord.com/channels/@me/...`).
+    package var isDiscordDirectMessage: Bool {
+        candidateURLs.contains { DiscordAddress.message(from: $0)?.isDirectMessage == true }
+    }
+
     /// The site an item came from: the host of the page it was on, else of its own
     /// address, else of the address a link leads to (see `site(of:)`). So an image
     /// saved from a post is of the site of the post, not of the server that holds its file.

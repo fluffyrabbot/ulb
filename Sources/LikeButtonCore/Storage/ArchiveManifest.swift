@@ -956,39 +956,18 @@ public enum ArchiveVerifier: Sendable {
                     return .unreadable("Expected regular file, found directory.")
                 }
 
-                let reader: FileHandle
+                let totalBytes: Int64
+                let digest: ContentDigest
                 do {
-                    reader = try VerifiedPath.reader(url)
+                    let streamed = try ContentDigest.streamRawFileCurrentThread(at: url, isFileDataless: { _ in false })
+                    totalBytes = streamed.byteLength
+                    digest = streamed.digest
                 } catch let posix as POSIXError where posix.code == .ENOENT {
                     return .missing
                 } catch let posix as POSIXError where posix.code == .ELOOP {
                     return .symlinkRefused
                 } catch {
                     return .unreadable(error.localizedDescription)
-                }
-                defer { try? reader.close() }
-
-                var digester = ContentDigester()
-                var totalBytes: Int64 = 0
-                var isAtEnd = false
-                while !isAtEnd {
-                    do {
-                        let readChunk: () throws -> Void = {
-                            guard let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty else {
-                                isAtEnd = true
-                                return
-                            }
-                            totalBytes += Int64(chunk.count)
-                            digester.update(chunk)
-                        }
-                        #if canImport(ObjectiveC)
-                        try autoreleasepool(invoking: readChunk)
-                        #else
-                        try readChunk()
-                        #endif
-                    } catch {
-                        return .unreadable(error.localizedDescription)
-                    }
                 }
 
                 guard let after = SnapshotEntryCache.FileStat.of(url),
@@ -997,7 +976,7 @@ public enum ArchiveVerifier: Sendable {
                 else {
                     return .changedDuringRead
                 }
-                return .hashed(byteLength: totalBytes, rawSHA256: digester.finalized().description)
+                return .hashed(byteLength: totalBytes, rawSHA256: digest.description)
             }
         } catch {
             return .unreadable(error.localizedDescription)

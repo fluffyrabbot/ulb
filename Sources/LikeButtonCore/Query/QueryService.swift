@@ -189,57 +189,18 @@ public struct QueryService: Sendable {
             filedExternalIDs = []
         }
 
-        let normalizedSite = query.site.map(WebURL.normalizeSiteHost)
-        let normalizedExcludedSites = Set(query.excludedSites.map(WebURL.normalizeSiteHost))
-        let foldedApplication = query.sourceApplication.map { SearchTextFolding.fold($0) }
-        let requiredStageIDs: Set<ItemID>? = query.requiredEnrichmentStage.map { enrichment.indexedItemIDs(for: $0) }
-        let requiredVisualIDs: Set<ItemID>? = query.visualFilter.flatMap { filter in
-            filter.isEmpty ? nil : semantic.matchingVisualItemIDs(for: filter)
-        }
-        let requiredEntityIDs: Set<ItemID>? = query.entityFilter.flatMap { filter in
-            filter.isEmpty ? nil : entities.matchingItemIDs(for: filter)
-        }
-
-        func passesFilters(_ item: Item) -> Bool {
-            if let identifier = query.reactionIdentifier {
-                guard item.reactionIdentifier == identifier else { return false }
-            } else if let identifiers = query.reactionIdentifiers {
-                guard identifiers.contains(item.reactionIdentifier) else { return false }
-            } else if filedExternalIDs.contains(item.id) {
-                return false
-            }
-            guard !query.excludedReactions.contains(item.reactionIdentifier) else { return false }
-            if (query.productsOnly || query.maximumPriceAmount != nil) && !item.isProduct { return false }
-            if let maximumPriceAmount = query.maximumPriceAmount {
-                guard let priceAmount = item.provenance.product?.priceAmount,
-                      priceAmount <= maximumPriceAmount
-                else { return false }
-            }
-            if let requiredStageIDs, !requiredStageIDs.contains(item.id) { return false }
-            if let requiredVisualIDs, !requiredVisualIDs.contains(item.id) { return false }
-            if let requiredEntityIDs, !requiredEntityIDs.contains(item.id) { return false }
-            if query.offlineSnapshotsOnly, item.provenance.method != .offlineSnapshot { return false }
-            if query.incompleteMediaOnly, !item.hasIncompleteMedia { return false }
-            if let kind = query.kind, ItemKind(of: item) != kind { return false }
-            if normalizedSite != nil || !normalizedExcludedSites.isEmpty {
-                let site = item.site
-                if let normalizedSite, site != normalizedSite { return false }
-                if let site, normalizedExcludedSites.contains(site) { return false }
-            }
-            if let foldedApplication {
-                guard let label = item.sourceApplicationLabel,
-                      SearchTextFolding.fold(label) == foldedApplication
-                else { return false }
-            }
-            if let earliestDate = query.earliestDate, item.captureDate < earliestDate { return false }
-            if let dateLimit = query.dateLimit, item.captureDate >= dateLimit { return false }
-            return true
-        }
+        let predicate = QueryFilterPredicate(
+            query: query,
+            filedExternalIDs: filedExternalIDs,
+            enrichment: enrichment,
+            semantic: semantic,
+            entities: entities
+        )
 
         if foldedWords.isEmpty {
             var matches: [QueryMatch] = []
             var totalCount = 0
-            for item in items where passesFilters(item) {
+            for item in items where predicate.matches(item) {
                 if totalCount >= start, totalCount < end { matches.append(QueryMatch(item: item)) }
                 totalCount += 1
             }
@@ -282,16 +243,16 @@ public struct QueryService: Sendable {
         let candidateCount = indexedOrdinals?.count ?? items.count
         let joinedPhrase = ranked && foldedWords.count >= 2 ? foldedWords.joined(separator: " ") : nil
         for batchStart in stride(from: 0, to: candidateCount, by: batchSize) {
-            var candidates: [(ordinal: Int, rawText: String, matchesMetadata: Bool)] = []
+            var candidates: [(ordinal: Int, foldedMetadata: String, matchesMetadata: Bool)] = []
             var verificationIDs: [ItemID] = []
             for position in batchStart..<min(batchStart + batchSize, candidateCount) {
                 let ordinal = indexedOrdinals?[position] ?? position
                 let item = items[ordinal]
-                guard passesFilters(item) else { continue }
-                let raw = rawSearchTextByID[item.id] ?? item.searchableText
-                let folded = prefoldedSearchTextByID[item.id] ?? SearchTextFolding.fold(raw)
+                guard predicate.matches(item) else { continue }
+                let folded = prefoldedSearchTextByID[item.id]
+                    ?? SearchTextFolding.fold(rawSearchTextByID[item.id] ?? item.searchableText)
                 let matchesMetadata = foldedWords.allSatisfy { folded.contains($0) }
-                candidates.append((ordinal, raw, matchesMetadata))
+                candidates.append((ordinal, folded, matchesMetadata))
                 if enrichmentIDs.contains(item.id), !matchesMetadata || (ranked && lexicalPageSize != 0) {
                     verificationIDs.append(item.id)
                 }
@@ -306,10 +267,12 @@ public struct QueryService: Sendable {
                 let transcriptText = fetchedEnrichment?.transcriptText
                 let body = candidate.matchesMetadata ? nil : fullText(at: candidate.ordinal)
                 if !candidate.matchesMetadata {
-                    guard body != nil || ocrText != nil || linkText != nil || transcriptText != nil else { continue }
-                    let combined = [candidate.rawText, body, ocrText, linkText, transcriptText].compactMap { $0 }.joined(separator: "\n")
-                    let folded = SearchTextFolding.fold(combined)
-                    guard foldedWords.allSatisfy({ folded.contains($0) }) else { continue }
+                    let extras = [body, ocrText, linkText, transcriptText].compactMap { $0 }
+                    guard !extras.isEmpty else { continue }
+                    let foldedExtras = SearchTextFolding.fold(extras.joined(separator: "\n"))
+                    guard foldedWords.allSatisfy({ candidate.foldedMetadata.contains($0) || foldedExtras.contains($0) }) else {
+                        continue
+                    }
                 }
 
                 let matchPosition = totalCount
@@ -346,7 +309,7 @@ public struct QueryService: Sendable {
             if lexicalPageSize != nil { page = heap.matches }
             page.sort(by: ranksBefore)
             if let similarities {
-                let eligibleOrdinals = (semanticOrdinals ?? []).filter { passesFilters(items[$0]) }
+                let eligibleOrdinals = (semanticOrdinals ?? []).filter { predicate.matches(items[$0]) }
                 page = Self.fusedMatches(page, semanticOrdinals: eligibleOrdinals, similarities: similarities, items: items)
                 totalCount = page.count
                 page = Array(page.prefix(end).dropFirst(start))
@@ -697,5 +660,73 @@ public struct QueryService: Sendable {
         let prefix = start > trimmed.startIndex ? "…" : ""
         let suffix = end < trimmed.endIndex ? "…" : ""
         return "\(prefix)\(rawSlice)\(suffix)"
+    }
+}
+
+private struct QueryFilterPredicate {
+    let query: ItemQuery
+    let filedExternalIDs: Set<ItemID>
+    let normalizedSite: String?
+    let normalizedExcludedSites: Set<String>
+    let foldedApplication: String?
+    let requiredStageIDs: Set<ItemID>?
+    let requiredVisualIDs: Set<ItemID>?
+    let requiredEntityIDs: Set<ItemID>?
+
+    init(
+        query: ItemQuery,
+        filedExternalIDs: Set<ItemID>,
+        enrichment: any EnrichmentReading,
+        semantic: any SemanticScoring,
+        entities: any EntityProviding
+    ) {
+        self.query = query
+        self.filedExternalIDs = filedExternalIDs
+        self.normalizedSite = query.site.map(WebURL.normalizeSiteHost)
+        self.normalizedExcludedSites = Set(query.excludedSites.map(WebURL.normalizeSiteHost))
+        self.foldedApplication = query.sourceApplication.map { SearchTextFolding.fold($0) }
+        self.requiredStageIDs = query.requiredEnrichmentStage.map { enrichment.indexedItemIDs(for: $0) }
+        self.requiredVisualIDs = query.visualFilter.flatMap { filter in
+            filter.isEmpty ? nil : semantic.matchingVisualItemIDs(for: filter)
+        }
+        self.requiredEntityIDs = query.entityFilter.flatMap { filter in
+            filter.isEmpty ? nil : entities.matchingItemIDs(for: filter)
+        }
+    }
+
+    func matches(_ item: Item) -> Bool {
+        if let identifier = query.reactionIdentifier {
+            guard item.reactionIdentifier == identifier else { return false }
+        } else if let identifiers = query.reactionIdentifiers {
+            guard identifiers.contains(item.reactionIdentifier) else { return false }
+        } else if filedExternalIDs.contains(item.id) {
+            return false
+        }
+        guard !query.excludedReactions.contains(item.reactionIdentifier) else { return false }
+        if (query.productsOnly || query.maximumPriceAmount != nil) && !item.isProduct { return false }
+        if let maximumPriceAmount = query.maximumPriceAmount {
+            guard let priceAmount = item.provenance.product?.priceAmount,
+                  priceAmount <= maximumPriceAmount
+            else { return false }
+        }
+        if let requiredStageIDs, !requiredStageIDs.contains(item.id) { return false }
+        if let requiredVisualIDs, !requiredVisualIDs.contains(item.id) { return false }
+        if let requiredEntityIDs, !requiredEntityIDs.contains(item.id) { return false }
+        if query.offlineSnapshotsOnly, item.provenance.method != .offlineSnapshot { return false }
+        if query.incompleteMediaOnly, !item.hasIncompleteMedia { return false }
+        if let kind = query.kind, ItemKind(of: item) != kind { return false }
+        if normalizedSite != nil || !normalizedExcludedSites.isEmpty {
+            let site = item.site
+            if let normalizedSite, site != normalizedSite { return false }
+            if let site, normalizedExcludedSites.contains(site) { return false }
+        }
+        if let foldedApplication {
+            guard let label = item.sourceApplicationLabel,
+                  SearchTextFolding.fold(label) == foldedApplication
+            else { return false }
+        }
+        if let earliestDate = query.earliestDate, item.captureDate < earliestDate { return false }
+        if let dateLimit = query.dateLimit, item.captureDate >= dateLimit { return false }
+        return true
     }
 }

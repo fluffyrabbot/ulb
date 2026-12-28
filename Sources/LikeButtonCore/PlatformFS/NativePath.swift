@@ -50,31 +50,8 @@ extension URL {
     package func dataIfPresent() throws -> Data? {
         do {
             return try VerifiedPath.data(self, limit: 16 * 1024 * 1024)
-        } catch {
-            if Self.isMissingFileError(error) { return nil }
-            throw error
+        } catch where VerifiedPath.isMissingFileError(error) {
+            return nil
         }
-    }
-
-    private static func isMissingFileError(_ error: any Error) -> Bool {
-        if let cocoa = error as? CocoaError,
-           cocoa.code == .fileReadNoSuchFile || cocoa.code == .fileNoSuchFile {
-            return true
-        }
-        if let posix = error as? POSIXError, posix.code == .ENOENT {
-            return true
-        }
-        let nsError = error as NSError
-        if nsError.domain == NSCocoaErrorDomain,
-           nsError.code == CocoaError.fileReadNoSuchFile.rawValue || nsError.code == CocoaError.fileNoSuchFile.rawValue {
-            return true
-        }
-        if nsError.domain == NSPOSIXErrorDomain, nsError.code == Int(POSIXErrorCode.ENOENT.rawValue) {
-            return true
-        }
-        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
-            return isMissingFileError(underlying)
-        }
-        return false
     }
 }

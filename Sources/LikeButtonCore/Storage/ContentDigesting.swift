@@ -6,6 +6,110 @@ extension ContentDigest {
     /// The largest picture read whole to take its digest. A larger one is left without.
     static let maximumPictureByteCount = 256 * 1024 * 1024
 
+    /// Streams raw bytes from an open-without-symlink-follow regular file in 1 MiB chunks on the
+    /// calling thread, returning exact byte count and raw SHA-256 digest.
+    package static func streamRawFileCurrentThread(
+        at file: URL,
+        isFileDataless: (URL) -> Bool = FileAvailability.isDataless
+    ) throws -> (byteLength: Int64, digest: ContentDigest) {
+        guard !isFileDataless(file) else { throw LocalFileReadError.datalessCloudFile }
+        let input = try VerifiedPath.reader(file)
+        defer { try? input.close() }
+        var digester = ContentDigester()
+        var totalBytes: Int64 = 0
+        var isAtEnd = false
+        while !isAtEnd {
+            let readChunk = {
+                guard let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty else {
+                    isAtEnd = true
+                    return
+                }
+                totalBytes += Int64(chunk.count)
+                digester.update(chunk)
+            }
+            #if canImport(ObjectiveC)
+            try autoreleasepool(invoking: readChunk)
+            #else
+            try readChunk()
+            #endif
+        }
+        return (totalBytes, digester.finalized())
+    }
+
+    /// Streams raw bytes from `source` to a fresh non-replacing regular file at `destination` in
+    /// 1 MiB chunks, calling `fsync` before returning exact byte count and raw SHA-256 digest.
+    package static func streamCopyAndHash(
+        from source: URL,
+        to destination: URL
+    ) throws -> (byteLength: Int64, digest: ContentDigest) {
+        guard !FileAvailability.isDataless(source) else {
+            throw LocalFileReadError.datalessCloudFile
+        }
+        let reader = try VerifiedPath.reader(source)
+        defer { try? reader.close() }
+        var digester = ContentDigester()
+        var totalBytes: Int64 = 0
+
+        #if !os(Windows)
+        let destFD = try VerifiedPath.openFile(destination, flags: O_WRONLY | O_CREAT | O_EXCL)
+        var succeeded = false
+        defer {
+            close(destFD)
+            if !succeeded { try? FileManager.default.removeItem(at: destination) }
+        }
+        var isAtEnd = false
+        while !isAtEnd {
+            let step: () throws -> Void = {
+                guard let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty else {
+                    isAtEnd = true
+                    return
+                }
+                digester.update(chunk)
+                totalBytes += Int64(chunk.count)
+                try chunk.withUnsafeBytes { rawBuffer in
+                    guard let base = rawBuffer.baseAddress else { return }
+                    var written = 0
+                    while written < rawBuffer.count {
+                        #if canImport(Darwin)
+                        let n = Darwin.write(destFD, base.advanced(by: written), rawBuffer.count - written)
+                        #elseif canImport(Glibc)
+                        let n = Glibc.write(destFD, base.advanced(by: written), rawBuffer.count - written)
+                        #else
+                        let n = Musl.write(destFD, base.advanced(by: written), rawBuffer.count - written)
+                        #endif
+                        if n < 0 {
+                            if errno == EINTR { continue }
+                            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                        }
+                        written += n
+                    }
+                }
+            }
+            #if canImport(ObjectiveC)
+            try autoreleasepool(invoking: step)
+            #else
+            try step()
+            #endif
+        }
+        _ = fsync(destFD)
+        succeeded = true
+        #else
+        FileManager.default.createFile(atPath: destination.nativePath, contents: nil)
+        var succeeded = false
+        defer { if !succeeded { try? FileManager.default.removeItem(at: destination) } }
+        let writer = try FileHandle(forWritingTo: destination)
+        defer { try? writer.close() }
+        while let chunk = try reader.read(upToCount: 1 << 20), !chunk.isEmpty {
+            digester.update(chunk)
+            totalBytes += Int64(chunk.count)
+            try writer.write(contentsOf: chunk)
+        }
+        try writer.synchronize()
+        succeeded = true
+        #endif
+        return (totalBytes, digester.finalized())
+    }
+
     /// The digest of what a file of the store holds. A picture's is taken of its bytes
     /// less the record the store embeds in them, which differs from save to save. Reads
     /// only what is on this machine: a file left in the cloud is an error.
@@ -16,26 +120,7 @@ extension ContentDigest {
         }
         let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         return try VerifiedPath.withLocalFileAccess(reading: size) {
-            guard !FileAvailability.isDataless(file) else { throw LocalFileReadError.datalessCloudFile }
-            let input = try VerifiedPath.reader(file)
-            defer { try? input.close() }
-            var digester = ContentDigester()
-            var isAtEnd = false
-            while !isAtEnd {
-                let readChunk = {
-                    guard let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty else {
-                        isAtEnd = true
-                        return
-                    }
-                    digester.update(chunk)
-                }
-                #if canImport(ObjectiveC)
-                try autoreleasepool(invoking: readChunk)
-                #else
-                try readChunk()
-                #endif
-            }
-            return digester.finalized()
+            try streamRawFileCurrentThread(at: file).digest
         }
     }
 }
@@ -212,51 +297,9 @@ extension ItemRepository {
                     keysByRawDigest[rawDigest, default: []].append(key)
                 }
                 for groupKeys in keysByRawDigest.values where groupKeys.count > 1 {
-                    var originals: [URL] = []
-                    for key in groupKeys {
-                        let file = fileURL(of: key)
-                        var isDuplicate = false
-                        var index = 0
-                        while index < originals.count {
-                            let original = originals[index]
-                            let outcome: StorageSharing.Outcome
-                            do {
-                                outcome = try lock.withLock {
-                                    try StorageSharing.share(file, with: original, staging: staging)
-                                }
-                            } catch where Self.isTransientSharingError(error) {
-                                if !FileManager.default.fileExists(atPath: original.nativePath)
-                                    || FileAvailability.isDataless(original)
-                                {
-                                    originals.remove(at: index)
-                                    continue
-                                }
-                                isDuplicate = true
-                                break
-                            }
-                            switch outcome {
-                            case .shared:
-                                report.sharedFileCount += 1
-                                report.sharedByteCount += content.byteCount
-                                isDuplicate = true
-                            case .alreadyShared:
-                                report.alreadySharedFileCount += 1
-                                isDuplicate = true
-                            case .notDuplicates:
-                                index += 1
-                                continue
-                            case .unsupported:
-                                report.isSupported = false
-                                return report
-                            }
-                            break
-                        }
-                        if !isDuplicate,
-                           FileManager.default.fileExists(atPath: file.nativePath),
-                           !FileAvailability.isDataless(file)
-                        {
-                            originals.append(file)
-                        }
+                    let files = groupKeys.map { fileURL(of: $0) }
+                    if try !shareStorageWithinGroup(files, byteCount: content.byteCount, staging: staging, report: &report) {
+                        return report
                     }
                 }
             }
@@ -278,7 +321,7 @@ extension ItemRepository {
         let candidates: [(item: Item, file: URL, deviceID: Int64, byteCount: Int64)] = items.compactMap { item in
             guard seen.insert(item.id).inserted,
                   authSnapshot.capabilities(for: item.id).allowsStorageSharing,
-                  let file = try? validatedFileURL(of: item)
+                  let file = try? validatedFileURL(of: item, authSnapshot: authSnapshot)
             else { return nil }
             guard !FileAvailability.isDataless(file),
                   let fingerprint = SnapshotEntryCache.FileFingerprint.of(file),
@@ -293,62 +336,74 @@ extension ItemRepository {
         }
         return try lock.withStagingDirectory { staging in
             for (bucket, group) in byVolumeAndSize where group.count > 1 {
-                let byteCount = bucket.byteCount
-                var byRawDigest: [ContentDigest: [(item: Item, file: URL)]] = [:]
+                var byRawDigest: [ContentDigest: [URL]] = [:]
                 for entry in group.sorted(by: { $0.item.id.rawValue < $1.item.id.rawValue }) {
                     guard let rawDigest = try? ContentDigest.ofFile(entry.file, isPicture: false) else { continue }
-                    byRawDigest[rawDigest, default: []].append(entry)
+                    byRawDigest[rawDigest, default: []].append(entry.file)
                 }
-                for digestGroup in byRawDigest.values where digestGroup.count > 1 {
-                    var originals: [URL] = []
-                    for entry in digestGroup {
-                        var isDuplicate = false
-                        var index = 0
-                        while index < originals.count {
-                            let original = originals[index]
-                            let outcome: StorageSharing.Outcome
-                            do {
-                                outcome = try lock.withLock {
-                                    try StorageSharing.share(entry.file, with: original, staging: staging)
-                                }
-                            } catch where Self.isTransientSharingError(error) {
-                                if !FileManager.default.fileExists(atPath: original.nativePath)
-                                    || FileAvailability.isDataless(original)
-                                {
-                                    originals.remove(at: index)
-                                    continue
-                                }
-                                isDuplicate = true
-                                break
-                            }
-                            switch outcome {
-                            case .shared:
-                                report.sharedFileCount += 1
-                                report.sharedByteCount += byteCount
-                                isDuplicate = true
-                            case .alreadyShared:
-                                report.alreadySharedFileCount += 1
-                                isDuplicate = true
-                            case .notDuplicates:
-                                index += 1
-                                continue
-                            case .unsupported:
-                                report.isSupported = false
-                                return report
-                            }
-                            break
-                        }
-                        if !isDuplicate,
-                           FileManager.default.fileExists(atPath: entry.file.nativePath),
-                           !FileAvailability.isDataless(entry.file)
-                        {
-                            originals.append(entry.file)
-                        }
+                for files in byRawDigest.values where files.count > 1 {
+                    if try !shareStorageWithinGroup(files, byteCount: bucket.byteCount, staging: staging, report: &report) {
+                        return report
                     }
                 }
             }
             return report
         }
+    }
+
+    /// Returns `false` if copy-on-write cloning is unsupported on this volume so the caller exits early.
+    private func shareStorageWithinGroup(
+        _ files: [URL],
+        byteCount: Int64,
+        staging: URL,
+        report: inout StorageSharingReport
+    ) throws -> Bool {
+        var originals: [URL] = []
+        for file in files {
+            var isDuplicate = false
+            var index = 0
+            while index < originals.count {
+                let original = originals[index]
+                let outcome: StorageSharing.Outcome
+                do {
+                    outcome = try lock.withLock {
+                        try StorageSharing.share(file, with: original, staging: staging)
+                    }
+                } catch where Self.isTransientSharingError(error) {
+                    if !FileManager.default.fileExists(atPath: original.nativePath)
+                        || FileAvailability.isDataless(original)
+                    {
+                        originals.remove(at: index)
+                        continue
+                    }
+                    isDuplicate = true
+                    break
+                }
+                switch outcome {
+                case .shared:
+                    report.sharedFileCount += 1
+                    report.sharedByteCount += byteCount
+                    isDuplicate = true
+                case .alreadyShared:
+                    report.alreadySharedFileCount += 1
+                    isDuplicate = true
+                case .notDuplicates:
+                    index += 1
+                    continue
+                case .unsupported:
+                    report.isSupported = false
+                    return false
+                }
+                break
+            }
+            if !isDuplicate,
+               FileManager.default.fileExists(atPath: file.nativePath),
+               !FileAvailability.isDataless(file)
+            {
+                originals.append(file)
+            }
+        }
+        return true
     }
 
     private static func isTransientSharingError(_ error: any Error) -> Bool {
