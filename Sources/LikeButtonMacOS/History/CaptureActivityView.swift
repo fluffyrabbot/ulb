@@ -209,7 +209,7 @@ struct CaptureActivityView: View {
                     .controlSize(.small)
                     .accessibilityLabel("Show \(primaryTitle) in History")
                     Button("Reveal") {
-                        desktop.revealInFinder([history.store.fileURL(of: item)])
+                        desktop.revealInFinder([history.fileURL(of: item)])
                     }
                     .controlSize(.small)
                     .accessibilityLabel("Reveal \(primaryTitle) in Finder")
@@ -287,7 +287,7 @@ struct CaptureActivityView: View {
             }
             await MainActor.run {
                 self.onRetryNow(nil)
-                self.history.reloadPendingMediaIDs()
+                self.history.reloadPendingMediaIDsAsync()
                 self.refresh()
             }
         }
@@ -351,7 +351,7 @@ struct CaptureActivityView: View {
     static func secondaryLine(for receipt: CaptureReceipt, reactionTitle: String) -> String {
         var parts: [String] = [reactionTitle, methodLabel(receipt.method)]
         if receipt.byteCount > 0 {
-            parts.append(ByteCountFormatter.string(fromByteCount: receipt.byteCount, countStyle: .file))
+            parts.append(ItemFormatter.formatByteCount(receipt.byteCount))
         }
         if receipt.omittedMediaCount > 0 {
             let word = receipt.omittedMediaCount == 1 ? "attachment" : "attachments"

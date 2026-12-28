@@ -294,7 +294,7 @@ struct ReviewPreview: View {
 
     private var thumbnail: some View {
         ThumbnailView(
-            file: history.store.fileURL(of: item), loader: history.thumbnails, fills: false,
+            file: history.fileURL(of: item), loader: history.thumbnails, fills: false,
             side: ThumbnailView.reviewSide, modified: history.modificationDate(of: item),
             isDataless: history.isDataless(item),
             bindingID: ItemLocator(itemID: item.id)?.bindingID
@@ -372,7 +372,7 @@ private struct ReviewMediaPlayerView: View {
                     ZStack {
                         if isVideo {
                             ThumbnailView(
-                                file: history.store.fileURL(of: item),
+                                file: history.fileURL(of: item),
                                 loader: history.thumbnails,
                                 fills: false,
                                 side: ThumbnailView.reviewSide,
@@ -450,7 +450,7 @@ private struct ReviewMediaPlayerView: View {
 
     private func startPlayback(at seconds: Double?) {
         guard !history.isDataless(item) else { return }
-        let fileURL = history.store.fileURL(of: item)
+        let fileURL = history.fileURL(of: item)
         let activePlayer: AVPlayer
         if let existing = player {
             activePlayer = existing

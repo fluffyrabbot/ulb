@@ -50,6 +50,7 @@ final class ReactionCatalog {
     @ObservationIgnored private var removedBySetup = Set<ReactionID>()
     /// Called after the reactions or their style change, for what is not drawn by SwiftUI.
     @ObservationIgnored private var observers: [() -> Void] = []
+    @ObservationIgnored var onClearedBindings: () -> Void = {}
     @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
 
     /// - Parameter session: the reading of the store the catalog is open on; the counts
@@ -277,7 +278,9 @@ final class ReactionCatalog {
         guard session === target else { return .archiveChanged }
         switch result {
         case .success(let style):
+            let clearedAny = !removedBySetup.isEmpty
             removedBySetup.removeAll()
+            if clearedAny { onClearedBindings() }
             guard let style else { return .archiveChanged }
             let changedStyle = displayedStyle != style
             if changedStyle { displayedStyle = style }
@@ -391,6 +394,7 @@ final class ReactionCatalog {
     /// later with one of their identifiers is shared by a pack.
     private func forget(_ removed: [ReactionID], in store: ItemStore) {
         settings.mutateLoggingFailure { $0.clearBindings(removed, in: store) }
+        onClearedBindings()
         try? RootBindingStore.defaultStore().removeProjections(for: removed, in: store.identity)
         forgetFromPacks(removed, in: store)
     }

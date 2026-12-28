@@ -92,8 +92,8 @@ final class ArchiveSettingsController {
     }
 
     private(set) var indexStatus: StoreIndexStatus = .idle
-    @ObservationIgnored private var fallbackLinkIndexingEnabled = false
-    @ObservationIgnored private var fallbackAutoSaveLinkSnapshots = false
+    @ObservationIgnored private var cachedLinkIndexingEnabled = false
+    @ObservationIgnored private var cachedAutoSaveLinkSnapshots = false
     @ObservationIgnored private var didReceiveIndexStatusUpdate = false
     @ObservationIgnored private nonisolated(unsafe) var indexingObserverID: UUID?
 
@@ -123,6 +123,9 @@ final class ArchiveSettingsController {
         self.settings = settings
         self.features = features
         self.indexing = features.capabilities.indexing
+        let initialSettings = settings?.read()
+        self.cachedLinkIndexingEnabled = initialSettings?.linkIndexingEnabled ?? false
+        self.cachedAutoSaveLinkSnapshots = initialSettings?.autoSaveLinkSnapshots ?? false
         self.hasStoredBackfillToken = features.capabilities.backlogRescue.hasStoredToken(for: selectedBackfillSource)
 
         features.observe { [weak self] in self?.refreshBackfillTokenStatus() }
@@ -151,16 +154,16 @@ final class ArchiveSettingsController {
     var linkIndexingEnabled: Bool {
         get {
             access(keyPath: \.linkIndexingEnabled)
-            return settings?.read().linkIndexingEnabled ?? fallbackLinkIndexingEnabled
+            return cachedLinkIndexingEnabled
         }
         set {
-            let current = settings?.read().linkIndexingEnabled ?? fallbackLinkIndexingEnabled
-            guard newValue != current else { return }
+            guard newValue != cachedLinkIndexingEnabled else { return }
             withMutation(keyPath: \.linkIndexingEnabled) {
                 if let settings {
                     settings.mutateLoggingFailure { $0.linkIndexingEnabled = newValue }
+                    cachedLinkIndexingEnabled = settings.read().linkIndexingEnabled
                 } else {
-                    fallbackLinkIndexingEnabled = newValue
+                    cachedLinkIndexingEnabled = newValue
                 }
             }
             let indexing = self.indexing
@@ -171,16 +174,16 @@ final class ArchiveSettingsController {
     var autoSaveLinkSnapshots: Bool {
         get {
             access(keyPath: \.autoSaveLinkSnapshots)
-            return settings?.read().autoSaveLinkSnapshots ?? fallbackAutoSaveLinkSnapshots
+            return cachedAutoSaveLinkSnapshots
         }
         set {
-            let current = settings?.read().autoSaveLinkSnapshots ?? fallbackAutoSaveLinkSnapshots
-            guard newValue != current else { return }
+            guard newValue != cachedAutoSaveLinkSnapshots else { return }
             withMutation(keyPath: \.autoSaveLinkSnapshots) {
                 if let settings {
                     settings.mutateLoggingFailure { $0.autoSaveLinkSnapshots = newValue }
+                    cachedAutoSaveLinkSnapshots = settings.read().autoSaveLinkSnapshots
                 } else {
-                    fallbackAutoSaveLinkSnapshots = newValue
+                    cachedAutoSaveLinkSnapshots = newValue
                 }
             }
             let indexing = self.indexing

@@ -9,6 +9,12 @@ import LikeButtonCore
 /// The history shows every save of one subject as one cell (see `SubjectStack`), so what
 /// a section is said to hold is counted in subjects: as many as it shows cells.
 struct HistoryIndex: Sendable {
+    /// Key for O(1) lookup of durable offline Markdown snapshots by reaction and canonical source URL.
+    struct OfflineSnapshotKey: Hashable, Sendable {
+        let reactionID: ReactionID
+        let canonicalURL: String
+    }
+
     let items: [Item]
     let externalReactionIDs: Set<ReactionID>
     /// Every item except external reaction records that were filed under a button reaction.
@@ -26,6 +32,7 @@ struct HistoryIndex: Sendable {
     let searchableTextByID: [Item.ID: String]
     let foldedSearchableTextByID: [Item.ID: String]
     let titlesByID: [Item.ID: String]
+    let offlineSnapshotsByKey: [OfflineSnapshotKey: Item]
 
     var countsByKind: [ItemKind: Int] { subjectCounts.byKind }
     var productCount: Int { subjectCounts.products }
@@ -94,6 +101,7 @@ struct HistoryIndex: Sendable {
         var titles: [Item.ID: String] = [:]
         var digests: [Item.ID: ContentDigest] = [:]
         var subjects: [Item.ID: SubjectKey] = [:]
+        var offlineSnapshots: [OfflineSnapshotKey: Item] = [:]
         byID.reserveCapacity(items.count)
         searchable.reserveCapacity(items.count)
         foldedSearchable.reserveCapacity(items.count)
@@ -110,6 +118,9 @@ struct HistoryIndex: Sendable {
                 let digest = contentDigests[item.id]
                 digests[item.id] = digest
                 subjects[item.id] = SubjectKey(of: item, contentDigest: digest)
+                if let snapshotKey = Self.offlineSnapshotKey(for: item), offlineSnapshots[snapshotKey] == nil {
+                    offlineSnapshots[snapshotKey] = item
+                }
             }
         }
         self.itemsByID = byID
@@ -119,6 +130,7 @@ struct HistoryIndex: Sendable {
         self.titlesByID = titles
         self.contentDigestsByID = digests
         self.subjectKeysByID = subjects
+        self.offlineSnapshotsByKey = offlineSnapshots
 
         let counts = SubjectCounts(items: items, listedItems: listed, subjectKeysByID: subjects)
         self.subjectCounts = counts
@@ -140,7 +152,8 @@ struct HistoryIndex: Sendable {
         sessionsByID: [Item.ID: DateInterval],
         searchableTextByID: [Item.ID: String],
         foldedSearchableTextByID: [Item.ID: String],
-        titlesByID: [Item.ID: String]
+        titlesByID: [Item.ID: String],
+        offlineSnapshotsByKey: [OfflineSnapshotKey: Item]
     ) {
         self.items = items
         self.externalReactionIDs = externalReactionIDs
@@ -156,6 +169,26 @@ struct HistoryIndex: Sendable {
         self.searchableTextByID = searchableTextByID
         self.foldedSearchableTextByID = foldedSearchableTextByID
         self.titlesByID = titlesByID
+        self.offlineSnapshotsByKey = offlineSnapshotsByKey
+    }
+
+    static func offlineSnapshotKey(for item: Item) -> OfflineSnapshotKey? {
+        guard item.provenance.method == .offlineSnapshot,
+              let url = item.provenance.sourceURL ?? item.provenance.pageURL
+        else { return nil }
+        return OfflineSnapshotKey(
+            reactionID: item.reactionIdentifier,
+            canonicalURL: ImportDeduplicator.canonicalURLString(for: url)
+        )
+    }
+
+    func offlineSnapshot(for item: Item) -> Item? {
+        guard case .link(let linkURL) = item.payload else { return nil }
+        let key = OfflineSnapshotKey(
+            reactionID: item.reactionIdentifier,
+            canonicalURL: ImportDeduplicator.canonicalURLString(for: linkURL)
+        )
+        return offlineSnapshotsByKey[key]
     }
 
     /// The sites, the one with the most first and those with as many in the order of their names.

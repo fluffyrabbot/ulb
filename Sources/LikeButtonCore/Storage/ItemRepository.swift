@@ -50,8 +50,9 @@ package struct ItemRepository: Sendable {
         return StoreCodec.readUTF8Text(from: file, maxBytes: StoreCodec.maximumTextSize) ?? preview
     }
 
-    func fileURL(of item: Item) -> URL {
-        (try? validatedFileURL(of: item, requireExisting: false)) ?? lock.storeLockFile.appending(path: "invalid-item-id")
+    func fileURL(of item: Item, authSnapshot: RootAuthorization.Snapshot? = nil) -> URL {
+        (try? validatedFileURL(of: item, authSnapshot: authSnapshot, requireExisting: false))
+            ?? lock.storeLockFile.appending(path: "invalid-item-id")
     }
 
     /// The item's stable UUID, read from its record without faulting a cloud file. A file

@@ -19,6 +19,9 @@ final class HistoryContents {
     @ObservationIgnored private(set) var fileSizes: [Item.ID: Int] = [:]
     @ObservationIgnored private(set) var modificationDates: [Item.ID: Date] = [:]
     @ObservationIgnored private(set) var datalessItems: Set<Item.ID> = []
+    /// Frozen mounted-root bindings captured alongside the latest snapshot so cell rendering,
+    /// hover details, and destructive-mutation checks avoid reading `root-bindings.json` per item.
+    @ObservationIgnored private(set) var rootAuthorizationSnapshot: RootAuthorization.Snapshot
     /// The folders of the store that could not be read when it was last read, and why.
     private(set) var unreadableFolders: [String: String] = [:]
     /// Per-root coverage statuses from the latest snapshot (primary + mounted external libraries).
@@ -34,10 +37,24 @@ final class HistoryContents {
     init(store: ItemStore, catalog: ReactionCatalog) {
         self.store = store
         self.catalog = catalog
+        self.rootAuthorizationSnapshot = store.rootAuthorizationSnapshot()
     }
 
     func setStore(_ store: ItemStore) {
         self.store = store
+        self.rootAuthorizationSnapshot = store.rootAuthorizationSnapshot()
+    }
+
+    var mountedBindingsByID: [RootBindingID: MountedRootBinding] {
+        rootAuthorizationSnapshot.bindingsByID
+    }
+
+    func capabilities(for itemID: ItemID) -> RootCapabilities {
+        rootAuthorizationSnapshot.capabilities(for: itemID)
+    }
+
+    func fileURL(of item: Item) -> URL {
+        store.fileURL(of: item, authSnapshot: rootAuthorizationSnapshot)
     }
 
     var reactions: [Reaction] { catalog.reactions }
@@ -64,11 +81,21 @@ final class HistoryContents {
         return (fileName as NSString).pathExtension.caseInsensitiveCompare("pdf") == .orderedSame
     }
 
-    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex, pdfItemCount: Int? = nil) {
+    func apply(
+        _ snapshot: StoreSnapshot,
+        index precomputedIndex: HistoryIndex,
+        pdfItemCount: Int? = nil,
+        rootAuthorizationSnapshot: RootAuthorization.Snapshot? = nil
+    ) {
         index = precomputedIndex
         self.pdfItemCount = pdfItemCount ?? (precomputedIndex.countsByKind[.files, default: 0] > 0
             ? precomputedIndex.listedItems.count(where: Self.isPDF)
             : 0)
+        if let rootAuthorizationSnapshot {
+            self.rootAuthorizationSnapshot = rootAuthorizationSnapshot
+        } else {
+            self.rootAuthorizationSnapshot = store.rootAuthorizationSnapshot()
+        }
         generation &+= 1
         fileSizes = snapshot.fileSizes
         modificationDates = snapshot.modificationDates
@@ -128,7 +155,7 @@ final class HistoryContents {
 
     func openableURL(of item: Item) -> URL {
         if case .link(let url) = item.payload { return url }
-        return store.fileURL(of: item)
+        return fileURL(of: item)
     }
 
     func isRecord(_ item: Item) -> Bool {
@@ -222,6 +249,8 @@ private extension HistoryIndex {
         var titles = titlesByID
         var digests = contentDigestsByID
         var subjects = subjectKeysByID
+        var offlineSnapshots = offlineSnapshotsByKey
+        var removedOfflineSnapshotKeys: Set<OfflineSnapshotKey> = []
         // A file moved or copied holds what it held: its digest goes with its name and date.
         var digestsOfRemoved: [RemovedFile: ContentDigest] = [:]
 
@@ -240,6 +269,12 @@ private extension HistoryIndex {
                 foldedSearchable.removeValue(forKey: id)
                 titles.removeValue(forKey: id)
                 subjects.removeValue(forKey: id)
+                if let snapshotKey = Self.offlineSnapshotKey(for: removed),
+                   offlineSnapshots[snapshotKey]?.id == id
+                {
+                    offlineSnapshots.removeValue(forKey: snapshotKey)
+                    removedOfflineSnapshotKeys.insert(snapshotKey)
+                }
                 if let digest = digests.removeValue(forKey: id) {
                     digestsOfRemoved[RemovedFile(of: removed)] = digest
                 }
@@ -256,6 +291,27 @@ private extension HistoryIndex {
                 let digest = digestsOfRemoved[RemovedFile(of: item)]
                 digests[item.id] = digest
                 subjects[item.id] = SubjectKey(of: item, contentDigest: digest)
+                if let snapshotKey = Self.offlineSnapshotKey(for: item) {
+                    if let existing = offlineSnapshots[snapshotKey] {
+                        if (item.captureDate, item.id) > (existing.captureDate, existing.id) {
+                            offlineSnapshots[snapshotKey] = item
+                        }
+                    } else {
+                        offlineSnapshots[snapshotKey] = item
+                    }
+                    removedOfflineSnapshotKeys.remove(snapshotKey)
+                }
+            }
+        }
+        if !removedOfflineSnapshotKeys.isEmpty {
+            for item in nextItems {
+                guard let snapshotKey = Self.offlineSnapshotKey(for: item),
+                      removedOfflineSnapshotKeys.contains(snapshotKey),
+                      offlineSnapshots[snapshotKey] == nil
+                else { continue }
+                offlineSnapshots[snapshotKey] = item
+                removedOfflineSnapshotKeys.remove(snapshotKey)
+                if removedOfflineSnapshotKeys.isEmpty { break }
             }
         }
 
@@ -320,7 +376,8 @@ private extension HistoryIndex {
             sessionsByID: nextSessions,
             searchableTextByID: searchable,
             foldedSearchableTextByID: foldedSearchable,
-            titlesByID: titles
+            titlesByID: titles,
+            offlineSnapshotsByKey: offlineSnapshots
         )
         return IncrementalUpdate(
             index: updatedIndex,

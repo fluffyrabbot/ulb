@@ -212,6 +212,17 @@ final class History {
     @ObservationIgnored private let queryWorker: HistoryQueryWorker
     @ObservationIgnored private var queryTask: Task<Void, Never>?
     @ObservationIgnored private var queryRevision: UInt64 = 0
+    @ObservationIgnored private var queryRefreshDepth = 0
+    @ObservationIgnored private var needsQueryRefreshAfterBatch = false
+    @ObservationIgnored private var pendingMediaReloadTask: Task<Void, Never>?
+    private struct NearDuplicateCacheKey: Equatable {
+        let sessionID: UUID
+        let storeGeneration: UInt64
+        let enrichmentGeneration: Int
+        let maximumDistance: Int
+    }
+    @ObservationIgnored private var nearDuplicateCacheKey: NearDuplicateCacheKey?
+    @ObservationIgnored private var nearDuplicateIndex: [ItemID: [ItemID]] = [:]
     private(set) var isQueryPending = false
     private var queryOutput = HistoryQuery.Output.empty
     /// The calendar the shown items are gathered by.
@@ -468,27 +479,31 @@ final class History {
     /// Puts away what the license no longer allows, and works out again what the window
     /// shows with what it allows now.
     private func followLicenseChange() {
-        if !features.isSmartSearchesAvailable {
-            if case .smartSearch = section { section = .all }
-            if case .smartSearch = activeSheet { activeSheet = nil }
-        }
-        if !features.isVisualIntelligenceAvailable && !visualFilter.isEmpty {
-            visualFilter = VisualFilter()
-        }
-        if !features.isEntityExtractionAvailable {
-            if !entityFilter.isEmpty { entityFilter = EntityFilter() }
-            if case .productComparison = activeSheet { activeSheet = nil }
-        }
-        if case .added(let sheet) = activeSheet, !sheet.isAvailable() { activeSheet = nil }
-        if !isRediscoverAvailable() {
-            if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
-            if section == .rediscover {
-                if isReviewing { isReviewing = false }
-                section = .all
+        withBatchedQueryRefresh {
+            if !features.isSmartSearchesAvailable {
+                if case .smartSearch = section { section = .all }
+                if case .smartSearch = activeSheet { activeSheet = nil }
             }
+            if !features.isVisualIntelligenceAvailable && !visualFilter.isEmpty {
+                visualFilter = VisualFilter()
+            }
+            if !features.isEntityExtractionAvailable {
+                if !entityFilter.isEmpty { entityFilter = EntityFilter() }
+                if case .productComparison = activeSheet { activeSheet = nil }
+            }
+            if case .added(let sheet) = activeSheet, !sheet.isAvailable() { activeSheet = nil }
+            if !isRediscoverAvailable() {
+                if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
+                if section == .rediscover {
+                    if isReviewing { isReviewing = false }
+                    section = .all
+                }
+            }
+            enrichmentGeneration &+= 1
+            nearDuplicateCacheKey = nil
+            nearDuplicateIndex = [:]
+            refreshQuery()
         }
-        enrichmentGeneration &+= 1
-        refreshQuery()
     }
 
     private func handleIndexStatusChange(_ newStatus: StoreIndexStatus) {
@@ -529,33 +544,62 @@ final class History {
     }
 
     /// Applies an already-read store snapshot and off-main precomputed index.
-    func apply(_ snapshot: StoreSnapshot, index precomputedIndex: HistoryIndex, pdfItemCount: Int? = nil) {
-        storeGeneration &+= 1
-        contents.apply(snapshot, index: precomputedIndex, pdfItemCount: pdfItemCount)
-        reloadPendingMediaIDs(refreshingQuery: false)
-        formatter.invalidateDateCache()
-        let itemsByID = contents.index.itemsByID
-        selectionState.retain { itemsByID[$0] != nil }
-        // A group parted elsewhere, as by another copy of the application, is no section.
-        if case .group(let identifier) = section, !catalog.groups.contains(where: { $0.id == identifier }) {
-            section = .all
+    func apply(
+        _ snapshot: StoreSnapshot,
+        index precomputedIndex: HistoryIndex,
+        pdfItemCount: Int? = nil,
+        rootAuthorizationSnapshot: RootAuthorization.Snapshot? = nil
+    ) {
+        withBatchedQueryRefresh {
+            storeGeneration &+= 1
+            contents.apply(
+                snapshot,
+                index: precomputedIndex,
+                pdfItemCount: pdfItemCount,
+                rootAuthorizationSnapshot: rootAuthorizationSnapshot
+            )
+            reloadPendingMediaIDsAsync(refreshingQuery: true)
+            formatter.invalidateDateCache()
+            let itemsByID = contents.index.itemsByID
+            selectionState.retain { itemsByID[$0] != nil }
+            // A group parted elsewhere, as by another copy of the application, is no section.
+            if case .group(let identifier) = section, !catalog.groups.contains(where: { $0.id == identifier }) {
+                section = .all
+            }
+            refreshQuery()
         }
-        refreshQuery()
     }
 
-    /// Re-reads active `PendingMediaQueue` placeholder IDs for the active store so `Incomplete Saves`
-    /// stays accurate even while downloads retry in the background.
+    /// Re-reads active `PendingMediaQueue` placeholder IDs synchronously (used by tests needing immediate state).
     func reloadPendingMediaIDs(refreshingQuery: Bool = true) {
-        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        let nextIDs: Set<Item.ID>
-        if let queue = pendingMediaQueueProvider(store.rootDirectory) {
-            nextIDs = Set(queue.jobs().filter { $0.storePath == storePath }.map(\.placeholderItemIdentifier))
-        } else {
-            nextIDs = []
-        }
+        pendingMediaReloadTask?.cancel()
+        pendingMediaReloadTask = nil
+        let nextIDs = PendingMediaQueue.pendingItemIDs(
+            for: store.rootDirectory,
+            queue: pendingMediaQueueProvider(store.rootDirectory)
+        )
         if nextIDs != pendingMediaItemIDs {
             pendingMediaItemIDs = nextIDs
             if refreshingQuery { refreshQuery() }
+        }
+    }
+
+    /// Re-reads active `PendingMediaQueue` placeholder IDs off `@MainActor` so UI renders and
+    /// scans never block on `pending-media.json`.
+    func reloadPendingMediaIDsAsync(refreshingQuery: Bool = true) {
+        pendingMediaReloadTask?.cancel()
+        let rootDirectory = store.rootDirectory
+        let provider = pendingMediaQueueProvider
+        let targetSession = sessionID
+        pendingMediaReloadTask = Task { [weak self] in
+            let nextIDs = await Task.detached(priority: .utility) {
+                PendingMediaQueue.pendingItemIDs(for: rootDirectory, queue: provider(rootDirectory))
+            }.value
+            guard !Task.isCancelled, let self, self.sessionID == targetSession else { return }
+            if nextIDs != self.pendingMediaItemIDs {
+                self.pendingMediaItemIDs = nextIDs
+                if refreshingQuery { self.refreshQuery() }
+            }
         }
     }
 
@@ -567,39 +611,45 @@ final class History {
     /// Opens the history on another reading of the store, as of another folder, clearing
     /// undo and selection state. It shows what that session reads once its owner starts it.
     func open(_ session: StoreSession) {
-        discardSearchDraft()
-        self.session = session
-        mutationWorker = HistoryMutationWorker(store: session.store)
-        userMutationTask?.cancel()
-        userMutationTask = nil
-        mutationRevision = 0
-        isMutating = false
-        resumeSettledRevisionWaiters()
-        activeSheet = nil
-        pendingRevealItemID = nil
-        revealedItemID = nil
-        inspectorScrollTarget = nil
-        pendingMediaSeek = nil
-        isInspecting = false
-        enrichmentGeneration = 0
-        queryOutput = .empty
-        contents.setStore(session.store)
-        undoStack.clear()
-        selectionState.clear()
-        if isReviewing { isReviewing = false }
-        if section != .all { section = .all }
-        if !searchText.isEmpty { searchText = "" }
-        if !visualFilter.isEmpty { visualFilter = VisualFilter() }
-        if !entityFilter.isEmpty { entityFilter = EntityFilter() }
-        if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
-        thumbnails.clearCache()
+        withBatchedQueryRefresh {
+            discardSearchDraft()
+            pendingMediaReloadTask?.cancel()
+            pendingMediaReloadTask = nil
+            nearDuplicateCacheKey = nil
+            nearDuplicateIndex = [:]
+            self.session = session
+            mutationWorker = HistoryMutationWorker(store: session.store)
+            userMutationTask?.cancel()
+            userMutationTask = nil
+            mutationRevision = 0
+            isMutating = false
+            resumeSettledRevisionWaiters()
+            activeSheet = nil
+            pendingRevealItemID = nil
+            revealedItemID = nil
+            inspectorScrollTarget = nil
+            pendingMediaSeek = nil
+            isInspecting = false
+            enrichmentGeneration = 0
+            queryOutput = .empty
+            contents.setStore(session.store)
+            undoStack.clear()
+            selectionState.clear()
+            if isReviewing { isReviewing = false }
+            if section != .all { section = .all }
+            if !searchText.isEmpty { searchText = "" }
+            if !visualFilter.isEmpty { visualFilter = VisualFilter() }
+            if !entityFilter.isEmpty { entityFilter = EntityFilter() }
+            if !rediscoverEntries.isEmpty { rediscoverEntries = [] }
+            thumbnails.clearCache()
 
-        let emptySnapshot = StoreSnapshot(
-            reactions: catalog.reactions + catalog.externalReactions,
-            groups: catalog.groups,
-            items: []
-        )
-        apply(emptySnapshot, index: .empty)
+            let emptySnapshot = StoreSnapshot(
+                reactions: catalog.reactions + catalog.externalReactions,
+                groups: catalog.groups,
+                items: []
+            )
+            apply(emptySnapshot, index: .empty)
+        }
     }
 
     private func applyOptimisticMutation(
@@ -687,14 +737,7 @@ final class History {
 
     /// Returns an existing offline Markdown snapshot in the same reaction folder as `item`, if any.
     func offlineSnapshot(for item: Item) -> Item? {
-        guard case .link(let linkURL) = item.payload else { return nil }
-        let targetCanonical = ImportDeduplicator.canonicalURLString(for: linkURL)
-        return contents.index.items.first { candidate in
-            candidate.reactionIdentifier == item.reactionIdentifier
-                && candidate.provenance.method == .offlineSnapshot
-                && (candidate.provenance.sourceURL ?? candidate.provenance.pageURL)
-                    .map(ImportDeduplicator.canonicalURLString(for:)) == targetCanonical
-        }
+        contents.index.offlineSnapshot(for: item)
     }
 
     /// Saves a durable offline Markdown snapshot beside `item` inside its reaction folder.
@@ -868,7 +911,21 @@ final class History {
         )
     }
 
+    func withBatchedQueryRefresh(_ changes: () -> Void) {
+        queryRefreshDepth += 1
+        changes()
+        queryRefreshDepth -= 1
+        if queryRefreshDepth == 0 && needsQueryRefreshAfterBatch {
+            needsQueryRefreshAfterBatch = false
+            refreshQuery()
+        }
+    }
+
     func refreshQuery() {
+        if queryRefreshDepth > 0 {
+            needsQueryRefreshAfterBatch = true
+            return
+        }
         isQueryPending = true
         queryRevision &+= 1
         let revision = queryRevision
@@ -926,12 +983,14 @@ final class History {
     /// Sorts the list by a column, as a click on its heading does.
     func sort(by column: HistoryColumn) {
         if layout == .list, isOrderedByRelevance {
-            listSortOverridesRelevance = false
-            searchRanking = .newestFirst
-            if column == .date {
-                sort = .newestFirst
-            } else {
-                sort = sort.choosing(column)
+            withBatchedQueryRefresh {
+                listSortOverridesRelevance = false
+                searchRanking = .newestFirst
+                if column == .date {
+                    sort = .newestFirst
+                } else {
+                    sort = sort.choosing(column)
+                }
             }
             return
         }
@@ -1007,9 +1066,19 @@ final class History {
         contents.openableURL(of: item)
     }
 
+    /// Cached file URL resolution using the scan's frozen mounted-root snapshot (zero `root-bindings.json` reads).
+    func fileURL(of item: Item) -> URL {
+        contents.fileURL(of: item)
+    }
+
+    /// Cached root capabilities using the scan's frozen mounted-root snapshot.
+    func capabilities(for itemID: ItemID) -> RootCapabilities {
+        contents.capabilities(for: itemID)
+    }
+
     /// Whether `item` resides in a root whose capabilities permit destructive mutations (Trash/Move).
     func canDelete(_ item: Item) -> Bool {
-        store.capabilities(for: item.id).allowsDestructiveMutation
+        contents.capabilities(for: item.id).allowsDestructiveMutation
     }
 
     /// Items eligible for a default Move to Trash action on `items`:
@@ -1260,16 +1329,131 @@ final class History {
         return true
     }
 
-    /// Looks up precomputed near duplicates that still belong to the current store.
+    /// Builds an O(1) lookup map of live near-duplicate peers from raw semantic clusters.
+    private nonisolated static func buildNearDuplicateIndex(
+        from clusters: [[ItemID]],
+        validIDs: Set<ItemID>
+    ) -> [ItemID: [ItemID]] {
+        var result: [ItemID: [ItemID]] = [:]
+        for cluster in clusters {
+            let live = cluster.filter { validIDs.contains($0) }
+            guard live.count > 1 else { continue }
+            for member in live {
+                var peers = result[member] ?? []
+                for other in live where other != member && !peers.contains(other) {
+                    peers.append(other)
+                }
+                if !peers.isEmpty { result[member] = peers }
+            }
+        }
+        return result
+    }
+
+    /// Looks up precomputed near duplicates that still belong to the current store, caching the
+    /// per-snapshot cluster index so repeated checks during Review or menus are O(1).
     func nearDuplicateItemIDs(for itemID: ItemID, maximumDistance: Int = 6) -> [ItemID] {
         guard features.isSemanticSearchAvailable else { return [] }
         let itemsByID = index.itemsByID
         guard itemsByID[itemID] != nil else { return [] }
-        let clusters = semantic.nearDuplicateClusters(maximumDistance: maximumDistance)
-        var seen: Set<ItemID> = [itemID]
-        return clusters.lazy.filter { $0.contains(itemID) }.joined().filter {
-            itemsByID[$0] != nil && seen.insert($0).inserted
+        let cacheKey = NearDuplicateCacheKey(
+            sessionID: sessionID,
+            storeGeneration: storeGeneration,
+            enrichmentGeneration: enrichmentGeneration,
+            maximumDistance: maximumDistance
+        )
+        if nearDuplicateCacheKey != cacheKey {
+            let clusters = semantic.nearDuplicateClusters(maximumDistance: maximumDistance)
+            nearDuplicateIndex = Self.buildNearDuplicateIndex(from: clusters, validIDs: Set(itemsByID.keys))
+            nearDuplicateCacheKey = cacheKey
         }
+        return nearDuplicateIndex[itemID] ?? []
+    }
+
+    /// Batched payload loaded in a single off-main detached task for `ItemInspectorView`.
+    struct InspectorPayload: Sendable {
+        let enrichment: ItemEnrichmentDetail
+        let visualMetadata: VisualMetadata?
+        let entitySummary: ItemEntitySummary
+        let priceHistory: ProductPriceHistory?
+        let related: [ResolvedRelatedItem]
+        let nearDuplicateCount: Int
+        let inertWebExtraction: InertWebExtraction?
+    }
+
+    /// Loads all inspector metadata, extracted texts, visual details, entities, price history,
+    /// related items, near-duplicate counts, and inert web extraction in one detached task.
+    func loadInspectorPayload(for item: Item) async -> InspectorPayload? {
+        let targetSession = sessionID
+        let targetStoreGeneration = storeGeneration
+        let targetEnrichmentGeneration = enrichmentGeneration
+        let itemID = item.id
+        let isSemanticAvailable = features.isSemanticSearchAvailable
+        let isVisualAvailable = features.isVisualIntelligenceAvailable
+        let isEntityAvailable = features.isEntityExtractionAvailable
+        let reader = enrichment
+        let scorer = semantic
+        let provider = entities
+        let isProduct = item.isProduct
+        let validItemIDs = Set(index.itemsByID.keys)
+        let cacheKey = NearDuplicateCacheKey(
+            sessionID: targetSession,
+            storeGeneration: targetStoreGeneration,
+            enrichmentGeneration: targetEnrichmentGeneration,
+            maximumDistance: 6
+        )
+        let cachedNearDuplicates: [ItemID: [ItemID]]? = (nearDuplicateCacheKey == cacheKey) ? nearDuplicateIndex : nil
+        let inertTargetURL: URL? = (PreviewSafety.isExcludedFromSystemPreview(item: item) && !isDataless(item))
+            ? fileURL(of: item)
+            : nil
+
+        let raw = await Task.detached(priority: .userInitiated) {
+            let ocr = reader.ocrText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let link = reader.linkText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let transcript = reader.transcriptText(for: itemID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cues = reader.transcriptCues(for: itemID)
+            let coverage = reader.coverage(for: itemID)
+            let detail = ItemEnrichmentDetail(
+                ocrText: ocr?.isEmpty == false ? ocr : nil,
+                linkText: link?.isEmpty == false ? link : nil,
+                transcriptText: transcript?.isEmpty == false ? transcript : nil,
+                transcriptCues: cues,
+                coverage: coverage
+            )
+            let visual = isVisualAvailable ? scorer.visualMetadata(for: itemID) : nil
+            let entitySummary = isEntityAvailable ? provider.entitySummary(for: itemID) : .empty
+            let priceHistory = (isEntityAvailable && isProduct) ? provider.priceHistory(for: item) : nil
+            let relatedMatches = isSemanticAvailable ? scorer.relatedItems(to: itemID, limit: 10) : []
+            let computedDuplicates: [ItemID: [ItemID]]?
+            if isSemanticAvailable, cachedNearDuplicates == nil {
+                let clusters = scorer.nearDuplicateClusters(maximumDistance: 6)
+                computedDuplicates = Self.buildNearDuplicateIndex(from: clusters, validIDs: validItemIDs)
+            } else {
+                computedDuplicates = nil
+            }
+            let inertWeb = inertTargetURL.flatMap { InertWebArchiveExtractor.extract(from: $0) }
+            return (detail, visual, entitySummary, priceHistory, relatedMatches, computedDuplicates, inertWeb)
+        }.value
+
+        guard !Task.isCancelled, sessionID == targetSession else { return nil }
+        let effectiveDuplicates: [ItemID: [ItemID]]
+        if let computed = raw.5 {
+            if storeGeneration == targetStoreGeneration && enrichmentGeneration == targetEnrichmentGeneration {
+                nearDuplicateIndex = computed
+                nearDuplicateCacheKey = cacheKey
+            }
+            effectiveDuplicates = computed
+        } else {
+            effectiveDuplicates = cachedNearDuplicates ?? [:]
+        }
+        return InspectorPayload(
+            enrichment: raw.0,
+            visualMetadata: raw.1,
+            entitySummary: raw.2,
+            priceHistory: raw.3,
+            related: resolveRelatedMatches(raw.4, excluding: itemID),
+            nearDuplicateCount: effectiveDuplicates[itemID]?.count ?? 0,
+            inertWebExtraction: raw.6
+        )
     }
 
     /// Resolves related items off the main actor so SQLite/vector scoring never blocks UI updates.
@@ -1448,12 +1632,14 @@ final class History {
         rediscovering entries: [RediscoverEntry],
         whileAvailable isAvailable: @escaping @MainActor @Sendable () -> Bool
     ) {
-        isRediscoverAvailable = isAvailable
-        rediscoverEntries = entries
-        section = .rediscover
-        selection = []
-        refreshQuery()
-        beginReview()
+        withBatchedQueryRefresh {
+            isRediscoverAvailable = isAvailable
+            rediscoverEntries = entries
+            section = .rediscover
+            selection = []
+            refreshQuery()
+            beginReview()
+        }
     }
 
     /// The commands a private build adds at `placement` that are available now.
@@ -1541,13 +1727,15 @@ final class History {
             pendingRevealItemID = nil
             return
         }
-        isApplyingProgrammaticReveal = true
-        pendingRevealItemID = itemID
-        if needsSearchClear { searchText = "" }
-        if needsVisualFilterClear { visualFilter = VisualFilter() }
-        if needsEntityFilterClear { entityFilter = EntityFilter() }
-        if needsSectionChange { section = targetSection }
-        isApplyingProgrammaticReveal = false
+        withBatchedQueryRefresh {
+            isApplyingProgrammaticReveal = true
+            pendingRevealItemID = itemID
+            if needsSearchClear { searchText = "" }
+            if needsVisualFilterClear { visualFilter = VisualFilter() }
+            if needsEntityFilterClear { entityFilter = EntityFilter() }
+            if needsSectionChange { section = targetSection }
+            isApplyingProgrammaticReveal = false
+        }
     }
 
     @discardableResult
@@ -1731,10 +1919,12 @@ final class History {
     /// from its build folder, or a test, may not be. No other application reads it.
     static let draggedItemsType = UTType(tag: "universal-like-button-history-items", tagClass: .filenameExtension, conformingTo: .data)!
 
+    private static let dragEncoder = JSONEncoder()
+
     /// What a drag that starts on an item carries for the history: the identifiers of
     /// the selection when the item is in it, as in the Finder, else the item's alone.
     func draggedItemsData(startingAt item: Item) -> Data {
-        (try? JSONEncoder().encode(DragPayload(sessionID: sessionID, ids: targets(of: item).map(\.id)))) ?? Data()
+        (try? Self.dragEncoder.encode(DragPayload(sessionID: sessionID, ids: targets(of: item).map(\.id)))) ?? Data()
     }
 
     struct DragPayload<Identifier: Codable>: Codable {
@@ -1744,7 +1934,7 @@ final class History {
 
     /// Resolves only drags from this activation of the store.
     func items(inDraggedItemsData data: Data) -> [Item] {
-        guard let payload = try? JSONDecoder().decode(DragPayload<Item.ID>.self, from: data),
+        guard let payload = try? StoreCodec.decoder.decode(DragPayload<Item.ID>.self, from: data),
               payload.sessionID == sessionID else { return [] }
         return payload.ids.compactMap { contents.index.itemsByID[$0] }
     }

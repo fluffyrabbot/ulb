@@ -60,24 +60,24 @@ struct ProductComparisonSheet: View {
         historiesByItemID.compactMapValues(\.latestObservation)
     }
 
-    private var folderTotals: [WishlistFolderTotal] {
+    private func folderTotals(for products: [Item], reactionsByID: [ReactionID: Reaction]) -> [WishlistFolderTotal] {
         WishlistFolderTotal.totals(
-            for: allProducts,
+            for: products,
             reactionsByID: reactionsByID,
             latestObservationsByID: latestObservationsByID
         )
     }
 
-    private var availableProductReactions: [Reaction] {
-        let usedIDs = Set(allProducts.map(\.reactionIdentifier))
+    private func availableProductReactions(for products: [Item]) -> [Reaction] {
+        let usedIDs = Set(products.map(\.reactionIdentifier))
         return history.reactions.filter { usedIDs.contains($0.id) }
     }
 
-    private var filteredAndSortedProducts: [Item] {
+    private func filteredAndSortedProducts(from products: [Item]) -> [Item] {
         let filtered: [Item] = if let selectedReactionID {
-            allProducts.filter { $0.reactionIdentifier == selectedReactionID }
+            products.filter { $0.reactionIdentifier == selectedReactionID }
         } else {
-            allProducts
+            products
         }
         return filtered.sorted { left, right in
             let leftPrice = effectivePriceAmount(for: left)
@@ -112,15 +112,16 @@ struct ProductComparisonSheet: View {
         }
     }
 
-    private var refreshableProducts: [Item] {
-        filteredAndSortedProducts.filter { ProductPriceHistory.productURL(for: $0) != nil }
-    }
-
     var body: some View {
+        let products = allProducts
+        let reactionsMap = reactionsByID
+        let totals = folderTotals(for: products, reactionsByID: reactionsMap)
+        let sortedProducts = filteredAndSortedProducts(from: products)
+        let refreshable = sortedProducts.filter { ProductPriceHistory.productURL(for: $0) != nil }
         VStack(spacing: 0) {
-            headerBar
+            headerBar(refreshable: refreshable, allProducts: products)
             Divider()
-            if allProducts.isEmpty {
+            if products.isEmpty {
                 ContentUnavailableView {
                     Label("No Saved Products", systemImage: "bag")
                 } description: {
@@ -129,31 +130,31 @@ struct ProductComparisonSheet: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 0) {
-                    if !folderTotals.isEmpty {
-                        wishlistTotalsStrip
+                    if !totals.isEmpty {
+                        wishlistTotalsStrip(totals: totals, reactionsByID: reactionsMap)
                         Divider()
                     }
-                    controlsBar
+                    controlsBar(allCount: products.count, availableReactions: availableProductReactions(for: products))
                     if let refreshSummary {
                         refreshSummaryBanner(refreshSummary)
                     } else if let refreshError {
                         refreshErrorBanner(refreshError)
                     }
                     Divider()
-                    productTable
+                    productTable(items: sortedProducts, reactionsByID: reactionsMap)
                 }
             }
         }
         .frame(minWidth: 740, idealWidth: 860, minHeight: 500, idealHeight: 600)
         .onAppear {
             if selectedReactionID == nil, let initial = request.initialReactionID,
-               allProducts.contains(where: { $0.reactionIdentifier == initial })
+               products.contains(where: { $0.reactionIdentifier == initial })
             {
                 selectedReactionID = initial
             }
         }
-        .task(id: "\(history.sessionID)|\(history.enrichmentGeneration)|\(allProducts.count)") {
-            historiesByItemID = await history.loadPriceHistories(for: allProducts)
+        .task(id: "\(history.sessionID)|\(history.enrichmentGeneration)|\(products.count)") {
+            historiesByItemID = await history.loadPriceHistories(for: products)
         }
         .onDisappear {
             refreshTask?.cancel()
@@ -162,7 +163,7 @@ struct ProductComparisonSheet: View {
         .accessibilityIdentifier("product-comparison-sheet")
     }
 
-    private var headerBar: some View {
+    private func headerBar(refreshable: [Item], allProducts: [Item]) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Product Comparison")
@@ -193,11 +194,11 @@ struct ProductComparisonSheet: View {
                 }
             } else {
                 Button {
-                    startManualRefresh()
+                    startManualRefresh(targets: refreshable, allProducts: allProducts)
                 } label: {
                     Label("Refresh Prices Now", systemImage: "arrow.clockwise")
                 }
-                .disabled(refreshableProducts.isEmpty)
+                .disabled(refreshable.isEmpty)
                 .help("Fetch current prices from saved product pages over HTTPS")
                 .accessibilityIdentifier("product-comparison-refresh-button")
             }
@@ -210,7 +211,7 @@ struct ProductComparisonSheet: View {
         .padding(.vertical, 12)
     }
 
-    private var wishlistTotalsStrip: some View {
+    private func wishlistTotalsStrip(totals: [WishlistFolderTotal], reactionsByID: [ReactionID: Reaction]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Folder Totals")
                 .font(.caption.weight(.semibold))
@@ -218,7 +219,7 @@ struct ProductComparisonSheet: View {
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(folderTotals) { total in
+                    ForEach(totals) { total in
                         let isSelected = selectedReactionID == total.reactionID
                         Button {
                             selectedReactionID = isSelected ? nil : total.reactionID
@@ -262,11 +263,11 @@ struct ProductComparisonSheet: View {
         .accessibilityIdentifier("product-comparison-folder-totals")
     }
 
-    private var controlsBar: some View {
+    private func controlsBar(allCount: Int, availableReactions: [Reaction]) -> some View {
         HStack(spacing: 12) {
             Picker("Folder", selection: $selectedReactionID) {
-                Text("All Folders (\(allProducts.count))").tag(Optional<ReactionID>.none)
-                ForEach(availableProductReactions) { reaction in
+                Text("All Folders (\(allCount))").tag(Optional<ReactionID>.none)
+                ForEach(availableReactions) { reaction in
                     Text(reaction.title).tag(Optional(reaction.id))
                 }
             }
@@ -326,18 +327,18 @@ struct ProductComparisonSheet: View {
         .background(Color.orange.opacity(0.1))
     }
 
-    private var productTable: some View {
+    private func productTable(items: [Item], reactionsByID: [ReactionID: Reaction]) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(filteredAndSortedProducts) { item in
-                    productRow(for: item)
+                ForEach(items) { item in
+                    productRow(for: item, reactionsByID: reactionsByID)
                     Divider()
                 }
             }
         }
     }
 
-    private func productRow(for item: Item) -> some View {
+    private func productRow(for item: Item, reactionsByID: [ReactionID: Reaction]) -> some View {
         let savedProduct = item.provenance.product
         let priceHistory = historiesByItemID[item.id]
         let latest = priceHistory?.latestObservation
@@ -434,10 +435,8 @@ struct ProductComparisonSheet: View {
         historiesByItemID[item.id]?.priceDelta(from: item.provenance.product?.priceAmount)
     }
 
-    private func startManualRefresh() {
-        guard !isRefreshing else { return }
-        let targets = refreshableProducts
-        guard !targets.isEmpty else { return }
+    private func startManualRefresh(targets: [Item], allProducts: [Item]) {
+        guard !isRefreshing, !targets.isEmpty else { return }
         isRefreshing = true
         refreshError = nil
         refreshSummary = nil
@@ -466,14 +465,27 @@ struct ProductComparisonSheet: View {
         }
     }
 
+    private static let twoDecimalFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter
+    }()
+
+    private static let zeroDecimalFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = 0
+        return formatter
+    }()
+
     static func formattedDelta(_ delta: Decimal, currency: String) -> String {
         if delta == 0 { return "Unchanged" }
         let sign = delta < 0 ? "−" : "+"
         let absolute = delta < 0 ? -delta : delta
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.minimumFractionDigits = (currency == "JPY") ? 0 : 2
-        formatter.maximumFractionDigits = (currency == "JPY") ? 0 : 2
+        let formatter = (currency == "JPY") ? zeroDecimalFormatter : twoDecimalFormatter
         let number = formatter.string(from: NSDecimalNumber(decimal: absolute))
             ?? NSDecimalNumber(decimal: absolute).stringValue
         switch currency {

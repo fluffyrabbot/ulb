@@ -136,7 +136,12 @@ final class StoreSession {
             if let catalog, catalog.session === self {
                 catalog.apply(result.snapshot, counts: result.index.countsByReaction)
             }
-            history?.apply(result.snapshot, index: result.index, pdfItemCount: result.pdfItemCount)
+            history?.apply(
+                result.snapshot,
+                index: result.index,
+                pdfItemCount: result.pdfItemCount,
+                rootAuthorizationSnapshot: result.rootAuthorizationSnapshot
+            )
             onLoad(result)
             self?.index(result.snapshot)
         })

@@ -9,33 +9,44 @@ import Observation
 final class ObservableSetting<Value: Equatable> {
     @ObservationIgnored private let read: () -> Value
     @ObservationIgnored private let write: (Value) -> Void
+    @ObservationIgnored private let cachesValue: Bool
+    @ObservationIgnored private var cachedValue: Value
     @ObservationIgnored var onChange: (Value) -> Void
 
     init(
         read: @escaping () -> Value,
         write: @escaping (Value) -> Void,
+        cached: Bool = false,
         onChange: @escaping (Value) -> Void = { _ in }
     ) {
         self.read = read
         self.write = write
+        self.cachesValue = cached
+        self.cachedValue = read()
         self.onChange = onChange
     }
 
     var value: Value {
         get {
             access(keyPath: \.value)
-            return read()
+            return cachesValue ? cachedValue : read()
         }
         set {
-            guard newValue != read() else { return }
-            withMutation(keyPath: \.value) { write(newValue) }
-            onChange(newValue)
+            let current = cachesValue ? cachedValue : read()
+            guard newValue != current else { return }
+            withMutation(keyPath: \.value) {
+                write(newValue)
+                if cachesValue { cachedValue = read() }
+            }
+            onChange(cachesValue ? cachedValue : newValue)
         }
     }
 
     /// Notifies observers after an external process updated the underlying store.
     func refresh() {
-        withMutation(keyPath: \.value) {}
+        withMutation(keyPath: \.value) {
+            if cachesValue { cachedValue = read() }
+        }
     }
 
     static func hostSetting(
@@ -48,6 +59,7 @@ final class ObservableSetting<Value: Equatable> {
             write: { newValue in
                 settings.mutateLoggingFailure { $0[keyPath: keyPath] = newValue }
             },
+            cached: true,
             onChange: onChange
         )
     }

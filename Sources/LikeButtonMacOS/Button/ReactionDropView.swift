@@ -350,6 +350,13 @@ final class ReactionDropView: NSView {
     /// The side of the outbound drop-chute badge drawn at the upper right of a bound cell.
     static let outboundBadgeSide: CGFloat = 15
 
+    private static let outboundBadgeGlyph: NSImage? = {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        return NSImage(systemSymbolName: "paperplane.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+    }()
+
     /// Draws a paperplane badge on the accent color at the upper right of a bound cell so it
     /// remains distinct from the lower-right green confirmation mark in every layout.
     private static func drawOutboundBadge(in cell: NSRect, opacity: CGFloat) {
@@ -359,11 +366,7 @@ final class ReactionDropView: NSView {
         NSBezierPath(ovalIn: mark.insetBy(dx: -1.5, dy: -1.5)).fill()
         NSColor.controlAccentColor.withAlphaComponent(opacity).setFill()
         NSBezierPath(ovalIn: mark).fill()
-        let configuration = NSImage.SymbolConfiguration(pointSize: 8, weight: .bold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-        guard let glyph = NSImage(systemSymbolName: "paperplane.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)
-        else { return }
+        guard let glyph = outboundBadgeGlyph else { return }
         let size = glyph.size
         glyph.draw(
             in: NSRect(x: mark.midX - size.width / 2, y: mark.midY - size.height / 2, width: size.width, height: size.height),
@@ -376,6 +379,13 @@ final class ReactionDropView: NSView {
     /// The side of the mark that says a reaction has just been used.
     static let confirmationMarkSide: CGFloat = 18
 
+    private static let confirmationCheckGlyph: NSImage? = {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
+        return NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+    }()
+
     /// Draws a check mark on green at the lower right of a cell: the content was
     /// saved, under the reaction in that cell.
     private static func drawConfirmationMark(in cell: NSRect) {
@@ -386,11 +396,7 @@ final class ReactionDropView: NSView {
         NSBezierPath(ovalIn: mark.insetBy(dx: -1.5, dy: -1.5)).fill()
         NSColor.systemGreen.setFill()
         NSBezierPath(ovalIn: mark).fill()
-        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-        guard let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration)
-        else { return }
+        guard let check = confirmationCheckGlyph else { return }
         let size = check.size
         check.draw(in: NSRect(x: mark.midX - size.width / 2, y: mark.midY - size.height / 2, width: size.width, height: size.height))
     }

@@ -23,6 +23,7 @@ struct StoreLoadResult: Sendable {
     let confirmedReactionIDs: [ReactionID]
     let revision: ScanRevision
     let pdfItemCount: Int
+    let rootAuthorizationSnapshot: RootAuthorization.Snapshot
 }
 
 /// Serializes background store scans so at most one scan runs at a time and bursty
@@ -35,6 +36,7 @@ struct StoreLoadResult: Sendable {
 actor StoreCoordinator {
     typealias Scanner = @Sendable (_ preparing: Bool) async -> (StoreSnapshot, HistoryIndex)
 
+    private let store: ItemStore
     private let settledRevision: @MainActor @Sendable () async -> ScanRevision?
     private let scan: Scanner
     private let publish: @MainActor @Sendable (StoreLoadResult) -> Bool
@@ -57,6 +59,7 @@ actor StoreCoordinator {
         canPublish: @escaping @MainActor @Sendable (ScanRevision) -> Bool = { _ in true },
         onLoad: @escaping @MainActor @Sendable (StoreLoadResult) -> Void
     ) {
+        self.store = store
         self.settledRevision = settledRevision
         self.scan = scan ?? { preparing in
             await Task.detached(priority: .userInitiated) {
@@ -112,11 +115,13 @@ actor StoreCoordinator {
             pendingPreparing = false
             pendingConfirmedReactionIDs.removeAll()
             let (snapshot, index) = await scan(preparing)
+            let authSnapshot = store.rootAuthorizationSnapshot()
             guard !isStopped else { break }
             let result = StoreLoadResult(
                 snapshot: snapshot, index: index, confirmedReactionIDs: confirmedIDs, revision: revision,
                 pdfItemCount: index.countsByKind[.files, default: 0] > 0
-                    ? index.listedItems.count(where: HistoryContents.isPDF) : 0
+                    ? index.listedItems.count(where: HistoryContents.isPDF) : 0,
+                rootAuthorizationSnapshot: authSnapshot
             )
             if !(await publish(result)) {
                 // A change overtook this reading: read the store again once it is done.

@@ -129,6 +129,17 @@ struct HistoryQuery {
         let calendar: Calendar
     }
 
+    private struct SmartSearchCountsKey: Equatable {
+        let sessionID: UUID
+        let generation: Int
+        let enrichmentGeneration: Int
+        let reactionIDs: [ReactionID]
+        let groups: [ReactionGroup]
+        let savedSmartSearches: [SavedSmartSearch]
+        let day: Date
+        let calendar: Calendar
+    }
+
     private let enrichment: any EnrichmentReading
     private let semantic: any SemanticScoring
     private let entities: any EntityProviding
@@ -137,6 +148,8 @@ struct HistoryQuery {
     private var searchSnapshot: StoreSnapshot?
     private var searchGeneration: Int?
     private var searchSessionID: UUID?
+    private var smartSearchCountsKey: SmartSearchCountsKey?
+    private var cachedSmartSearchCounts: [UUID: Int] = [:]
 
     init(
         enrichment: any EnrichmentReading = NoOpEnrichmentReader(),
@@ -272,10 +285,27 @@ struct HistoryQuery {
             }
         }
 
-        var smartSearchCounts: [UUID: Int] = [:]
-        if !input.savedSmartSearches.isEmpty {
+        let countsKey = SmartSearchCountsKey(
+            sessionID: input.sessionID,
+            generation: input.generation,
+            enrichmentGeneration: input.enrichmentGeneration,
+            reactionIDs: key.reactionIDs,
+            groups: input.groups,
+            savedSmartSearches: input.savedSmartSearches,
+            day: key.day,
+            calendar: calendar
+        )
+        let smartSearchCounts: [UUID: Int]
+        if smartSearchCountsKey == countsKey {
+            smartSearchCounts = cachedSmartSearchCounts
+        } else if input.savedSmartSearches.isEmpty {
+            smartSearchCounts = [:]
+            smartSearchCountsKey = countsKey
+            cachedSmartSearchCounts = [:]
+        } else {
             let snapshot = resolvedSnapshot()
-            smartSearchCounts.reserveCapacity(input.savedSmartSearches.count)
+            var computed: [UUID: Int] = [:]
+            computed.reserveCapacity(input.savedSmartSearches.count)
             for saved in input.savedSmartSearches {
                 let savedQuery = saved.makeItemQuery(now: now, calendar: calendar)
                 let savedItems = queryService.items(matching: savedQuery, in: snapshot)
@@ -284,8 +314,11 @@ struct HistoryQuery {
                 for item in savedItems {
                     subjects.insert(index.subjectKey(of: item))
                 }
-                smartSearchCounts[saved.id] = subjects.count
+                computed[saved.id] = subjects.count
             }
+            smartSearchCounts = computed
+            smartSearchCountsKey = countsKey
+            cachedSmartSearchCounts = computed
         }
 
         // Every save of one subject is one cell, placed where the subject first comes.

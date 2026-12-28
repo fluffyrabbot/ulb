@@ -35,11 +35,12 @@ public enum ShareContent {
         if trimmed.utf8.count <= maximumBytes {
             return trimmed
         }
-        var prefix = trimmed
-        while prefix.utf8.count > maximumBytes, !prefix.isEmpty {
-            prefix.removeLast()
+        let utf8 = trimmed.utf8
+        var cut = utf8.index(utf8.startIndex, offsetBy: maximumBytes)
+        while cut > utf8.startIndex, cut.samePosition(in: trimmed) == nil {
+            cut = utf8.index(before: cut)
         }
-        let result = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = trimmed[..<cut].trimmingCharacters(in: .whitespacesAndNewlines)
         return result.isEmpty ? nil : result
     }
 

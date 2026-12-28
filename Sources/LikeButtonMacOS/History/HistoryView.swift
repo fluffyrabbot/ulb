@@ -571,11 +571,7 @@ struct HistoryContent: View {
     /// Over the items shown, when one or more mounted external libraries are offline,
     /// denied, volume-replaced, or truncated by depth limits.
     private func incompleteRootsBar(_ incomplete: [RootCoverage]) -> some View {
-        let bindingsByID = Dictionary(
-            history.store.mountedBindings().map { ($0.bindingID, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let summary = Self.incompleteRootsSummary(incomplete, bindingsByID: bindingsByID)
+        let summary = Self.incompleteRootsSummary(incomplete, bindingsByID: history.contents.mountedBindingsByID)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "externaldrive.badge.exclamationmark")
                 .foregroundStyle(.orange)

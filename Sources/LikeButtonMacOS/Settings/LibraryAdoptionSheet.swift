@@ -39,10 +39,7 @@ struct LibraryAdoptionSheet: View {
     @State private var maxDepth: Int = DirectoryWalker.defaultMaxDepth
     @State private var allowUnscopedLocalMCP = false
     @State private var errorMessage: String?
-
-    private var nonExternalReactions: [Reaction] {
-        store.reactions().filter { !$0.isExternal }
-    }
+    @State private var nonExternalReactions: [Reaction] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -201,6 +198,11 @@ struct LibraryAdoptionSheet: View {
             .padding(.vertical, 12)
         }
         .frame(minWidth: 520, idealWidth: 560, minHeight: 480, idealHeight: 520)
+        .onAppear {
+            if nonExternalReactions.isEmpty {
+                nonExternalReactions = store.reactions().filter { !$0.isExternal }
+            }
+        }
     }
 
     private var canAdopt: Bool {

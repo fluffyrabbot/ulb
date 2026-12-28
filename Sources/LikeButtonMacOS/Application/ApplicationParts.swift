@@ -92,6 +92,9 @@ final class ApplicationParts {
             secretStore: discordWebhookSecretStore,
             sendPayload: discordWebhookSend
         )
+        catalog.onClearedBindings = { [weak discordWebhooks] in
+            discordWebhooks?.reload()
+        }
         history = History(
             session: session,
             catalog: catalog,
@@ -254,14 +257,14 @@ final class ApplicationParts {
 
     /// Triggers an asynchronous drain of any deferred browser media upgrades for the active store.
     func drainPendingMedia() {
-        history.reloadPendingMediaIDs()
+        history.reloadPendingMediaIDsAsync()
         session.drainPendingMedia()
     }
 
     /// Forces one pending media job (or all backed-off jobs of the active store) immediately due
     /// and starts draining right away.
     func retryPendingMedia(jobID: String? = nil) {
-        history.reloadPendingMediaIDs()
+        history.reloadPendingMediaIDsAsync()
         session.retryPendingMedia(jobID: jobID)
     }
 

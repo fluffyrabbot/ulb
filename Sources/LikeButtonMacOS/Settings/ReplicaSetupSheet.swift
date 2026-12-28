@@ -22,10 +22,7 @@ struct ReplicaSetupSheet: View {
     @State private var metadataMode: ReplicaMetadataMode = .nativeXattr
     @State private var autoReplicateOnCapture = false
     @State private var errorMessage: String?
-
-    private var nonExternalReactions: [Reaction] {
-        store.reactions().filter { !$0.isExternal }
-    }
+    @State private var nonExternalReactions: [Reaction] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -154,6 +151,9 @@ struct ReplicaSetupSheet: View {
         }
         .frame(minWidth: 500, idealWidth: 540, minHeight: 460, idealHeight: 500)
         .onAppear {
+            if nonExternalReactions.isEmpty {
+                nonExternalReactions = store.reactions().filter { !$0.isExternal }
+            }
             if selectedReactionID == nil {
                 selectedReactionID = nonExternalReactions.first?.id
             }

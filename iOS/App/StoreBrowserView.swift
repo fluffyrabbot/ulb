@@ -182,14 +182,15 @@ struct StoreBrowserView: View {
     }
 
     private var itemsSection: some View {
-        Section("Saved Items") {
+        let items = model.filteredItems
+        return Section("Saved Items") {
             if model.isLoading && model.snapshot == nil {
                 HStack {
                     ProgressView()
                     Text("Loading folder…")
                         .foregroundStyle(.secondary)
                 }
-            } else if model.filteredItems.isEmpty {
+            } else if items.isEmpty {
                 ContentUnavailableView(
                     model.searchText.isEmpty ? "No Saved Items" : "No Matching Items",
                     systemImage: "tray",
@@ -200,7 +201,7 @@ struct StoreBrowserView: View {
                     )
                 )
             } else {
-                ForEach(model.filteredItems) { item in
+                ForEach(items) { item in
                     ItemRow(
                         item: item,
                         reaction: model.reaction(for: item.reactionIdentifier),

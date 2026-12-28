@@ -193,6 +193,7 @@ final class DiscordWebhookController {
     @ObservationIgnored let settings: HostSettingsStore
     @ObservationIgnored let secretStore: any DiscordWebhookSecretStoring
     @ObservationIgnored let sendPayload: SendPayload
+    @ObservationIgnored private var cachedSettings = HostSettings()
 
     private(set) var destinations: [DiscordWebhookDestination] = []
     private(set) var revokedDestinationIDs: Set<UUID> = []
@@ -225,6 +226,7 @@ final class DiscordWebhookController {
 
     func reload() {
         let current = settings.read()
+        cachedSettings = current
         destinations = current.discordWebhooks
         let validIDs = Set(destinations.map(\.id))
         revokedDestinationIDs = revokedDestinationIDs.intersection(validIDs)
@@ -314,13 +316,13 @@ final class DiscordWebhookController {
 
     func boundDestination(for reaction: Reaction, in store: ItemStore) -> DiscordWebhookDestination? {
         _ = bindingRevision
-        return settings.read().webhookDestination(for: reaction, in: store)
+        return cachedSettings.webhookDestination(for: reaction, in: store)
     }
 
     func boundDestinations(for reactions: [Reaction], in store: ItemStore) -> [ReactionID: DiscordWebhookDestination] {
-        let current = settings.read()
+        _ = bindingRevision
         return Dictionary(uniqueKeysWithValues: reactions.compactMap { reaction in
-            current.webhookDestination(for: reaction, in: store).map { (reaction.id, $0) }
+            cachedSettings.webhookDestination(for: reaction, in: store).map { (reaction.id, $0) }
         })
     }
 
@@ -342,6 +344,7 @@ final class DiscordWebhookController {
             updated = hostSettings.setWebhookBinding(destinationID, for: reaction, in: store)
         }
         if updated {
+            cachedSettings = settings.read()
             bindingRevision &+= 1
             onBindingsChanged()
         }
@@ -352,6 +355,7 @@ final class DiscordWebhookController {
         settings.mutateLoggingFailure { hostSettings in
             hostSettings.clearWebhookBinding(for: reactionID, in: store)
         }
+        cachedSettings = settings.read()
         bindingRevision &+= 1
         onBindingsChanged()
     }
@@ -363,6 +367,7 @@ final class DiscordWebhookController {
                 hostSettings.clearWebhookBinding(for: reactionID, in: store)
             }
         }
+        cachedSettings = settings.read()
         bindingRevision &+= 1
         onBindingsChanged()
     }

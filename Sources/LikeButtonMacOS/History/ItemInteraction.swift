@@ -15,7 +15,7 @@ enum HistoryActions {
 
     /// Shows the items' files in the Finder, and of a stack every file of it.
     static func showInFinder(_ items: [Item], in history: History) {
-        history.desktop.revealInFinder(history.stackedItems(of: items).map { history.store.fileURL(of: $0) })
+        history.desktop.revealInFinder(history.stackedItems(of: items).map { history.fileURL(of: $0) })
     }
 
     /// What the command that removes the items is called: it says how many writable files go
@@ -216,16 +216,23 @@ struct ItemInteraction: ViewModifier {
                 }
             }
         }
-        let discordDigest = HistoryActions.discordDigest(for: targets, in: history)
-        if discordDigest.parts.count == 1 {
-            Button(targets.count == 1 ? "Copy for Discord" : "Copy Selection for Discord") {
-                HistoryActions.copyDiscordDigestPart(discordDigest)
+        if targets.count == 1 {
+            Button("Copy for Discord") {
+                let digest = HistoryActions.discordDigest(for: targets, in: history)
+                HistoryActions.copyDiscordDigestPart(digest)
             }
-        } else if discordDigest.parts.count > 1 {
-            Menu("Copy Selection for Discord") {
-                ForEach(Array(discordDigest.parts.enumerated()), id: \.offset) { index, _ in
-                    Button("Copy Part \(index + 1) of \(discordDigest.parts.count)") {
-                        HistoryActions.copyDiscordDigestPart(discordDigest, partIndex: index)
+        } else {
+            let discordDigest = HistoryActions.discordDigest(for: targets, in: history)
+            if discordDigest.parts.count == 1 {
+                Button("Copy Selection for Discord") {
+                    HistoryActions.copyDiscordDigestPart(discordDigest)
+                }
+            } else if discordDigest.parts.count > 1 {
+                Menu("Copy Selection for Discord") {
+                    ForEach(Array(discordDigest.parts.enumerated()), id: \.offset) { index, _ in
+                        Button("Copy Part \(index + 1) of \(discordDigest.parts.count)") {
+                            HistoryActions.copyDiscordDigestPart(discordDigest, partIndex: index)
+                        }
                     }
                 }
             }
@@ -273,7 +280,7 @@ struct ItemInteraction: ViewModifier {
                 : preview
             provider = NSItemProvider(object: full as NSString)
         case .image, .file:
-            provider = NSItemProvider(contentsOf: history.store.fileURL(of: item)) ?? NSItemProvider()
+            provider = NSItemProvider(contentsOf: history.fileURL(of: item)) ?? NSItemProvider()
         }
         // For the history's own sidebar: which items are dragged, the whole selection
         // when the item is in it.

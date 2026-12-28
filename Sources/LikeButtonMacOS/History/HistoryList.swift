@@ -46,7 +46,7 @@ struct HistoryList: View {
                             ForEach(items) { item in
                                 ItemRow(
                                     item: item, history: history, columns: columns,
-                                    isSelected: history.selection.contains(item.id), isShaded: !(indexByID[item.id] ?? 0).isMultiple(of: 2),
+                                    isShaded: !(indexByID[item.id] ?? 0).isMultiple(of: 2),
                                     onClick: onClick
                                 )
                             }
@@ -116,7 +116,7 @@ struct ItemRow: View {
     let item: Item
     let history: History
     let columns: [HistoryColumn]
-    let isSelected: Bool
+    var isSelected: Bool? = nil
     /// Whether the row is one of every second, which are shaded to lead the eye across.
     let isShaded: Bool
     /// Called on a click, so the list takes the keyboard.
@@ -125,6 +125,10 @@ struct ItemRow: View {
     static let height: CGFloat = 26
     static let snippetRowHeight: CGFloat = 44
     static let iconSide: CGFloat = 18
+
+    private var effectiveIsSelected: Bool {
+        isSelected ?? history.selection.contains(item.id)
+    }
 
     private var searchMatch: SearchMatchDetail? {
         history.searchMatch(for: item.id)
@@ -135,6 +139,7 @@ struct ItemRow: View {
     }
 
     var body: some View {
+        let selected = effectiveIsSelected
         HStack(spacing: HistoryColumn.spacing) {
             ForEach(columns, id: \.self) { column in
                 cell(of: column).frame(of: column)
@@ -143,9 +148,9 @@ struct ItemRow: View {
         .font(.callout)
         .padding(.horizontal, HistoryColumn.spacing)
         .frame(height: showsSnippetLine ? Self.snippetRowHeight : Self.height)
-        .background(isSelected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(isShaded ? 0.06 : 0))
+        .background(selected ? Color.accentColor.opacity(0.25) : Color.secondary.opacity(isShaded ? 0.06 : 0))
         .contentShape(Rectangle())
-        .modifier(ItemInteraction(item: item, history: history, isSelected: isSelected, onClick: onClick))
+        .modifier(ItemInteraction(item: item, history: history, isSelected: selected, onClick: onClick))
     }
 
     @ViewBuilder private func cell(of column: HistoryColumn) -> some View {
@@ -256,7 +261,7 @@ struct ItemRow: View {
         switch item.payload {
         case .image:
             ThumbnailView(
-                file: history.store.fileURL(of: item), loader: history.thumbnails, fills: true,
+                file: history.fileURL(of: item), loader: history.thumbnails, fills: true,
                 side: ThumbnailView.rowSide, modified: history.modificationDate(of: item),
                 isDataless: history.isDataless(item),
                 bindingID: ItemLocator(itemID: item.id)?.bindingID
@@ -264,7 +269,7 @@ struct ItemRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 3))
         case .file(let fileName):
             ThumbnailView(
-                file: history.store.fileURL(of: item), loader: history.thumbnails, fills: History.isVideo(fileName: fileName),
+                file: history.fileURL(of: item), loader: history.thumbnails, fills: History.isVideo(fileName: fileName),
                 side: ThumbnailView.rowSide, modified: history.modificationDate(of: item),
                 isDataless: history.isDataless(item),
                 bindingID: ItemLocator(itemID: item.id)?.bindingID

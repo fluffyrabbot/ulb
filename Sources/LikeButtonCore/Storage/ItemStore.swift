@@ -469,6 +469,10 @@ public struct ItemStore: Sendable {
         itemRepository.fileURL(of: item)
     }
 
+    package func fileURL(of item: Item, authSnapshot: RootAuthorization.Snapshot) -> URL {
+        itemRepository.fileURL(of: item, authSnapshot: authSnapshot)
+    }
+
     public func payloadFileURL(of item: Item) -> URL? {
         itemRepository.payloadFileURL(of: item)
     }

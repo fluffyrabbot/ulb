@@ -21,6 +21,8 @@ struct StorageCustodyView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var report: StoreCustodyReport?
     @State private var mountedLibraries: [LibraryRootRecord] = []
+    @State private var reachableLibraryIDs: Set<RootBindingID> = []
+    @State private var existingReactionFolderPaths: Set<String> = []
     @State private var configuredReplicas: [ReplicaBindingRecord] = []
     @State private var replicaCounts: [RootBindingID: Int] = [:]
     @State private var driftReports: [RootBindingID: ReplicaDriftReport] = [:]
@@ -164,27 +166,14 @@ struct StorageCustodyView: View {
                             }
                             Spacer(minLength: 8)
                         }
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 6) {
-                                replicaActionButtons(
-                                    replica: replica,
-                                    replicaName: replicaName,
-                                    drift: drift,
-                                    isVerifying: isVerifying,
-                                    isRepairing: isRepairing
-                                )
-                            }
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    replicaActionButtons(
-                                        replica: replica,
-                                        replicaName: replicaName,
-                                        drift: drift,
-                                        isVerifying: isVerifying,
-                                        isRepairing: isRepairing
-                                    )
-                                }
-                            }
+                        HStack(spacing: 6) {
+                            replicaActionButtons(
+                                replica: replica,
+                                replicaName: replicaName,
+                                drift: drift,
+                                isVerifying: isVerifying,
+                                isRepairing: isRepairing
+                            )
                         }
                         Text(verbatim: replica.targetDirectory.nativePath)
                             .font(.caption.monospaced())
@@ -267,14 +256,8 @@ struct StorageCustodyView: View {
     private func syncReplica(_ replica: ReplicaBindingRecord) {
         let store = storeProvider()
         let journal = self.replicaJournal
-        let pendingQueue = PendingMediaQueue.defaultQueue(for: store.rootDirectory)
-        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        let pendingIDs = Set(
-            (pendingQueue?.jobs() ?? [])
-                .filter { $0.storePath == storePath }
-                .map(\.placeholderItemIdentifier)
-        )
         Task.detached(priority: .userInitiated) {
+            let pendingIDs = PendingMediaQueue.pendingItemIDs(for: store.rootDirectory)
             let result = ReplicaDeliveryEngine.deliver(
                 for: store,
                 binding: replica,
@@ -312,15 +295,9 @@ struct StorageCustodyView: View {
     private func verifyReplica(_ replica: ReplicaBindingRecord) {
         let store = storeProvider()
         let journal = self.replicaJournal
-        let pendingQueue = PendingMediaQueue.defaultQueue(for: store.rootDirectory)
-        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        let pendingIDs = Set(
-            (pendingQueue?.jobs() ?? [])
-                .filter { $0.storePath == storePath }
-                .map(\.placeholderItemIdentifier)
-        )
         verifyingReplicaIDs.insert(replica.bindingID)
         Task.detached(priority: .userInitiated) {
+            let pendingIDs = PendingMediaQueue.pendingItemIDs(for: store.rootDirectory)
             let drift = ReplicaDeliveryEngine.verifyDrift(
                 for: store,
                 binding: replica,
@@ -338,15 +315,9 @@ struct StorageCustodyView: View {
     private func repairReplica(_ replica: ReplicaBindingRecord) {
         let store = storeProvider()
         let journal = self.replicaJournal
-        let pendingQueue = PendingMediaQueue.defaultQueue(for: store.rootDirectory)
-        let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
-        let pendingIDs = Set(
-            (pendingQueue?.jobs() ?? [])
-                .filter { $0.storePath == storePath }
-                .map(\.placeholderItemIdentifier)
-        )
         repairingReplicaIDs.insert(replica.bindingID)
         Task.detached(priority: .userInitiated) {
+            let pendingIDs = PendingMediaQueue.pendingItemIDs(for: store.rootDirectory)
             let repairReport = ReplicaDeliveryEngine.repair(
                 for: store,
                 binding: replica,
@@ -441,7 +412,7 @@ struct StorageCustodyView: View {
                                 .padding(.vertical, 1)
                                 .background(Color.secondary.opacity(0.15), in: Capsule())
                             Spacer()
-                            if FileManager.default.fileExists(atPath: library.rootPath) {
+                            if reachableLibraryIDs.contains(library.bindingID) {
                                 Button("Reveal") {
                                     desktop.revealInFinder([library.rootDirectory])
                                 }
@@ -496,7 +467,7 @@ struct StorageCustodyView: View {
                 Text("\(report.totalItems) total · \(report.localItems) local · \(report.datalessItems) cloud-evicted")
             }
             LabeledContent("Archive size") {
-                Text(ByteCountFormatter.string(fromByteCount: report.totalBytes, countStyle: .file))
+                Text(ItemFormatter.formatByteCount(report.totalBytes))
             }
             LabeledContent("Incomplete & retrying") {
                 Text("\(report.incompleteItemCount) incomplete · \(report.pendingMediaJobCount) retrying")
@@ -608,7 +579,7 @@ struct StorageCustodyView: View {
                             .font(.callout)
                             .foregroundStyle(.orange)
                     }
-                    if FileManager.default.fileExists(atPath: reaction.folderPath) {
+                    if existingReactionFolderPaths.contains(reaction.folderPath) {
                         Button("Reveal") {
                             desktop.revealInFinder([URL(fileURLWithPath: reaction.folderPath, isDirectory: true)])
                         }
@@ -633,9 +604,22 @@ struct StorageCustodyView: View {
             for replica in replicas {
                 counts[replica.bindingID] = journal.ledgerEntries(for: store.identity, bindingID: replica.bindingID).count
             }
+            var reachableLibraries: Set<RootBindingID> = []
+            for library in libraries {
+                let exists = (try? RootIOExecutor.shared.perform(for: library.bindingID) {
+                    FileManager.default.fileExists(atPath: library.rootPath)
+                }) ?? false
+                if exists { reachableLibraries.insert(library.bindingID) }
+            }
+            var existingReactions: Set<String> = []
+            for reaction in built.reactions where FileManager.default.fileExists(atPath: reaction.folderPath) {
+                existingReactions.insert(reaction.folderPath)
+            }
             await MainActor.run {
                 self.report = built
                 self.mountedLibraries = libraries
+                self.reachableLibraryIDs = reachableLibraries
+                self.existingReactionFolderPaths = existingReactions
                 self.configuredReplicas = replicas
                 self.replicaCounts = counts
                 self.isLoading = false
@@ -667,7 +651,7 @@ struct StorageCustodyView: View {
             return "Not created yet"
         }
         if !location.path.hasPrefix("/") { return "macOS Keychain" }
-        var parts = [ByteCountFormatter.string(fromByteCount: location.byteCount, countStyle: .file)]
+        var parts = [ItemFormatter.formatByteCount(location.byteCount)]
         if let itemCount = location.itemCount {
             parts.append("\(itemCount) \(itemCount == 1 ? "entry" : "entries")")
         }

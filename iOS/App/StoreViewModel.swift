@@ -17,26 +17,31 @@ final class StoreViewModel {
     private(set) var reactionCounts: [ReactionID: Int] = [:]
     private(set) var totalItemCount = 0
     private(set) var snapshot: StoreSnapshot?
+    private(set) var filteredItems: [Item] = []
     private(set) var isLoading = false
     private(set) var statusMessage: String?
     private(set) var errorMessage: String?
 
-    var selectedReactionID: ReactionID?
-    var searchText = ""
+    var selectedReactionID: ReactionID? {
+        didSet { if selectedReactionID != oldValue { recomputeFilteredItems() } }
+    }
+    var searchText = "" {
+        didSet { if searchText != oldValue { recomputeFilteredItems() } }
+    }
 
+    @ObservationIgnored private var reactionsByID: [ReactionID: Reaction] = [:]
     private var refreshTask: Task<Void, Never>?
     private var drainTask: Task<Void, Never>?
-
-    var hasUnavailableBookmark: Bool {
-        unavailableBookmarkReason != nil
-    }
 
     var buttonReactions: [Reaction] {
         StoreBookmark.buttonReactions(from: reactions)
     }
 
-    var filteredItems: [Item] {
-        guard let snapshot else { return [] }
+    private func recomputeFilteredItems() {
+        guard let snapshot else {
+            filteredItems = []
+            return
+        }
         let words = searchText
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
@@ -44,7 +49,7 @@ final class StoreViewModel {
             words: words,
             reactionIdentifier: selectedReactionID
         )
-        return QueryService().items(matching: query, in: snapshot)
+        filteredItems = QueryService().items(matching: query, in: snapshot)
     }
 
     nonisolated static func listedItemCount(in snapshot: StoreSnapshot) -> Int {
@@ -55,7 +60,7 @@ final class StoreViewModel {
     }
 
     func reaction(for identifier: ReactionID) -> Reaction? {
-        reactions.first { $0.id == identifier }
+        reactionsByID[identifier]
     }
 
     func reload() {
@@ -98,23 +103,27 @@ final class StoreViewModel {
                 isCustomFolder = value.isCustomFolder
                 isUbiquitous = value.isUbiquitous
                 reactions = value.reactions
+                reactionsByID = Dictionary(value.reactions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                 reactionCounts = value.counts
                 totalItemCount = value.totalItemCount
                 snapshot = value.snapshot
                 if let selected = selectedReactionID,
-                   !value.reactions.contains(where: { $0.id == selected })
+                   reactionsByID[selected] == nil
                 {
                     selectedReactionID = nil
                 }
+                recomputeFilteredItems()
             case .unavailableBookmark(let savedName, let reason):
                 unavailableBookmarkName = savedName
                 unavailableBookmarkReason = reason
                 folderName = savedName ?? StoreBookmark.defaultFolderName
                 isCustomFolder = true
                 reactions = []
+                reactionsByID = [:]
                 reactionCounts = [:]
                 totalItemCount = 0
                 snapshot = nil
+                filteredItems = []
                 errorMessage = nil
             }
         }

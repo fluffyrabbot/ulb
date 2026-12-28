@@ -220,36 +220,18 @@ struct ItemInspectorView: View {
                         guard !Task.isCancelled else { return }
                     }
                     let itemID = item.id
-                    let duplicates = history.nearDuplicateItemIDs(for: itemID).count
-                    let inertTargetURL: URL? = (PreviewSafety.isExcludedFromSystemPreview(item: item) && !history.isDataless(item))
-                        ? history.store.fileURL(of: item)
-                        : nil
-                    async let loadedEnrichment = history.loadEnrichment(for: itemID)
-                    async let loadedVisual = history.loadVisualMetadata(for: itemID)
-                    async let loadedEntities = history.loadEntitySummary(for: itemID)
-                    async let loadedPriceHistory = item.isProduct ? history.loadPriceHistory(for: item) : nil
-                    async let loadedRelated = history.loadRelatedItems(for: itemID, limit: 10)
-                    async let loadedInertWeb: InertWebExtraction? = {
-                        guard let inertTargetURL else { return nil }
-                        return await Task.detached(priority: .userInitiated) {
-                            InertWebArchiveExtractor.extract(from: inertTargetURL)
-                        }.value
-                    }()
-                    let (nextEnrichment, nextVisual, nextEntities, nextPriceHistory, nextRelated, nextInertWeb) = await (
-                        loadedEnrichment, loadedVisual, loadedEntities, loadedPriceHistory, loadedRelated, loadedInertWeb
-                    )
-                    guard !Task.isCancelled, history.inspectedItem?.id == itemID else { return }
-                    enrichment = nextEnrichment
-                    visualMetadata = nextVisual
-                    entitySummary = nextEntities
-                    priceHistory = nextPriceHistory
-                    related = nextRelated
-                    nearDuplicateCount = duplicates
-                    inertWebExtraction = nextInertWeb
+                    guard let payload = await history.loadInspectorPayload(for: item),
+                          !Task.isCancelled,
+                          history.inspectedItem?.id == itemID
+                    else { return }
+                    enrichment = payload.enrichment
+                    visualMetadata = payload.visualMetadata
+                    entitySummary = payload.entitySummary
+                    priceHistory = payload.priceHistory
+                    related = payload.related
+                    nearDuplicateCount = payload.nearDuplicateCount
+                    inertWebExtraction = payload.inertWebExtraction
                     loadedForID = itemID
-                    if let target = history.inspectorScrollTarget {
-                        history.inspectorScrollTarget = target
-                    }
                 }
             } else {
                 ContentUnavailableView {
@@ -287,7 +269,7 @@ struct ItemInspectorView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if !history.store.capabilities(for: item.id).allowsWrite {
+            if !history.capabilities(for: item.id).allowsWrite {
                 Label("Read-only external library (zero writes)", systemImage: "lock.doc")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -970,7 +952,7 @@ struct ItemInspectorView: View {
         switch item.payload {
         case .image:
             ThumbnailView(
-                file: history.store.fileURL(of: item),
+                file: history.fileURL(of: item),
                 loader: history.thumbnails,
                 fills: true,
                 side: ThumbnailView.rowSide,
@@ -981,7 +963,7 @@ struct ItemInspectorView: View {
             .clipShape(RoundedRectangle(cornerRadius: 4))
         case .file(let fileName):
             ThumbnailView(
-                file: history.store.fileURL(of: item),
+                file: history.fileURL(of: item),
                 loader: history.thumbnails,
                 fills: History.isVideo(fileName: fileName),
                 side: ThumbnailView.rowSide,

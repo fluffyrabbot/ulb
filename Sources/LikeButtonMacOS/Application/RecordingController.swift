@@ -17,16 +17,19 @@ final class RecordingController {
     let settings: HostSettingsStore
     let preferences: Preferences
     private(set) var recordingError: String?
+    @ObservationIgnored private var cachedSettings: HostSettings
+    @ObservationIgnored private var cachedSitesNotFound: [SiteNotFound]?
 
     init(settings: HostSettingsStore = .resolved(), preferences: Preferences = Preferences()) {
         self.settings = settings
         self.preferences = preferences
+        self.cachedSettings = settings.read()
     }
 
     /// What the person has chosen: everything recorded, until they choose otherwise.
     var choice: RecordingChoice {
         access(keyPath: \.choice)
-        return settings.read().recordingChoice
+        return cachedSettings.recordingChoice
     }
 
     /// Whether anything is recorded: the one switch over all the others. Setting it
@@ -37,12 +40,14 @@ final class RecordingController {
             withMutation(keyPath: \.choice) {
                 do {
                     try settings.mutate { $0.recordsExternalReactions = newValue }
+                    cachedSettings = settings.read()
                     preferences.hasAnsweredRecordingNotice = true
                     recordingError = nil
                 } catch {
                     recordingError = "Couldn’t save your recording choice. Check the setting and try again."
                 }
             }
+            withMutation(keyPath: \.sitesNotFound) { cachedSitesNotFound = nil }
         }
     }
 
@@ -53,6 +58,7 @@ final class RecordingController {
         set {
             withMutation(keyPath: \.choice) {
                 settings.mutateLoggingFailure { $0.countsPostsSeen = newValue }
+                cachedSettings = settings.read()
             }
         }
     }
@@ -61,12 +67,13 @@ final class RecordingController {
     var discordSaveEmoji: String {
         get {
             access(keyPath: \.choice)
-            return HostSettings.normalizedDiscordSaveEmoji(settings.read().discordSaveEmoji)
+            return HostSettings.normalizedDiscordSaveEmoji(cachedSettings.discordSaveEmoji)
         }
         set {
             let normalized = HostSettings.normalizedDiscordSaveEmoji(newValue)
             withMutation(keyPath: \.choice) {
                 settings.mutateLoggingFailure { $0.discordSaveEmoji = normalized }
+                cachedSettings = settings.read()
             }
         }
     }
@@ -76,11 +83,12 @@ final class RecordingController {
     var discordIncludeDirectMessages: Bool {
         get {
             access(keyPath: \.choice)
-            return settings.read().discordIncludeDirectMessages
+            return cachedSettings.discordIncludeDirectMessages
         }
         set {
             withMutation(keyPath: \.choice) {
                 settings.mutateLoggingFailure { $0.discordIncludeDirectMessages = newValue }
+                cachedSettings = settings.read()
             }
         }
     }
@@ -98,7 +106,9 @@ final class RecordingController {
                 changed.setIncluded(external, isIncluded)
                 $0.recordingChoice = changed
             }
+            cachedSettings = settings.read()
         }
+        withMutation(keyPath: \.sitesNotFound) { cachedSitesNotFound = nil }
     }
 
     /// Whether the notice that reactions given on sites are recorded is still to be
@@ -121,18 +131,28 @@ final class RecordingController {
 
     /// Reads the settings again, after the native messaging host set them.
     func settingsDidChangeElsewhere() {
-        withMutation(keyPath: \.choice) {}
+        withMutation(keyPath: \.choice) {
+            cachedSettings = settings.read()
+        }
+        withMutation(keyPath: \.sitesNotFound) {
+            cachedSitesNotFound = nil
+        }
     }
 
     /// The sites, among those with a reaction recorded, whose checks in the browser have
     /// not found a control the record can use: reactions given there may not be recorded.
     var sitesNotFound: [SiteNotFound] {
         access(keyPath: \.sitesNotFound)
-        return settings.siteChecksFile.sitesNotFound(among: choice.recordedSites)
+        if let cached = cachedSitesNotFound { return cached }
+        let loaded = settings.siteChecksFile.sitesNotFound(among: cachedSettings.recordingChoice.recordedSites)
+        cachedSitesNotFound = loaded
+        return loaded
     }
 
     /// Reads the checks of sites again, after the native messaging host added to them.
     func siteChecksDidChangeElsewhere() {
-        withMutation(keyPath: \.sitesNotFound) {}
+        withMutation(keyPath: \.sitesNotFound) {
+            cachedSitesNotFound = nil
+        }
     }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import ImageIO
 import LikeButtonCore
 import LikeButtonShare
 import SwiftUI
@@ -47,6 +48,7 @@ private struct ShareSheetView: View {
     let onCancel: () -> Void
 
     @State private var batch: StagedShareBatch?
+    @State private var previewThumbnail: UIImage?
     @State private var leasedStore: StoreBookmark.ResolvedStore?
     @State private var reactions: [Reaction] = []
     @State private var folderName = StoreBookmark.defaultFolderName
@@ -165,8 +167,8 @@ private struct ShareSheetView: View {
     private var previewCard: some View {
         if let first = batch?.payloads.first {
             HStack(spacing: 12) {
-                if let imageData = first.image?.data, let uiImage = UIImage(data: imageData) {
-                    Image(uiImage: uiImage)
+                if let previewThumbnail {
+                    Image(uiImage: previewThumbnail)
                         .resizable()
                         .scaledToFill()
                         .frame(width: 52, height: 52)
@@ -232,8 +234,24 @@ private struct ShareSheetView: View {
             }
         }
         let resolvedBatch = await IOSShareExtractor.extract(from: inputItems)
+        let thumbnailTask = Task.detached(priority: .userInitiated) { () -> UIImage? in
+            guard let data = resolvedBatch.payloads.first?.image?.data else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 156,
+            ]
+            if let source = CGImageSourceCreateWithData(data as CFData, nil),
+               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            {
+                return UIImage(cgImage: cgImage)
+            }
+            return UIImage(data: data)
+        }
         let storeMeta = await storeMetaTask.value
+        let loadedThumbnail = await thumbnailTask.value
         batch = resolvedBatch
+        previewThumbnail = loadedThumbnail
         switch storeMeta {
         case .success(let (resolved, loadedReactions)):
             releaseLease()

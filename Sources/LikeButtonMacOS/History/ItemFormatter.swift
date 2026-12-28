@@ -53,7 +53,16 @@ final class ItemFormatter {
     }
 
     private nonisolated static let datePrefixRegex = try! NSRegularExpression(pattern: #"^\d{4}-\d{2}-\d{2} \d{2}\.\d{2} "#)
+    private static let byteCountFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
     private var dateCache = DateTextCache()
+
+    static func formatByteCount(_ bytes: Int64) -> String {
+        byteCountFormatter.string(fromByteCount: bytes)
+    }
 
     func invalidateDateCache() {
         dateCache.values.removeAll(keepingCapacity: true)
@@ -144,7 +153,7 @@ final class ItemFormatter {
         case .site: HistoryGrouping.site(of: item)
         case .application: HistoryGrouping.application(of: item)
         case .date: savedTextCached(of: item.captureDate)
-        case .size: fileSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+        case .size: fileSize.map { Self.formatByteCount(Int64($0)) }
         }
     }
 
@@ -267,7 +276,7 @@ final class ItemFormatter {
         let origin = HistoryGrouping.site(of: item) ?? HistoryGrouping.application(of: item)
         let title = resolvedTitle ?? Self.title(of: item)
         let productDetail = Self.productDetailText(of: item, excludingTitle: title)
-        return [title, productDetail, reactionTitle, origin, Self.savedText(of: item.captureDate, now: now, calendar: calendar)]
+        return [title, productDetail, reactionTitle, origin, savedTextCached(of: item.captureDate, now: now, calendar: calendar)]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " · ")

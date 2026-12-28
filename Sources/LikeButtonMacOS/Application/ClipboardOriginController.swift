@@ -123,7 +123,7 @@ final class ClipboardOriginController {
 
     /// Begins or ends noting, as the setting says.
     private func applySetting() {
-        let isWanted = settings.read().notesClipboardOrigin
+        let isWanted = notingSetting.value
         guard isWanted != (note != nil) else { return }
         guard isWanted else {
             note = nil

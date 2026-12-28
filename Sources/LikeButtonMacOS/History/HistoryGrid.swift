@@ -42,7 +42,7 @@ struct HistoryGrid: View {
                             Section {
                                 ForEach(group.items) { item in
                                     ItemCell(
-                                        item: item, history: history, isSelected: history.selection.contains(item.id),
+                                        item: item, history: history,
                                         size: itemSize, marksReaction: marksReactions, onClick: onFocusGrid
                                     )
                                 }
@@ -175,7 +175,7 @@ struct HistoryGridBar: View {
 struct ItemCell: View {
     let item: Item
     let history: History
-    let isSelected: Bool
+    var isSelected: Bool? = nil
     /// How large the grid draws its items, which decides whether the cell has a caption.
     var size: HistoryItemSize = .standard
     /// Whether a cell with no caption is marked with its reaction, as it is where the
@@ -183,6 +183,10 @@ struct ItemCell: View {
     var marksReaction = false
     /// Called on a click, so the grid takes the keyboard.
     let onClick: () -> Void
+
+    private var effectiveIsSelected: Bool {
+        isSelected ?? history.selection.contains(item.id)
+    }
 
     /// The radius of the preview's corners, and how far outside it the ring that marks
     /// a selected item is drawn.
@@ -214,22 +218,24 @@ struct ItemCell: View {
                 // An edge, so a pale picture does not run into the window behind it.
                 .overlay(RoundedRectangle(cornerRadius: Self.previewCornerRadius).strokeBorder(Color.primary.opacity(0.08)))
                 .overlay(alignment: .bottomLeading) {
-                    let reactions = history.reactions(markingCellOf: item).prefix(Self.maximumReactionMarkCount)
-                    if marksReaction && !size.showsCaptions, !reactions.isEmpty {
-                        // On a patch of the window's own colour, which no picture shows
-                        // through, so a heart is seen on a red picture as on any other.
-                        // Its edge and shadow part it from a picture as pale as itself.
-                        let patch = RoundedRectangle(cornerRadius: 6)
-                        HStack(spacing: 2) {
-                            ForEach(reactions) { reaction in
-                                ReactionFaceView(catalog: history.catalog, reaction: reaction, side: Self.reactionMarkSide)
+                    if marksReaction && !size.showsCaptions {
+                        let reactions = history.reactions(markingCellOf: item).prefix(Self.maximumReactionMarkCount)
+                        if !reactions.isEmpty {
+                            // On a patch of the window's own colour, which no picture shows
+                            // through, so a heart is seen on a red picture as on any other.
+                            // Its edge and shadow part it from a picture as pale as itself.
+                            let patch = RoundedRectangle(cornerRadius: 6)
+                            HStack(spacing: 2) {
+                                ForEach(reactions) { reaction in
+                                    ReactionFaceView(catalog: history.catalog, reaction: reaction, side: Self.reactionMarkSide)
+                                }
                             }
+                            .padding(Self.reactionMarkMargin)
+                            .background(Color(nsColor: .controlBackgroundColor), in: patch)
+                            .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                            .padding(4)
                         }
-                        .padding(Self.reactionMarkMargin)
-                        .background(Color(nsColor: .controlBackgroundColor), in: patch)
-                        .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
-                        .padding(4)
                     }
                 }
                 .overlay(alignment: .topLeading) {
@@ -286,7 +292,7 @@ struct ItemCell: View {
                     }
                 }
                 .overlay {
-                    if isSelected {
+                    if effectiveIsSelected {
                         RoundedRectangle(cornerRadius: Self.previewCornerRadius + Self.selectionRingOutset)
                             .strokeBorder(Color.accentColor, lineWidth: 3)
                             .padding(-Self.selectionRingOutset)
@@ -384,7 +390,7 @@ struct ItemCell: View {
     }
 
     private var interaction: ItemInteraction {
-        ItemInteraction(item: item, history: history, isSelected: isSelected, onClick: onClick)
+        ItemInteraction(item: item, history: history, isSelected: effectiveIsSelected, onClick: onClick)
     }
 
     /// What dragging the cell carries.
@@ -394,7 +400,7 @@ struct ItemCell: View {
         switch item.payload {
         case .image:
             ThumbnailView(
-                file: history.store.fileURL(of: item), loader: history.thumbnails, fills: true,
+                file: history.fileURL(of: item), loader: history.thumbnails, fills: true,
                 modified: history.modificationDate(of: item),
                 isDataless: history.isDataless(item),
                 bindingID: ItemLocator(itemID: item.id)?.bindingID
@@ -402,7 +408,7 @@ struct ItemCell: View {
         case .file(let fileName):
             let isVideo = History.isVideo(fileName: fileName)
             ThumbnailView(
-                file: history.store.fileURL(of: item), loader: history.thumbnails, fills: isVideo,
+                file: history.fileURL(of: item), loader: history.thumbnails, fills: isVideo,
                 modified: history.modificationDate(of: item),
                 isDataless: history.isDataless(item),
                 bindingID: ItemLocator(itemID: item.id)?.bindingID

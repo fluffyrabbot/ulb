@@ -283,7 +283,7 @@ struct NearDuplicateResolverSheet: View {
         return VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 ThumbnailView(
-                    file: history.store.fileURL(of: item),
+                    file: history.fileURL(of: item),
                     loader: history.thumbnails,
                     fills: false,
                     side: 200,
