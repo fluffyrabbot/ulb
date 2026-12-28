@@ -257,26 +257,7 @@ struct ItemRow: View {
             .accessibilityHidden(text == nil)
     }
 
-    @ViewBuilder private var icon: some View {
-        switch item.payload {
-        case .image:
-            ThumbnailView(
-                file: history.fileURL(of: item), loader: history.thumbnails, fills: true,
-                side: ThumbnailView.rowSide, modified: history.modificationDate(of: item),
-                isDataless: history.isDataless(item),
-                bindingID: ItemLocator(itemID: item.id)?.bindingID
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-        case .file(let fileName):
-            ThumbnailView(
-                file: history.fileURL(of: item), loader: history.thumbnails, fills: History.isVideo(fileName: fileName),
-                side: ThumbnailView.rowSide, modified: history.modificationDate(of: item),
-                isDataless: history.isDataless(item),
-                bindingID: ItemLocator(itemID: item.id)?.bindingID
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 3))
-        case .link, .text:
-            Image(systemName: History.kind(of: item).symbolName).foregroundStyle(.secondary)
-        }
+    private var icon: some View {
+        CompactItemThumbnail(item: item, history: history, cornerRadius: 3)
     }
 }

@@ -100,16 +100,6 @@ final class CaptureBarController {
         configuration.hostRules
     }
 
-    var summary: String {
-        guard siteScope != .disabled else { return "Off" }
-        var parts = [availability.title, orientation.title, modifierBehavior.title]
-        if !hostRules.isEmpty {
-            let count = hostRules.count
-            parts.append(count == 1 ? "1 site rule" : "\(count) site rules")
-        }
-        return parts.joined(separator: " · ")
-    }
-
     init(settings: HostSettingsStore) {
         self.setting = .hostSetting(settings, keyPath: \.captureBar)
     }
@@ -132,12 +122,6 @@ final class CaptureBarController {
             configuration = updated
         }
         return accepted
-    }
-
-    func applyProfileDefaults(from profileConfiguration: CaptureBarConfiguration) {
-        var updated = configuration
-        updated.applyProfileDefaults(from: profileConfiguration)
-        configuration = updated
     }
 
     func settingDidChangeElsewhere() {

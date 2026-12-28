@@ -104,11 +104,6 @@ struct StoreLocationSetting {
         return try? directory.bookmarkData()
     }
 
-    /// The folder the kept bookmark leads to, when it is there and not in the Trash.
-    func foundByBookmark() -> URL? {
-        Self.foundByBookmark(settings.read().storeDirectoryBookmark)
-    }
-
     private static func foundByBookmark(_ bookmark: Data?) -> URL? {
         guard let bookmark else { return nil }
         var isStale = false

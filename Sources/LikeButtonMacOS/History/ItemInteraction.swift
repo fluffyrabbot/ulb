@@ -201,16 +201,8 @@ struct ItemInteraction: ViewModifier {
                     }
                 } else {
                     Button("Save Offline Snapshot") {
-                        let session = history.sessionID
-                        let target = item
                         Task { @MainActor in
-                            do {
-                                _ = try await history.saveOfflineSnapshot(of: target, sessionID: session)
-                            } catch is CancellationError {
-                                return
-                            } catch {
-                                history.desktop.presentError(error)
-                            }
+                            await history.saveOfflineSnapshotPresentingErrors(of: item)
                         }
                     }
                 }

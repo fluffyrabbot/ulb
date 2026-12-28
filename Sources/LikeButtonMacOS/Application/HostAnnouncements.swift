@@ -31,7 +31,7 @@ final class HostAnnouncements {
                 forName: NativeMessagingHost.itemsDidChangeNotification, object: nil, queue: nil
             ) { notification in
                 guard let announcement = NativeMessagingHost.Announcement(userInfo: notification.userInfo) else { return }
-                Self.deliverOnMain { onItemsDidChange(announcement) }
+                deliverToMainActor { onItemsDidChange(announcement) }
             }
         )
 
@@ -42,7 +42,7 @@ final class HostAnnouncements {
             ) { notification in
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
                 guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
-                Self.deliverOnMain(onBrowserDidConnect)
+                deliverToMainActor(onBrowserDidConnect)
             }
         )
 
@@ -53,7 +53,7 @@ final class HostAnnouncements {
             ) { notification in
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
                 guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
-                Self.deliverOnMain(onSettingsDidChange)
+                deliverToMainActor(onSettingsDidChange)
             }
         )
 
@@ -65,7 +65,7 @@ final class HostAnnouncements {
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
                 guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
                 guard let copy = PageCopy(userInfo: notification.userInfo) else { return }
-                Self.deliverOnMain { onPageCopy(copy) }
+                deliverToMainActor { onPageCopy(copy) }
             }
         )
 
@@ -75,7 +75,7 @@ final class HostAnnouncements {
             ) { notification in
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
                 guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
-                Self.deliverOnMain(onReactionRatesDidChange)
+                deliverToMainActor(onReactionRatesDidChange)
             }
         )
 
@@ -85,7 +85,7 @@ final class HostAnnouncements {
             ) { notification in
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
                 guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
-                Self.deliverOnMain(onSiteChecksDidChange)
+                deliverToMainActor(onSiteChecksDidChange)
             }
         )
 
@@ -95,7 +95,7 @@ final class HostAnnouncements {
             ) { notification in
                 let notifiedPath = notification.userInfo?[NativeMessagingHost.settingsFileNotificationKey] as? String
                 guard notifiedPath == nil || notifiedPath == settingsFilePath else { return }
-                Self.deliverOnMain(onPendingMediaDidChange)
+                deliverToMainActor(onPendingMediaDidChange)
             }
         )
     }
@@ -143,14 +143,6 @@ final class HostAnnouncements {
     deinit {
         for observer in observers {
             notificationCenter.removeObserver(observer)
-        }
-    }
-
-    private nonisolated static func deliverOnMain(_ work: @escaping @MainActor @Sendable () -> Void) {
-        if Thread.isMainThread {
-            MainActor.assumeIsolated(work)
-        } else {
-            Task { @MainActor in work() }
         }
     }
 }

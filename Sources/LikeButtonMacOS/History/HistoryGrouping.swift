@@ -173,10 +173,6 @@ extension HistoryGrouping {
         SessionClustering.sessions(of: items)
     }
 
-    static func sessions(ofSortedNewestFirst items: [Item]) -> [Item.ID: DateInterval] {
-        SessionClustering.sessions(ofSortedNewestFirst: items)
-    }
-
     /// The heading of a session: the day it began, as a day is headed, and the times
     /// of its first and last save, or the one time when they are in the same minute.
     static func title(of session: DateInterval, now: Date, calendar: Calendar) -> String {

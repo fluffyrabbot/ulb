@@ -348,20 +348,19 @@ final class CaptureController {
                 errors.append(error)
             }
         }
-        let savedItems = items
-        let firstError = errors.first
+        let outcome = SaveOutcome(items: items, errors: errors)
         await runOnSaveQueue {
-            if !savedItems.isEmpty {
-                Self.recordSavedReceipt(
-                    savedItems,
+            if !outcome.items.isEmpty {
+                CaptureReceiptRecorder.recordSaved(
+                    outcome.items,
                     reaction: reaction,
                     method: method,
                     in: targetStore,
                     receiptLogProvider: receiptProvider
                 )
             }
-            if let firstError {
-                Self.recordFailedReceipt(
+            if let firstError = outcome.errors.first {
+                CaptureReceiptRecorder.recordFailed(
                     reaction: reaction,
                     method: method,
                     error: firstError,
@@ -370,18 +369,8 @@ final class CaptureController {
                 )
             }
         }
-        if !items.isEmpty {
-            itemsDidChange()
-            saveDidSucceed(reaction)
-            let countPhrase = items.count == 1 ? "1 item" : "\(items.count) items"
-            announceAccessibility("Saved \(countPhrase) under \(reaction.title).", .medium)
-        }
-        if let first = errors.first {
-            let failure = SaveFailure(reaction: reaction, failedCount: errors.count, captureCount: captures.count, error: first)
-            saveDidFail(failure)
-            announceAccessibility(failure.message, .high)
-        }
-        return items
+        deliverOutcome(outcome, captureCount: captures.count, reaction: reaction)
+        return outcome.items
     }
 
     private func dispatchOffMainStore(
@@ -466,7 +455,7 @@ final class CaptureController {
             }
         }
         if !items.isEmpty {
-            Self.recordSavedReceipt(
+            CaptureReceiptRecorder.recordSaved(
                 items,
                 reaction: reaction,
                 method: method,
@@ -475,7 +464,7 @@ final class CaptureController {
             )
         }
         if let first = errors.first {
-            Self.recordFailedReceipt(
+            CaptureReceiptRecorder.recordFailed(
                 reaction: reaction,
                 method: method,
                 error: first,
@@ -510,62 +499,5 @@ final class CaptureController {
                 }
             }
         }
-    }
-
-    private nonisolated static func recordSavedReceipt(
-        _ items: [Item],
-        reaction: Reaction,
-        method: Provenance.Method,
-        in targetStore: ItemStore,
-        receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog?
-    ) {
-        guard let log = receiptLogProvider(targetStore.rootDirectory), let first = items.first else { return }
-        let kind: String = switch first.payload {
-        case .image: "image"
-        case .file: "file"
-        case .link: "link"
-        case .text: "text"
-        }
-        let bytes = items.reduce(Int64(0)) { sum, item in
-            let size = (try? FileManager.default.attributesOfItem(
-                atPath: targetStore.fileURL(of: item).nativePath
-            )[.size] as? NSNumber)?.int64Value ?? 0
-            return sum + size
-        }
-        log.append(
-            CaptureReceipt(
-                method: method,
-                reactionID: reaction.id,
-                itemUUIDs: items.compactMap { targetStore.itemUUID(of: $0) },
-                itemKind: kind,
-                itemCount: items.count,
-                byteCount: bytes,
-                outcome: .saved
-            ),
-            storeID: targetStore.identity,
-            sessionKey: NativeMessagingHost.storePath(of: targetStore.rootDirectory)
-        )
-    }
-
-    private nonisolated static func recordFailedReceipt(
-        reaction: Reaction,
-        method: Provenance.Method,
-        error: any Error,
-        in targetStore: ItemStore,
-        receiptLogProvider: @Sendable (URL) -> CaptureReceiptLog?
-    ) {
-        guard let log = receiptLogProvider(targetStore.rootDirectory) else { return }
-        log.append(
-            CaptureReceipt(
-                method: method,
-                reactionID: reaction.id,
-                itemKind: "item",
-                itemCount: 0,
-                outcome: .failed,
-                errorCode: CaptureReceipt.ErrorCategory.classify(error)
-            ),
-            storeID: targetStore.identity,
-            sessionKey: NativeMessagingHost.storePath(of: targetStore.rootDirectory)
-        )
     }
 }

@@ -103,17 +103,9 @@ enum OutboundShareSanitizer: Sendable {
         }
     }
 
-    /// Wraps a `DiscordSittingDigest` (formatted with `.webhook` target) into sequential webhook payloads.
-    static func prepareSittingDigest(_ digest: DiscordSittingDigest) -> PreparedOutboundShare {
-        PreparedOutboundShare(
-            payloads: digest.parts.map { DiscordWebhookPayload(content: $0) },
-            containsDirectMessageItem: digest.containsDirectMessageItem
-        )
-    }
-
     // MARK: - Formatting Helpers
 
-    private static func isDirectMessageItem(_ item: Item) -> Bool {
+    static func isDirectMessageItem(_ item: Item) -> Bool {
         if case .link(let url) = item.payload, DiscordAddress.message(from: url)?.isDirectMessage == true {
             return true
         }

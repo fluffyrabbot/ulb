@@ -96,8 +96,6 @@ final class BrowserConnection {
     private(set) var safariSettingsError: String?
     private(set) var contacts: [BrowserContact] = []
 
-    var contact: BrowserContact? { contacts.first }
-
     var connectedContacts: [BrowserContact] {
         _ = contactRevision
         let current = now()

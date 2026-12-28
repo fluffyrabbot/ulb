@@ -65,15 +65,15 @@ struct ItemInspectorView: View {
     @State private var visualMetadata: VisualMetadata?
     @State private var entitySummary: ItemEntitySummary = .empty
     @State private var priceHistory: ProductPriceHistory?
-    @State private var related: [ResolvedRelatedItem] = []
+    @State var related: [ResolvedRelatedItem] = []
     @State private var nearDuplicateCount = 0
     @State private var inertWebExtraction: InertWebExtraction?
-    @State private var isLoading = false
+    @State var isLoading = false
     @State private var isSavingSnapshot = false
 
     static let width: CGFloat = 290
     static let relatedSectionID = "inspector-related-items"
-    private static let previewCharacterLimit = 2_400
+    static let previewCharacterLimit = 2_400
 
     static func coverageNoticeText(for coverage: EnrichmentCoverage) -> String? {
         guard coverage.isTruncated else { return nil }
@@ -329,17 +329,9 @@ struct ItemInspectorView: View {
                     Button {
                         guard !isSavingSnapshot else { return }
                         isSavingSnapshot = true
-                        let target = item
-                        let session = history.sessionID
                         Task { @MainActor in
                             defer { isSavingSnapshot = false }
-                            do {
-                                _ = try await history.saveOfflineSnapshot(of: target, sessionID: session)
-                            } catch is CancellationError {
-                                return
-                            } catch {
-                                history.desktop.presentError(error)
-                            }
+                            await history.saveOfflineSnapshotPresentingErrors(of: item)
                         }
                     } label: {
                         if isSavingSnapshot {
@@ -413,7 +405,7 @@ struct ItemInspectorView: View {
                 .foregroundStyle(.secondary)
             detailRow("Saved", History.savedText(of: item.captureDate))
             if let bytes = history.byteCount(of: item) {
-                detailRow("Size", ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                detailRow("Size", ItemFormatter.formatByteCount(Int64(bytes)))
             }
             if let site = HistoryGrouping.site(of: item) {
                 detailRow("Site", site)
@@ -487,268 +479,7 @@ struct ItemInspectorView: View {
         }
     }
 
-    private func inertWebPreviewSection(_ extraction: InertWebExtraction) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Inert Text Preview")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !extraction.plainText.isEmpty {
-                    Button("Copy") {
-                        HistoryActions.copyText(extraction.plainText)
-                    }
-                    .controlSize(.mini)
-                    .accessibilityLabel("Copy Inert Web Text")
-                }
-            }
-            Label("Previewed as inert text — scripts and external assets blocked", systemImage: "shield.lefthalf.filled")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if extraction.omittedResourceCount > 0 {
-                Text("\(extraction.omittedResourceCount) external or active \(extraction.omittedResourceCount == 1 ? "resource" : "resources") omitted")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            if let title = extraction.title, !title.isEmpty {
-                detailRow("Document", title)
-            }
-            if let sourceURL = extraction.sourceURL {
-                linkRow("Archived", url: sourceURL)
-            }
-            if !extraction.plainText.isEmpty {
-                let sanitized = SearchMatchDetail.sanitizeDisplayText(extraction.plainText)
-                let prefixSlice = sanitized.prefix(Self.previewCharacterLimit + 1)
-                let isTrimmed = prefixSlice.count > Self.previewCharacterLimit
-                let previewText = isTrimmed
-                    ? String(sanitized.prefix(Self.previewCharacterLimit)) + "…"
-                    : String(prefixSlice)
-                Text(previewText)
-                    .font(.caption)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                if extraction.wasTruncated || isTrimmed {
-                    Text("Showing bounded inert preview · Copy copies extracted text")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            } else {
-                Text("No readable text content found after stripping active scripts and markup.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .accessibilityIdentifier("inspector-inert-web-preview")
-    }
-
-    private func productPriceHistorySection(for item: Item, priceHistory: ProductPriceHistory?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Price Tracking")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if let latest = priceHistory?.latestObservation {
-                let currency = WishlistFolderTotal.resolvedCurrency(
-                    explicit: latest.currency ?? item.provenance.product?.currency,
-                    displayPrice: latest.price
-                )
-                detailRow("Latest", latest.price)
-                if let delta = priceHistory?.priceDelta(from: item.provenance.product?.priceAmount) {
-                    detailRow("Change", ProductComparisonSheet.formattedDelta(delta, currency: currency))
-                }
-                if let availability = latest.availability {
-                    detailRow("Status", availability)
-                }
-                detailRow("Checked", History.savedText(of: latest.observedAt))
-            } else {
-                Text("Not manually refreshed yet.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            Button {
-                history.beginProductComparison(initialReactionID: item.reactionIdentifier)
-            } label: {
-                Label("Compare Products…", systemImage: "chart.bar.doc.horizontal")
-            }
-            .controlSize(.small)
-            .accessibilityIdentifier("inspector-compare-products")
-        }
-        .accessibilityIdentifier("inspector-price-history")
-    }
-
-    private func pdfBibliographySection(_ bibliography: PDFBibliography) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("PDF Bibliography")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if let title = bibliography.title {
-                detailRow("Title", title)
-            }
-            if !bibliography.authors.isEmpty {
-                detailRow("Authors", bibliography.authors.joined(separator: ", "))
-            }
-            if bibliography.pageCount > 0 {
-                detailRow("Pages", "\(bibliography.pageCount)")
-            }
-            if let doi = bibliography.doi {
-                if let url = EntityKind.doi.actionURL(normalizedValue: doi.lowercased(), displayValue: doi) {
-                    linkRow("DOI", url: url)
-                } else {
-                    detailRow("DOI", doi)
-                }
-            }
-            if let abstract = bibliography.abstract {
-                Text(SearchMatchDetail.sanitizeDisplayText(abstract))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .lineLimit(6)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-            }
-        }
-        .accessibilityIdentifier("inspector-pdf-bibliography")
-    }
-
-    private func extractedEntitiesSection(_ entities: [ExtractedEntity]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Extracted Entities")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 5) {
-                ForEach(entities.prefix(24)) { entity in
-                    let isSelected = history.entityFilter.kind == entity.kind
-                        && history.entityFilter.value?.caseInsensitiveCompare(entity.value) == .orderedSame
-                    HStack(spacing: 4) {
-                        Button {
-                            history.filterByEntity(entity)
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: entity.kind.symbolName)
-                                    .imageScale(.small)
-                                    .foregroundStyle(.secondary)
-                                Text(entity.value)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: 6)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help("Filter by \(entity.kind.title): \(entity.value)")
-
-                        if let openableURL = entity.openableURL {
-                            Button {
-                                history.desktop.openURL(openableURL)
-                            } label: {
-                                Image(systemName: "arrow.up.right.square")
-                                    .imageScale(.small)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Open \(openableURL.absoluteString)")
-                            .accessibilityLabel("Open \(entity.value)")
-                        }
-                    }
-                }
-            }
-        }
-        .accessibilityIdentifier("inspector-extracted-entities")
-    }
-
-    private func visualDetailsSection(_ metadata: VisualMetadata) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Visual Details")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if metadata.pixelWidth > 0, metadata.pixelHeight > 0 {
-                detailRow(
-                    "Dimensions",
-                    "\(metadata.pixelWidth) × \(metadata.pixelHeight) · \(metadata.aspectRatioCategory.title)"
-                )
-            }
-            if !metadata.dominantColors.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Palette")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        ForEach(metadata.dominantColors, id: \.hex) { swatch in
-                            let rgb = swatch.srgbComponents
-                            let isSelected = history.visualFilter.targetColorHex == swatch.hex
-                            Button {
-                                if isSelected {
-                                    history.visualFilter.targetColorHex = nil
-                                } else {
-                                    history.visualFilter.targetColorHex = swatch.hex
-                                }
-                            } label: {
-                                Circle()
-                                    .fill(Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: 1))
-                                    .frame(width: 22, height: 22)
-                                    .overlay {
-                                        Circle()
-                                            .strokeBorder(
-                                                isSelected ? Color.accentColor : Color.primary.opacity(0.2),
-                                                lineWidth: isSelected ? 2.5 : 1
-                                            )
-                                    }
-                            }
-                            .buttonStyle(.plain)
-                            .help("Filter by \(swatch.hex) (\(Int((swatch.coverage * 100).rounded()))%)")
-                            .accessibilityLabel("Filter by color \(swatch.hex)")
-                        }
-                    }
-                }
-            }
-            if !metadata.sceneLabels.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Scenes")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(metadata.sceneLabels, id: \.self) { label in
-                                let isSelected = history.visualFilter.sceneLabel?.caseInsensitiveCompare(label) == .orderedSame
-                                Button {
-                                    if isSelected {
-                                        history.visualFilter.sceneLabel = nil
-                                    } else {
-                                        history.visualFilter.sceneLabel = label
-                                    }
-                                } label: {
-                                    Text(label)
-                                        .font(.caption2)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 3)
-                                        .background(
-                                            isSelected ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.12),
-                                            in: Capsule()
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                                .help("Filter by scene '\(label)'")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .accessibilityIdentifier("inspector-visual-details")
-    }
-
-    private func detailRow(_ label: String, _ value: String) -> some View {
+    func detailRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
                 .font(.caption)
@@ -761,7 +492,7 @@ struct ItemInspectorView: View {
         }
     }
 
-    private func linkRow(_ label: String, url: URL) -> some View {
+    func linkRow(_ label: String, url: URL) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
                 .font(.caption)
@@ -778,205 +509,6 @@ struct ItemInspectorView: View {
             }
             .buttonStyle(.link)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    private func transcriptSection(
-        for item: Item,
-        fullText: String?,
-        cues: [TranscriptCue]
-    ) -> some View {
-        if cues.isEmpty, let fullText {
-            extractedTextSection(
-                title: "Transcript",
-                fullText: fullText,
-                copyLabel: "Copy Transcript",
-                accessibilityID: "inspector-transcript-text"
-            )
-        } else {
-            let copyPayload = fullText ?? cues.map { "[\($0.formattedTimestamp)] \($0.text)" }.joined(separator: "\n")
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("Transcript")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Copy") {
-                        HistoryActions.copyText(copyPayload)
-                    }
-                    .controlSize(.mini)
-                    .accessibilityLabel("Copy Transcript")
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(cues.prefix(40).enumerated()), id: \.offset) { _, cue in
-                        Button {
-                            history.seekMedia(item: item, to: cue.startSeconds)
-                        } label: {
-                            HStack(alignment: .top, spacing: 6) {
-                                Text(cue.formattedTimestamp)
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(Color.accentColor)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.accentColor.opacity(0.12), in: Capsule())
-                                VStack(alignment: .leading, spacing: 1) {
-                                    if cue.source == .youtubeChapter || cue.source == .keyframeOCR {
-                                        Text(cue.source.title)
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Text(SearchMatchDetail.sanitizeDisplayText(cue.text))
-                                        .font(.caption)
-                                        .foregroundStyle(.primary)
-                                        .multilineTextAlignment(.leading)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 4)
-                            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Jump to \(cue.formattedTimestamp)")
-                    }
-                }
-                if cues.count > 40 {
-                    Text("Showing first 40 of \(cues.count) cues · Copy copies full transcript")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .accessibilityIdentifier("inspector-transcript-cues")
-        }
-    }
-
-    private func extractedTextSection(
-        title: String,
-        fullText: String,
-        copyLabel: String,
-        accessibilityID: String
-    ) -> some View {
-        let sanitized = SearchMatchDetail.sanitizeDisplayText(fullText)
-        let prefixSlice = sanitized.prefix(Self.previewCharacterLimit + 1)
-        let isTruncated = prefixSlice.count > Self.previewCharacterLimit
-        let previewText = isTruncated
-            ? String(sanitized.prefix(Self.previewCharacterLimit)) + "…"
-            : String(prefixSlice)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Copy") {
-                    HistoryActions.copyText(fullText)
-                }
-                .controlSize(.mini)
-                .accessibilityLabel(copyLabel)
-            }
-            Text(previewText)
-                .font(.caption)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
-                .accessibilityIdentifier(accessibilityID)
-            if isTruncated {
-                Text("Showing preview · Copy copies full text")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-    }
-
-    private func relatedItemsSection(isLoaded: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Related Items")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                if isLoading || !isLoaded {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            if isLoaded, related.isEmpty {
-                Text(history.indexStatus.isIndexing
-                    ? "Indexing is still running — related items will appear once indexed."
-                    : "No related items found in this store.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            } else if isLoaded {
-                ForEach(related) { match in
-                    Button {
-                        history.revealItem(match.item.id)
-                    } label: {
-                        HStack(spacing: 8) {
-                            relatedThumbnail(for: match.item)
-                                .frame(width: 28, height: 28)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(History.title(of: match.item))
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                HStack(spacing: 4) {
-                                    Image(systemName: match.reasonSymbolName)
-                                        .imageScale(.small)
-                                    Text(match.reasonTitle)
-                                    if let reaction = history.reaction(of: match.item) {
-                                        Text("·")
-                                        Text(reaction.title)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(6)
-                        .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(History.title(of: match.item)), \(match.reasonTitle)")
-                }
-            }
-        }
-        .accessibilityIdentifier(Self.relatedSectionID)
-    }
-
-    @ViewBuilder
-    private func relatedThumbnail(for item: Item) -> some View {
-        switch item.payload {
-        case .image:
-            ThumbnailView(
-                file: history.fileURL(of: item),
-                loader: history.thumbnails,
-                fills: true,
-                side: ThumbnailView.rowSide,
-                modified: history.modificationDate(of: item),
-                isDataless: history.isDataless(item),
-                bindingID: ItemLocator(itemID: item.id)?.bindingID
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-        case .file(let fileName):
-            ThumbnailView(
-                file: history.fileURL(of: item),
-                loader: history.thumbnails,
-                fills: History.isVideo(fileName: fileName),
-                side: ThumbnailView.rowSide,
-                modified: history.modificationDate(of: item),
-                isDataless: history.isDataless(item),
-                bindingID: ItemLocator(itemID: item.id)?.bindingID
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-        case .link, .text:
-            Image(systemName: History.kind(of: item).symbolName)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 4))
         }
     }
 }

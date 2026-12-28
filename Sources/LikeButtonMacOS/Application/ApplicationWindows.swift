@@ -369,9 +369,8 @@ final class ApplicationWindows {
 
     /// Opens the choosing of the button's reactions, in a window of its own in front
     /// of the others, with a set someone else told offered in it if there is one.
-    func showReactionPicker(onlyIfStoreIsUntouched: Bool = false, offering set: ReactionSet? = nil) {
+    func showReactionPicker(offering set: ReactionSet? = nil) {
         let picker = ReactionPicker(catalog: parts.catalog)
-        guard !onlyIfStoreIsUntouched || picker.storeIsUntouched else { return }
         if let set { picker.offer(set) }
         reactionPickerWindow?.close()
         let window = ReactionPickerWindow(picker: picker)

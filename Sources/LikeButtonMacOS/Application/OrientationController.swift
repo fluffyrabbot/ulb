@@ -72,10 +72,6 @@ final class OrientationController {
         self.setting = ObservableSetting(read: read, write: write)
     }
 
-    init(setting: ObservableSetting<Orientation>) {
-        self.setting = setting
-    }
-
     /// The orientation of the button on the desktop.
     static func button(_ preferences: Preferences) -> OrientationController {
         OrientationController(read: { preferences.buttonOrientation }, write: { preferences.buttonOrientation = $0 })

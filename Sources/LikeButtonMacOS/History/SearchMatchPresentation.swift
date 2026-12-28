@@ -350,10 +350,6 @@ enum ReadableMarkdownParser {
         return ParsedMarkdownDocument(blocks: blocks, isTruncated: wasCharacterTruncated || wasBlockTruncated)
     }
 
-    static func parse(_ markdown: String) -> [ReadableMarkdownBlock] {
-        parseDocument(markdown).blocks
-    }
-
     private static func isHorizontalRule(_ trimmed: String) -> Bool {
         let stripped = trimmed.filter { $0 != " " }
         guard stripped.count >= 3, let marker = stripped.first, marker == "-" || marker == "*" || marker == "_" else {

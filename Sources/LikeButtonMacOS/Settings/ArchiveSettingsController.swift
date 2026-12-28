@@ -5,16 +5,6 @@ import LikeButtonCore
 import LikeButtonHost
 import Observation
 
-/// Runs `work` synchronously on `@MainActor` when already on the main thread, or hops
-/// to `@MainActor` asynchronously from background threads.
-func deliverToMainActor(_ work: @escaping @MainActor @Sendable () -> Void) {
-    if Thread.isMainThread {
-        MainActor.assumeIsolated(work)
-    } else {
-        Task { @MainActor in work() }
-    }
-}
-
 /// Imports a personal archive into the store's folders, exports Markdown vaults, and
 /// coordinates opt-in content indexing (Settings, Import & Export).
 @MainActor
