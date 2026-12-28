@@ -10,7 +10,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test, { after, before } from "node:test";
 
-import { CAPTURE_BAR_SCRIPTS, EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
+import { BUNDLED_CAPTURE_BAR_SCRIPTS, EXTERNAL_REACTIONS } from "../BrowserExtension/protocol.js";
 import { EVERY_EXTERNAL_REACTION, openWatchedPage, requestsTo, settle, siteChecksTo, standIn } from "./reactionStandIn.js";
 import {
   chromiumExecutable,
@@ -703,17 +703,22 @@ test("every external reaction the extension knows is watched for by the script o
   const manifest = await readManifest();
   const watched = new Map();
   for (const entry of manifest.content_scripts) {
-    // The shared watcher is loaded before the site's own script, with nothing between
-    // them but what the site's controls say (e.g. Bluesky's labels), followed by the
-    // unified pointer capture bar scripts.
+    if (entry.js.includes("captureBar.js")) {
+      assert.equal(entry.run_at, "document_idle");
+      assert.deepEqual(entry.js, BUNDLED_CAPTURE_BAR_SCRIPTS);
+      continue;
+    }
+    // The shared watcher is loaded at document_start before the site's own script, with
+    // nothing between them but what the site's controls say (e.g. Bluesky's labels),
+    // optionally followed by the Pro-gated backlog rescue script.
+    assert.equal(entry.run_at, "document_start");
     const watcher = entry.js.indexOf("reactionWatcher.js");
     const reactionsIndex = entry.js.findIndex((file) => /Reactions\.js$/.test(file));
     assert.ok(watcher >= 0 && reactionsIndex > watcher, "the shared watcher is loaded before the site's own script");
     for (const between of entry.js.slice(watcher + 1, reactionsIndex)) assert.match(between, /Labels\.js$/);
     const reactionsFile = entry.js[reactionsIndex];
     const expectsRescue = ["xReactions.js", "redditReactions.js", "blueskyReactions.js"].includes(reactionsFile);
-    const expectedTrailing = expectsRescue ? ["rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)] : CAPTURE_BAR_SCRIPTS.slice(1);
-    assert.deepEqual(entry.js.slice(reactionsIndex + 1), expectedTrailing);
+    assert.deepEqual(entry.js.slice(reactionsIndex + 1), expectsRescue ? ["rescueMode.js"] : []);
     const script = await readFile(path.join(extensionDirectory, reactionsFile), "utf8");
     for (const [, identifier] of script.matchAll(/"([a-z]+-[a-z]+)"/g)) {
       if (!EVERY_EXTERNAL_REACTION.includes(identifier)) continue;

@@ -136,6 +136,9 @@ export const CAPTURE_BAR_SCRIPTS = Object.freeze([
   "siteScriptCommon.js", "captureDOM.js", "captureText.js", "captureProduct.js", "captureReading.js",
   "captureDetectors.js", "captureBar.js",
 ]);
+export const BUNDLED_CAPTURE_BAR_SCRIPTS = Object.freeze(
+  CAPTURE_BAR_SCRIPTS.filter((file) => file !== "captureProduct.js" && file !== "captureReading.js"),
+);
 
 /**
  * Every context menu item to create for the given reactions, parents before their

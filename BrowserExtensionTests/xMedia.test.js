@@ -17,7 +17,7 @@ import {
   syndicationAddress,
   videoAddressFromPost,
 } from "../BrowserExtension/xMedia.js";
-import { CAPTURE_BAR_SCRIPTS, saveRequestForCandidate } from "../BrowserExtension/protocol.js";
+import { BUNDLED_CAPTURE_BAR_SCRIPTS, saveRequestForCandidate } from "../BrowserExtension/protocol.js";
 import { extensionDirectory, readManifest } from "./support.js";
 
 const thumbnail = "https://pbs.twimg.com/ext_tw_video_thumb/1585341912877146112/pu/img/DwJ7wlGIe9iryk6N.jpg";
@@ -206,10 +206,14 @@ test("the manifest bundles the pointer capture bar on all seven supported sites 
   assert.equal(manifest.host_permissions[0], "https://cdn.syndication.twimg.com/*");
   const withBar = manifest.content_scripts.filter((script) => script.js.includes("captureBar.js"));
   assert.equal(withBar.length, 7);
-  assert.deepEqual(withBar[0].js, ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)]);
+  assert.deepEqual(withBar[0].js, BUNDLED_CAPTURE_BAR_SCRIPTS);
+  assert.equal(withBar[0].run_at, "document_idle");
   for (const pattern of withBar[0].matches) {
     assert.match(pattern, /^https:\/\/(mobile\.)?(x|twitter)\.com\/\*$/);
   }
+  const passiveX = manifest.content_scripts.find((script) => script.js.includes("xReactions.js"));
+  assert.equal(passiveX.run_at, "document_start");
+  assert.deepEqual(passiveX.js, ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "rescueMode.js"]);
 });
 
 test("malformed syndication arrays and non-media addresses yield no media", () => {

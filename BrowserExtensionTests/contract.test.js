@@ -11,6 +11,7 @@ import vm from "node:vm";
 
 import {
   BACKLOG_RESCUE_AVAILABLE_KEY,
+  BUNDLED_CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_AVAILABILITIES,
   CAPTURE_BAR_AVAILABILITY_PRESETS,
@@ -550,9 +551,16 @@ test("siteScriptCommon.js constants match protocol.js, shared capture bar contra
 
   const manifest = await readManifest();
   assert.ok(manifest.content_scripts.length >= 6);
+  const captureEntries = manifest.content_scripts.filter((script) => script.js.includes("captureBar.js"));
+  assert.equal(captureEntries.length, 7);
   for (const script of manifest.content_scripts) {
     assert.equal(script.js[0], "siteScriptCommon.js", "every content_scripts entry must load siteScriptCommon.js first");
-    assert.deepEqual(script.js.slice(1 - CAPTURE_BAR_SCRIPTS.length), CAPTURE_BAR_SCRIPTS.slice(1), "every bundled site must load the ordered capture scripts");
+    if (script.js.includes("captureBar.js")) {
+      assert.equal(script.run_at, "document_idle", "bundled capture bar entries must load at document_idle");
+      assert.deepEqual(script.js, BUNDLED_CAPTURE_BAR_SCRIPTS, "every bundled capture bar entry must omit product/reading recognizers and stay ordered");
+    } else {
+      assert.equal(script.run_at, "document_start", "passive site watchers must load at document_start");
+    }
     for (const file of script.js) {
       await access(path.join(repositoryDirectory, "BrowserExtension", file));
     }

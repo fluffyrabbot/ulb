@@ -34,8 +34,11 @@
     firstEligibleElement, firstVisibleHeadingText, formatFencedCode, hasExcludedOrHiddenAncestor,
     visibleHeadingText,
   } = globalThis.universalLikeButtonCaptureText;
-  const { productCandidatesAt } = globalThis.universalLikeButtonCaptureProduct;
-  const { readingSiteCandidatesAt, upgradeWikimediaImageAddress } = globalThis.universalLikeButtonCaptureReading;
+  const { productCandidatesAt = () => [] } = globalThis.universalLikeButtonCaptureProduct ?? {};
+  const {
+    readingSiteCandidatesAt = () => [],
+    upgradeWikimediaImageAddress = () => null,
+  } = globalThis.universalLikeButtonCaptureReading ?? {};
 
   const MINIMUM_BACKGROUND_SIDE = 32;
   const MINIMUM_GRAPHIC_SIDE = 48;

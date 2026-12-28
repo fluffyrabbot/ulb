@@ -4,12 +4,14 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 
-import { CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
+import { BUNDLED_CAPTURE_BAR_SCRIPTS, CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
 
 const sources = await Promise.all(CAPTURE_BAR_SCRIPTS.slice(0, -1).map((file) =>
   readFile(new URL(`../BrowserExtension/${file}`, import.meta.url), "utf8")));
+const bundledSources = await Promise.all(BUNDLED_CAPTURE_BAR_SCRIPTS.slice(0, -1).map((file) =>
+  readFile(new URL(`../BrowserExtension/${file}`, import.meta.url), "utf8")));
 
-async function captureFixture(address) {
+async function captureFixture(address, scriptSources = sources) {
   const reads = { selectors: [], hits: 0, nodes: 0, rectangles: 0, selection: 0, walks: 0 };
   class Element {
     constructor(localName, attributes = {}) {
@@ -87,7 +89,7 @@ async function captureFixture(address) {
     NodeFilter: { SHOW_ELEMENT: 1 }, Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
     getComputedStyle: () => ({ display: "block", opacity: "1", visibility: "visible" }),
   });
-  for (const source of sources) vm.runInContext(source, context);
+  for (const source of scriptSources) vm.runInContext(source, context);
   const detectors = context.universalLikeButtonCaptureDetectors;
   const resolve = (path, enabledTargets) => detectors.resolveCandidates({
     clientX: 15, clientY: 15, composedPath: () => path,
@@ -214,4 +216,50 @@ test("product resolution reads the live variant URL on every invocation", async 
   const second = resolve([], ["posts-and-cards"])[0];
   assert.equal(second.product.price, "$35");
   assert.match(second.address, /variant=2$/);
+});
+
+test("bundled captureDetectors works without captureProduct.js or captureReading.js", async () => {
+  const { Element, Image, context, document, hits, lists, resolve } = await captureFixture(
+    "https://x.com/reader/status/42",
+    bundledSources,
+  );
+  assert.equal(context.universalLikeButtonCaptureProduct, undefined);
+  assert.equal(context.universalLikeButtonCaptureReading, undefined);
+  assert.deepEqual(structuredClone(context.universalLikeButtonCaptureDetectors.productCandidatesAt([], () => [])), []);
+
+  const scope = new Element("article");
+  const image = new Image("img", { alt: "Illustration" });
+  image.src = "https://pbs.twimg.com/media/photo.jpg?name=small";
+  scope.descendants = [image];
+  hits.push(scope);
+  context.xDom = { isXMediaImage: () => true };
+  context.universalLikeButtonSiteExtractors = {
+    x: {
+      postSelector: "article",
+      extractPost: () => ({ address: "https://x.com/reader/status/42", title: "Post title", words: "Post text", media: [] }),
+    },
+  };
+  lists.set("script[type='application/ld+json']", [{ textContent: JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: "Ignored without product script",
+    offers: { "@type": "Offer", price: "20", priceCurrency: "USD" },
+  }) }]);
+
+  const candidates = Array.from(resolve([document.body]), (candidate) => [
+    candidate.family, candidate.source, candidate.label, candidate.address,
+  ]);
+  assert.deepEqual(candidates, [
+    ["media", "site", "Image", "https://pbs.twimg.com/media/photo.jpg?name=small"],
+    ["posts-and-cards", "site", "Post", "https://x.com/reader/status/42"],
+  ]);
+
+  const readingFixture = await captureFixture("https://arxiv.org/abs/2401.00001", bundledSources);
+  assert.deepEqual(
+    Array.from(readingFixture.resolve([], ["links"]), (candidate) => candidate.site ?? candidate.kind),
+    [],
+  );
+  const wikiImage = new readingFixture.Image("img");
+  wikiImage.src = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Test.jpg/320px-Test.jpg";
+  assert.equal(readingFixture.resolve([wikiImage, readingFixture.document.body], ["media"])[0].address, wikiImage.src);
 });

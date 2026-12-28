@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 
 import {
+  BUNDLED_CAPTURE_BAR_SCRIPTS,
   CAPTURE_BAR_SCRIPTS,
   ALL_SITES,
   validInternalMessage,
@@ -379,17 +380,27 @@ test("the manifest's standing site access bundles the capture bar across all sev
   const scriptSites = bundledSiteMatches(manifest);
   assert.deepEqual(script.excludeMatches, scriptSites);
   assert.deepEqual(manifest.host_permissions, ["https://cdn.syndication.twimg.com/*", ...scriptSites]);
-  // Every integrated site bundles its reaction watcher and the unified capture bar
-  // (plus the Pro-gated backlog rescue script on X, Reddit, and Bluesky).
-  assert.deepEqual(manifest.content_scripts.map((entry) => entry.js), [
-    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", "rescueMode.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
-    ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js", ...CAPTURE_BAR_SCRIPTS.slice(1)],
+  // Every integrated site separates its document_start passive watcher (plus the
+  // Pro-gated backlog rescue script on X, Reddit, and Bluesky) from its document_idle
+  // capture bar scripts (which omit product and reading recognizers).
+  const passiveEntries = manifest.content_scripts.filter((entry) => entry.run_at === "document_start");
+  const captureEntries = manifest.content_scripts.filter((entry) => entry.run_at === "document_idle");
+  assert.equal(passiveEntries.length + captureEntries.length, manifest.content_scripts.length);
+  assert.deepEqual(passiveEntries.map((entry) => entry.js), [
+    ["siteScriptCommon.js", "xDom.js", "reactionWatcher.js", "xReactions.js", "rescueMode.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "youtubeReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "redditReactions.js", "rescueMode.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "githubReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "blueskyLabels.js", "blueskyReactions.js", "rescueMode.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "pinterestReactions.js"],
+    ["siteScriptCommon.js", "reactionWatcher.js", "discordReactions.js"],
   ]);
+  assert.deepEqual(captureEntries.map((entry) => entry.js), Array.from({ length: 7 }, () => [...BUNDLED_CAPTURE_BAR_SCRIPTS]));
+  assert.deepEqual(captureEntries.map((entry) => entry.matches), passiveEntries.map((entry) => entry.matches));
+  assert.equal(BUNDLED_CAPTURE_BAR_SCRIPTS.includes("captureProduct.js"), false);
+  assert.equal(BUNDLED_CAPTURE_BAR_SCRIPTS.includes("captureReading.js"), false);
+  assert.equal(CAPTURE_BAR_SCRIPTS.includes("captureProduct.js"), true);
+  assert.equal(CAPTURE_BAR_SCRIPTS.includes("captureReading.js"), true);
   const sitesOf = (entry) => [
     ...new Set(
       entry.matches.map((pattern) => {
@@ -399,8 +410,8 @@ test("the manifest's standing site access bundles the capture bar across all sev
       }),
     ),
   ];
-  assert.deepEqual(manifest.content_scripts.map(sitesOf), [["x", "twitter"], ["youtube"], ["reddit"], ["github"], ["bsky"], ["pinterest"], ["discord"]]);
-  const pinterest = manifest.content_scripts.find((entry) => entry.js.includes("pinterestReactions.js")).matches;
+  assert.deepEqual(passiveEntries.map(sitesOf), [["x", "twitter"], ["youtube"], ["reddit"], ["github"], ["bsky"], ["pinterest"], ["discord"]]);
+  const pinterest = passiveEntries.find((entry) => entry.js.includes("pinterestReactions.js")).matches;
   assert.ok(pinterest.includes("https://*.pinterest.com/*") && pinterest.includes("https://pinterest.co.uk/*"));
   assert.ok(pinterest.every((pattern) => /^https:\/\/(\*\.)?pinterest\.[a-z]{2,3}(\.[a-z]{2})?\/\*$/.test(pattern)));
   assert.ok(manifest.commands?.[OPEN_CAPTURE_BAR_COMMAND]?.description);

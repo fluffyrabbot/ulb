@@ -9,7 +9,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-import { CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
+import { BUNDLED_CAPTURE_BAR_SCRIPTS, CAPTURE_BAR_SCRIPTS } from "../BrowserExtension/protocol.js";
 import { shouldReload } from "../BrowserExtension/updateCheck.js";
 import {
   CHROME_WEB_STORE_MAX_DESCRIPTION_LENGTH,
@@ -142,16 +142,20 @@ test("archive verification requires the shared capture scripts and their manifes
   const inventory = ["manifest.json", ...await readdir(extensionDirectory),
     ...referencedManifestFiles(manifest)];
   const swapped = structuredClone(manifest);
-  const scripts = swapped.content_scripts[0].js;
-  const firstHelper = scripts.indexOf(CAPTURE_BAR_SCRIPTS[1]);
+  const captureEntry = swapped.content_scripts.find((entry) => entry.js.includes("captureBar.js"));
+  assert.ok(captureEntry, "manifest must contain a static captureBar.js entry");
+  const scripts = captureEntry.js;
+  const firstHelper = scripts.indexOf(BUNDLED_CAPTURE_BAR_SCRIPTS[1]);
   [scripts[firstHelper], scripts[firstHelper + 1]] = [scripts[firstHelper + 1], scripts[firstHelper]];
   assert.throws(() => validateArchiveEntries(inventory, swapped), /protocol inventory in order/);
 
-  // Registration and shortcuts still need the helpers in a package with no static capture entries.
+  // Registration and shortcuts still need all helpers (including product and reading)
+  // even when omitted from static entries or with no static capture entries at all.
   const dynamicOnly = { ...manifest, content_scripts: [] };
-  const helper = CAPTURE_BAR_SCRIPTS[1];
-  assert.throws(() => validateArchiveEntries(inventory.filter((file) => file !== helper), dynamicOnly),
-    { message: `missing required file in archive: ${helper}` });
+  for (const helper of [CAPTURE_BAR_SCRIPTS[1], "captureProduct.js", "captureReading.js"]) {
+    assert.throws(() => validateArchiveEntries(inventory.filter((file) => file !== helper), dynamicOnly),
+      { message: `missing required file in archive: ${helper}` });
+  }
 });
 
 test("unpacked packaging preserves the manifest key, license and nested runtime assets", async (context) => {
