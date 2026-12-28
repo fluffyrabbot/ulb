@@ -15,7 +15,6 @@ package enum StoreCustodyBuilder {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         preloadedSnapshot: StoreSnapshot? = nil,
         bindingStore: RootBindingStore? = nil,
-        replicaJournal: ReplicaJournalStore? = nil,
         preloadedQueueSnapshot: (active: [PendingMediaJob], givenUp: [PendingMediaJob])? = nil
     ) -> StoreCustodyReport {
         let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
@@ -87,7 +86,7 @@ package enum StoreCustodyBuilder {
         }
 
         // Compute accurate per-root item, dataless, and byte totals so the primary store row
-        // never silently absorbs mounted library bytes and mounted/replica rows never report 0.
+        // never silently absorbs mounted library bytes and mounted library rows never report 0.
         var primaryItemCount = 0
         var primaryDatalessCount = 0
         var primaryBytes: Int64 = 0
@@ -165,30 +164,10 @@ package enum StoreCustodyBuilder {
                 note: statusNote
             ))
         }
-        let resolvedBindings = bindingStore ?? RootBindingStore.defaultStore(environment: environment)
-        let resolvedJournal = replicaJournal ?? ReplicaJournalStore.defaultStore(environment: environment)
-        for replica in resolvedBindings.replicas(for: store.identity) {
-            let ledgerEntries = resolvedJournal.ledgerEntries(for: store.identity, bindingID: replica.bindingID)
-            let committedCount = ledgerEntries.count
-            let committedBytes = ledgerEntries.reduce(Int64(0)) { $0 + $1.byteLength }
-            let pauseLabel = replica.isPaused ? " · Paused" : ""
-            locations.append(CustodyLocation(
-                id: "replica-\(replica.bindingID.rawValue)",
-                label: "Replica: \(replica.destinationRootDirectory.lastPathComponent)",
-                path: replica.targetDirectory.nativePath,
-                custodyClass: .canonicalDurable,
-                exists: FileManager.default.fileExists(atPath: replica.destinationPath),
-                byteCount: committedBytes,
-                itemCount: committedCount,
-                note: "Verified replica (primary retained) · \(replica.scope.displayDescription)\(pauseLabel)."
-            ))
-        }
-
         // 2. Durable Local Configuration
         let configItems: [(String, String, URL, String)] = [
             ("config-settings", "Host settings", settings.file, "Shared app and browser settings."),
-            ("config-root-bindings", "External root bindings", RootBindingStore.defaultFile(environment: environment), "Host-local read-only library folder mounts and verified replica targets (never written into archive folders)."),
-            ("config-replica-journal", "Replica transaction journal", ReplicaJournalStore.defaultFile(environment: environment), "Durable 6-state transfer journal and committed replica ledger for crash recovery."),
+            ("config-root-bindings", "External root bindings", RootBindingStore.defaultFile(environment: environment), "Host-local read-only library folder mounts (never written into archive folders)."),
             ("config-known-stores", "Known store identities", KnownStores.defaultFile(environment: environment), "Tracks StoreID paths so copied stores never inherit bindings."),
             ("config-site-checks", "Site button checks", settings.siteChecksFile.url, "Calendar days only; never stores page addresses."),
             ("config-reaction-rates", "Daily reaction rates", ReactionRateFile.located(in: settings.file.deletingLastPathComponent()).url, "Optional aggregate daily tallies when post counting is enabled."),

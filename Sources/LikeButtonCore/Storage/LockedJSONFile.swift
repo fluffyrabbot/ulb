@@ -3,7 +3,7 @@
 import Foundation
 
 /// Shared lock-path derivation and symlink-safe JSON file helpers used by local state stores
-/// (`KnownStores`, `ReactionRateFile`, `SiteCheckFile`, `RootBindingStore`, `ReplicaJournalStore`,
+/// (`KnownStores`, `ReactionRateFile`, `SiteCheckFile`, `RootBindingStore`,
 /// and `LikeButtonHost` sidecar queues/logs).
 package enum LockedJSONFile {
     package static func lockURL(for file: URL) -> URL {

@@ -8,8 +8,6 @@ public enum RootKind: String, Codable, Sendable, Equatable {
     case primary
     /// Read-only adopted external folder tree: ULB writes zero bytes and zero dotfiles.
     case library
-    /// Verified managed external copy destination (retaining the canonical primary copy).
-    case replica
     /// Explicitly opted-in destination allowing retirement of the primary copy after verification.
     case migration
 }
@@ -77,18 +75,6 @@ public struct RootCapabilities: Codable, Sendable, Equatable {
         accessMode: .readOnly,
         allowsWrite: false,
         allowsMetadataMutation: false,
-        allowsDestructiveMutation: false,
-        allowsStorageSharing: false,
-        allowsAutoDigesting: false,
-        requiresIsolatedIO: true
-    )
-
-    /// Managed external replica destination: writable for verified delivery, isolated I/O, no auto-digesting.
-    public static let managedReplica = RootCapabilities(
-        kind: .replica,
-        accessMode: .readWrite,
-        allowsWrite: true,
-        allowsMetadataMutation: true,
         allowsDestructiveMutation: false,
         allowsStorageSharing: false,
         allowsAutoDigesting: false,

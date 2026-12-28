@@ -97,15 +97,6 @@ import LikeButtonCore
             byteCount: 0,
             itemCount: 0
         )
-        let disconnectedReplica = CustodyLocation(
-            id: "replica-abcdef123456",
-            label: "Replica: BackupDrive",
-            path: "/Volumes/Backup/ULB",
-            custodyClass: .canonicalDurable,
-            exists: false,
-            byteCount: 0,
-            itemCount: 0
-        )
         let missingConfig = CustodyLocation(
             id: "config-site-checks",
             label: "Site button checks",
@@ -116,7 +107,6 @@ import LikeButtonCore
         )
 
         #expect(StorageCustodyView.sizeDescription(for: disconnectedLibrary) == "Unavailable (disconnected)")
-        #expect(StorageCustodyView.sizeDescription(for: disconnectedReplica) == "Unavailable (disconnected)")
         #expect(StorageCustodyView.sizeDescription(for: missingConfig) == "Not created yet")
     }
 

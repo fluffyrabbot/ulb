@@ -6,13 +6,12 @@ import LikeButtonHost
 import SwiftUI
 
 /// Local privacy-safe archive self-diagnostics sheet (`StoreDoctor`), surfacing folder reachability,
-/// mounted read-only library status, live replica drift, pending media retries, site button checks,
+/// mounted read-only library status, pending media retries, site button checks,
 /// and image provenance with zero URLs, item titles, or secrets.
 struct StoreDoctorSheet: View {
     let storeProvider: () -> ItemStore
     let settings: HostSettingsStore
     var bindingStore: RootBindingStore = .defaultStore()
-    var replicaJournal: ReplicaJournalStore = .defaultStore()
 
     @Environment(\.dismiss) private var dismiss
     @State private var report: StoreDoctorReport?
@@ -25,7 +24,7 @@ struct StoreDoctorSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Archive Diagnostics")
                         .font(.headline)
-                    Text("Privacy-safe local health check across folders, mounted libraries, replicas, and retries.")
+                    Text("Privacy-safe local health check across folders, mounted libraries, and retries.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -137,13 +136,11 @@ struct StoreDoctorSheet: View {
         let store = storeProvider()
         let settings = self.settings
         let bindings = self.bindingStore
-        let journal = self.replicaJournal
         Task.detached(priority: .userInitiated) {
             let result = StoreDoctor.run(
                 store: store,
                 settings: settings,
-                bindingStore: bindings,
-                replicaJournal: journal
+                bindingStore: bindings
             )
             await MainActor.run {
                 self.report = result

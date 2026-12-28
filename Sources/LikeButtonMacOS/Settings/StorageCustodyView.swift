@@ -14,7 +14,6 @@ struct StorageCustodyView: View {
     let storeProvider: () -> ItemStore
     let settings: HostSettingsStore
     var bindingStore: RootBindingStore = .defaultStore()
-    var replicaJournal: ReplicaJournalStore = .defaultStore()
     var onRebuildCatalogCache: (() -> Void)? = nil
 
     @Environment(\.desktop) private var desktop
@@ -23,11 +22,8 @@ struct StorageCustodyView: View {
     @State private var mountedLibraries: [LibraryRootRecord] = []
     @State private var reachableLibraryIDs: Set<RootBindingID> = []
     @State private var existingReactionFolderPaths: Set<String> = []
-    @State private var configuredReplicas: [ReplicaBindingRecord] = []
-    @State private var replicaCounts: [RootBindingID: Int] = [:]
     @State private var isLoading = false
     @State private var isShowingAdoptSheet = false
-    @State private var isShowingReplicaSheet = false
     @State private var isShowingDoctorSheet = false
     @State private var rebuildNotice: String?
 
@@ -68,16 +64,6 @@ struct StorageCustodyView: View {
                 Form {
                     summarySection(report)
                     externalLibrariesSection()
-                    ReplicaCustodySection(
-                        configuredReplicas: configuredReplicas,
-                        replicaCounts: replicaCounts,
-                        storeProvider: storeProvider,
-                        bindingStore: bindingStore,
-                        replicaJournal: replicaJournal,
-                        isShowingReplicaSheet: $isShowingReplicaSheet,
-                        rebuildNotice: $rebuildNotice,
-                        onRefresh: { refresh() }
-                    )
                     custodySection(report, custodyClass: .canonicalDurable)
                     custodySection(report, custodyClass: .durableConfiguration)
                     custodySection(report, custodyClass: .rebuildableDisposable)
@@ -118,18 +104,11 @@ struct StorageCustodyView: View {
                 self.refresh()
             }
         }
-        .sheet(isPresented: $isShowingReplicaSheet) {
-            ReplicaSetupSheet(store: storeProvider(), bindingStore: bindingStore) {
-                self.rebuildNotice = "Configured verified replica destination."
-                self.refresh()
-            }
-        }
         .sheet(isPresented: $isShowingDoctorSheet) {
             StoreDoctorSheet(
                 storeProvider: storeProvider,
                 settings: settings,
-                bindingStore: bindingStore,
-                replicaJournal: replicaJournal
+                bindingStore: bindingStore
             )
         }
     }
@@ -341,16 +320,10 @@ struct StorageCustodyView: View {
         let store = storeProvider()
         let settings = self.settings
         let bindings = self.bindingStore
-        let journal = self.replicaJournal
         isLoading = true
         Task.detached(priority: .userInitiated) {
             let built = StoreCustodyBuilder.build(store: store, settings: settings)
             let libraries = bindings.libraries(for: store.identity)
-            let replicas = bindings.replicas(for: store.identity)
-            var counts: [RootBindingID: Int] = [:]
-            for replica in replicas {
-                counts[replica.bindingID] = journal.ledgerEntries(for: store.identity, bindingID: replica.bindingID).count
-            }
             var reachableLibraries: Set<RootBindingID> = []
             for library in libraries {
                 let exists = (try? RootIOExecutor.shared.perform(for: library.bindingID) {
@@ -367,8 +340,6 @@ struct StorageCustodyView: View {
                 self.mountedLibraries = libraries
                 self.reachableLibraryIDs = reachableLibraries
                 self.existingReactionFolderPaths = existingReactions
-                self.configuredReplicas = replicas
-                self.replicaCounts = counts
                 self.isLoading = false
             }
         }
@@ -392,7 +363,7 @@ struct StorageCustodyView: View {
 
     static func sizeDescription(for location: CustodyLocation) -> String {
         guard location.exists else {
-            if location.id.hasPrefix("mounted-library-") || location.id.hasPrefix("replica-") {
+            if location.id.hasPrefix("mounted-library-") {
                 return "Unavailable (disconnected)"
             }
             return "Not created yet"

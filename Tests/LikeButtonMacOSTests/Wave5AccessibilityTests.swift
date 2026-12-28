@@ -55,7 +55,6 @@ import Testing
 
         let settings = temporary.settings
         let bindings = RootBindingStore(file: temporary.directory.appending(path: "root-bindings.json"))
-        let journal = ReplicaJournalStore(file: temporary.directory.appending(path: "replica-journal.json"))
 
         func verifyRenders<V: View>(_ view: V, width: CGFloat, height: CGFloat) {
             for direction in [LayoutDirection.leftToRight, LayoutDirection.rightToLeft] {
@@ -75,8 +74,7 @@ import Testing
             StorageCustodyView(
                 storeProvider: { temporary.store },
                 settings: settings,
-                bindingStore: bindings,
-                replicaJournal: journal
+                bindingStore: bindings
             ),
             width: 560,
             height: 500
@@ -85,8 +83,7 @@ import Testing
             StoreDoctorSheet(
                 storeProvider: { temporary.store },
                 settings: settings,
-                bindingStore: bindings,
-                replicaJournal: journal
+                bindingStore: bindings
             ),
             width: 520,
             height: 460
@@ -95,11 +92,6 @@ import Testing
             LibraryAdoptionSheet(store: temporary.store, bindingStore: bindings, onAdopted: {}),
             width: 520,
             height: 480
-        )
-        verifyRenders(
-            ReplicaSetupSheet(store: temporary.store, bindingStore: bindings, onConfigured: {}),
-            width: 500,
-            height: 460
         )
     }
 }

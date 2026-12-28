@@ -28,7 +28,6 @@ package enum StoreCommand {
     package static let statusName = "status"
     package static let inspectName = "inspect"
     package static let verifyName = "verify"
-    package static let replicateName = "replicate"
     package static let doctorName = "doctor"
 
     static let names = [
@@ -39,7 +38,6 @@ package enum StoreCommand {
         statusName,
         inspectName,
         verifyName,
-        replicateName,
         doctorName,
     ]
     static let storeOption = "--store"
@@ -85,11 +83,6 @@ package enum StoreCommand {
             Streams raw SHA-256 verification against a manifest. Exits 0 (Verified),
             1 (Changed/corrupt/missing/unexpected), 2 (Incomplete/offline/evicted), or
             3 (Invalid/malformed manifest).
-          \(programName) replicate [--verify | --repair] [--dry-run] [--include-existing] [--json] [--store <folder>]
-            Reconciles interrupted transfers and runs 6-state raw-SHA-256 verified replica
-            delivery to configured external replica targets while retaining primary copies.
-            Use --verify for live primary-vs-replica SHA-256 drift verification or --repair
-            for guided non-destructive repair (never overwrites existing or modified files).
           \(programName) serve-mcp [--pack <name>] [--http [--port <port>]] [--store <folder>]
             Serves the saved items over the Model Context Protocol on standard input and
             output (read-only). Add --pack <name> for a deny-by-default Pro v2 Context Pack
@@ -108,7 +101,7 @@ package enum StoreCommand {
             rebuildable caches), per-site preservation contracts, and folder-level health.
           \(programName) doctor [--json] [--store <folder>]
             Runs privacy-safe local self-diagnostics across archive folders, mounted libraries,
-            live replica drift, pending media retries, site watchers, and image provenance.
+            pending media retries, site watchers, and image provenance.
             Exits 0 (ok), 1 (warnings), or 2 (errors).
         """
         return ([own] + additionalCommands.map { $0.usage(programName) }).joined(separator: "\n")
@@ -169,7 +162,6 @@ package enum StoreCommand {
         capabilities: ProCapabilities = .openSource,
         additionalCommands: [AdditionalStoreCommand] = [],
         rootBindingStore: RootBindingStore? = nil,
-        replicaJournal: ReplicaJournalStore? = nil,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool)
     ) -> Int32 {
         run(
@@ -179,7 +171,6 @@ package enum StoreCommand {
             capabilities: capabilities,
             additionalCommands: additionalCommands,
             rootBindingStore: rootBindingStore,
-            replicaJournal: replicaJournal,
             storeDirectory: storeDirectory,
             input: .standardInput,
             output: .standardOutput,
@@ -194,7 +185,6 @@ package enum StoreCommand {
         capabilities: ProCapabilities = .openSource,
         additionalCommands: [AdditionalStoreCommand] = [],
         rootBindingStore: RootBindingStore? = nil,
-        replicaJournal: ReplicaJournalStore? = nil,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         input: FileHandle,
         output: FileHandle,
@@ -231,16 +221,6 @@ package enum StoreCommand {
                 rootBindingStore: rootBindingStore,
                 storeDirectory: storeDirectory,
                 input: input,
-                output: output,
-                errorOutput: errorOutput
-            )
-        case replicateName:
-            return runReplicate(
-                options: options,
-                usage: usage,
-                rootBindingStore: rootBindingStore,
-                replicaJournal: replicaJournal,
-                storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
             )
@@ -291,7 +271,6 @@ package enum StoreCommand {
                 options: options,
                 usage: usage,
                 rootBindingStore: rootBindingStore,
-                replicaJournal: replicaJournal,
                 storeDirectory: storeDirectory,
                 output: output,
                 errorOutput: errorOutput
@@ -554,201 +533,6 @@ package enum StoreCommand {
             return 1
         }
         return report.status.exitCode
-    }
-
-    private static func runReplicate(
-        options: [String],
-        usage: String,
-        rootBindingStore: RootBindingStore?,
-        replicaJournal: ReplicaJournalStore?,
-        storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
-        output: FileHandle,
-        errorOutput: FileHandle
-    ) -> Int32 {
-        var explicitStore: URL?
-        var dryRun = false
-        var includeExisting = false
-        var verifyMode = false
-        var repairMode = false
-        var asJSON = false
-        var index = 0
-        while index < options.count {
-            let token = options[index]
-            if token == storeOption {
-                guard index + 1 < options.count, !options[index + 1].isEmpty, explicitStore == nil else {
-                    writeError("Usage:\n\(usage)", to: errorOutput)
-                    return 64
-                }
-                explicitStore = URL(fileURLWithPath: options[index + 1], isDirectory: true)
-                index += 2
-            } else if token == "--dry-run" {
-                dryRun = true
-                index += 1
-            } else if token == "--include-existing" {
-                includeExisting = true
-                index += 1
-            } else if token == "--verify" {
-                verifyMode = true
-                index += 1
-            } else if token == "--repair" {
-                repairMode = true
-                index += 1
-            } else if token == "--json" {
-                asJSON = true
-                index += 1
-            } else {
-                writeError("Usage:\n\(usage)", to: errorOutput)
-                return 64
-            }
-        }
-        if verifyMode && repairMode {
-            writeError("Specify either --verify or --repair, not both.\nUsage:\n\(usage)", to: errorOutput)
-            return 64
-        }
-        if verifyMode && dryRun {
-            writeError("--verify is already read-only and cannot be combined with --dry-run.\nUsage:\n\(usage)", to: errorOutput)
-            return 64
-        }
-        guard let itemStore = openReadyStore(
-            override: explicitStore,
-            defaultDirectory: storeDirectory,
-            rootBindingStore: rootBindingStore,
-            errorOutput: errorOutput
-        ) else {
-            return 1
-        }
-        let bindingStore = rootBindingStore ?? RootBindingStore.defaultStore()
-        let journal = replicaJournal ?? ReplicaJournalStore.defaultStore()
-        let replicas = bindingStore.replicas(for: itemStore.identity)
-        let pendingIDs = PendingMediaQueue.pendingItemIDs(for: itemStore.rootDirectory)
-
-        do {
-            let encoder = prettyJSONEncoder
-
-            if verifyMode {
-                let driftReports = replicas.map { binding in
-                    ReplicaDeliveryEngine.verifyDrift(
-                        for: itemStore,
-                        binding: binding,
-                        journal: journal,
-                        pendingItemIDs: pendingIDs,
-                        includePreActivationItems: includeExisting
-                    )
-                }
-                if asJSON {
-                    var data = try encoder.encode(driftReports)
-                    data.append(0x0A)
-                    try output.write(contentsOf: data)
-                } else if driftReports.isEmpty {
-                    try output.write(contentsOf: Data("No replica destinations configured for this archive.\n".utf8))
-                } else {
-                    let lines = driftReports.map { report -> String in
-                        if !report.isDestinationReachable || report.volumeMismatch {
-                            let reason = report.errorMessage ?? (report.volumeMismatch ? "volume replaced" : "offline")
-                            return "Replica \(report.bindingID.rawValue) (\(report.destinationDirectoryPath)): OFFLINE (\(reason))"
-                        }
-                        let state = report.isHealthy ? "VERIFIED" : "DRIFT"
-                        var parts = [
-                            "\(report.verifiedCount) verified",
-                            "\(report.missingCount) missing",
-                            "\(report.changedCount) changed",
-                            "\(report.pendingCount) pending",
-                        ]
-                        if report.datalessCount > 0 {
-                            parts.append("\(report.datalessCount) cloud-evicted skipped")
-                        }
-                        if report.activeTransactionCount > 0 {
-                            parts.append("\(report.activeTransactionCount) interrupted")
-                        }
-                        return "Replica \(report.bindingID.rawValue) (\(report.destinationDirectoryPath)): \(state) — \(parts.joined(separator: ", "))."
-                    }
-                    try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
-                }
-                return driftReports.allSatisfy(\.isHealthy) ? 0 : 1
-            }
-
-            if repairMode {
-                let repairReports = replicas.map { binding in
-                    ReplicaDeliveryEngine.repair(
-                        for: itemStore,
-                        binding: binding,
-                        journal: journal,
-                        pendingItemIDs: pendingIDs,
-                        includePreActivationItems: includeExisting,
-                        dryRun: dryRun
-                    )
-                }
-                if asJSON {
-                    var data = try encoder.encode(repairReports)
-                    data.append(0x0A)
-                    try output.write(contentsOf: data)
-                } else if repairReports.isEmpty {
-                    try output.write(contentsOf: Data("No replica destinations configured for this archive.\n".utf8))
-                } else {
-                    let prefix = dryRun ? "Planned repair" : "Repaired"
-                    let lines = repairReports.map { rep -> String in
-                        var line = "Replica \(rep.bindingID.rawValue) (\(rep.destinationDirectoryPath)): \(prefix) \(rep.totalRepairedCount) (\(rep.repairedMissingCount) missing, \(rep.repairedChangedCount) changed, \(rep.repairedCompanionCount) companion, \(rep.deliveredPendingCount) pending, \(rep.reconciledInterruptedCount) interrupted), \(rep.failedCount) failed."
-                        if !rep.preservedDriftedFiles.isEmpty {
-                            line += " Preserved drifted files untouched: \(rep.preservedDriftedFiles.joined(separator: ", "))."
-                        }
-                        return line
-                    }
-                    try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
-                }
-                return repairReports.allSatisfy(\.isHealthy) ? 0 : 1
-            }
-
-            if dryRun {
-                let plans = replicas.map { binding in
-                    ReplicaDeliveryEngine.planDelivery(
-                        for: itemStore,
-                        binding: binding,
-                        journal: journal,
-                        pendingItemIDs: pendingIDs,
-                        includePreActivationItems: includeExisting
-                    )
-                }
-                if asJSON {
-                    var data = try encoder.encode(plans)
-                    data.append(0x0A)
-                    try output.write(contentsOf: data)
-                } else if plans.isEmpty {
-                    try output.write(contentsOf: Data("No replica destinations configured for this archive.\n".utf8))
-                } else {
-                    let lines = plans.map { plan in
-                        "Replica \(plan.bindingID.rawValue) (\(plan.destinationDirectoryPath)): \(plan.eligibleItemIDs.count) eligible (\(plan.totalBytes) bytes), \(plan.skippedAlreadyReplicatedCount) already replicated, \(plan.skippedPreActivationCount) pre-activation, \(plan.skippedDatalessCount) cloud-evicted, \(plan.skippedIncompleteCount) incomplete."
-                    }
-                    try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
-                }
-                return 0
-            }
-
-            let reports = replicas.map { binding in
-                ReplicaDeliveryEngine.deliver(
-                    for: itemStore,
-                    binding: binding,
-                    journal: journal,
-                    pendingItemIDs: pendingIDs,
-                    includePreActivationItems: includeExisting
-                )
-            }
-            if asJSON {
-                var data = try encoder.encode(reports)
-                data.append(0x0A)
-                try output.write(contentsOf: data)
-            } else if reports.isEmpty {
-                try output.write(contentsOf: Data("No replica destinations configured for this archive.\n".utf8))
-            } else {
-                let lines = reports.map { rep in
-                    "Replica \(rep.bindingID.rawValue): \(rep.replicatedCount) replicated, \(rep.alreadyReplicatedCount) already present, \(rep.reconciledInterruptedCount) recovered, \(rep.skippedCount) skipped, \(rep.failedCount) failed."
-                }
-                try output.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
-            }
-            return reports.allSatisfy(\.isHealthy) ? 0 : 1
-        } catch {
-            writeError("Replica delivery failed: \(error.localizedDescription)", to: errorOutput)
-            return 1
-        }
     }
 
     // MARK: - Share Storage Command
@@ -1314,7 +1098,6 @@ package enum StoreCommand {
         options: [String],
         usage: String,
         rootBindingStore: RootBindingStore?,
-        replicaJournal: ReplicaJournalStore?,
         storeDirectory: @escaping @Sendable () throws -> (directory: URL, isMissing: Bool),
         output: FileHandle,
         errorOutput: FileHandle
@@ -1358,8 +1141,7 @@ package enum StoreCommand {
         let report = StoreDoctor.run(
             store: itemStore,
             settings: .resolved(),
-            bindingStore: rootBindingStore,
-            replicaJournal: replicaJournal
+            bindingStore: rootBindingStore
         )
         do {
             if asJSON {
@@ -1424,7 +1206,7 @@ package enum StoreCommand {
                 guard !matching.isEmpty else { continue }
                 lines.append("  [\(custodyClass.title)]")
                 for location in matching {
-                    let isExternalRoot = location.id.hasPrefix("mounted-library-") || location.id.hasPrefix("replica-")
+                    let isExternalRoot = location.id.hasPrefix("mounted-library-")
                     let presence = location.exists
                         ? formatBytes(location.byteCount)
                         : (isExternalRoot ? "unavailable (disconnected)" : "not created yet")

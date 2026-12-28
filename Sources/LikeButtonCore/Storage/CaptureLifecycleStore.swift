@@ -3,18 +3,17 @@
 import Foundation
 
 /// Lifecycle disposition of a captured member recorded durably inside the primary store so
-/// captures, deferred media retries, live withdrawals, replicas, offline drives, cache clears,
+/// captures, deferred media retries, live withdrawals, offline drives, cache clears,
 /// and secondary devices (including iOS) share one durable source of custody truth.
 public enum CaptureLifecycleDisposition: String, Codable, Sendable, Equatable {
     case activePrimary = "active-primary"
     case pendingMedia = "pending-media"
-    case replicated
     case withdrawnLocal = "withdrawn-local"
 
     /// Whether this record still counts as an active archived copy for external-reaction deduplication.
     public var isActiveForDeduplication: Bool {
         switch self {
-        case .activePrimary, .pendingMedia, .replicated: true
+        case .activePrimary, .pendingMedia: true
         case .withdrawnLocal: false
         }
     }
@@ -22,7 +21,7 @@ public enum CaptureLifecycleDisposition: String, Codable, Sendable, Equatable {
     /// Whether this record represents a live primary-store member authorized for local withdrawal.
     public var isLivePrimaryMember: Bool {
         switch self {
-        case .activePrimary, .pendingMedia, .replicated: true
+        case .activePrimary, .pendingMedia: true
         case .withdrawnLocal: false
         }
     }
@@ -48,17 +47,12 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
     public var reactionGeneration: UInt64?
     /// Active `PendingMediaJob.id` while deferred media downloads remain unresolved.
     public var pendingMediaJobID: String?
-    public var deliveryGeneration: UInt64
-    public var destinationBindingID: RootBindingID?
-    public var destinationRelativePath: String?
-    public var verifiedRawSHA256: String?
     public var disposition: CaptureLifecycleDisposition
     public var updatedAt: Date
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, captureID, memberID, itemUUID, reactionID, primaryItemID
         case externalReaction, subjectKey, reactionGeneration, pendingMediaJobID
-        case deliveryGeneration, destinationBindingID, destinationRelativePath, verifiedRawSHA256
         case disposition, updatedAt
     }
 
@@ -73,10 +67,6 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
         subjectKey: String? = nil,
         reactionGeneration: UInt64? = nil,
         pendingMediaJobID: String? = nil,
-        deliveryGeneration: UInt64 = 1,
-        destinationBindingID: RootBindingID? = nil,
-        destinationRelativePath: String? = nil,
-        verifiedRawSHA256: String? = nil,
         disposition: CaptureLifecycleDisposition,
         updatedAt: Date = Date()
     ) {
@@ -90,10 +80,6 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
         self.subjectKey = subjectKey
         self.reactionGeneration = reactionGeneration
         self.pendingMediaJobID = pendingMediaJobID
-        self.deliveryGeneration = deliveryGeneration
-        self.destinationBindingID = destinationBindingID
-        self.destinationRelativePath = destinationRelativePath
-        self.verifiedRawSHA256 = verifiedRawSHA256
         self.disposition = disposition
         self.updatedAt = updatedAt
     }
@@ -110,10 +96,6 @@ public struct CaptureLifecycleRecord: Codable, Sendable, Equatable, Identifiable
         subjectKey = try container.decodeIfPresent(String.self, forKey: .subjectKey)
         reactionGeneration = try container.decodeIfPresent(UInt64.self, forKey: .reactionGeneration)
         pendingMediaJobID = try container.decodeIfPresent(String.self, forKey: .pendingMediaJobID)
-        deliveryGeneration = try container.decodeIfPresent(UInt64.self, forKey: .deliveryGeneration) ?? 1
-        destinationBindingID = try container.decodeIfPresent(RootBindingID.self, forKey: .destinationBindingID)
-        destinationRelativePath = try container.decodeIfPresent(String.self, forKey: .destinationRelativePath)
-        verifiedRawSHA256 = try container.decodeIfPresent(String.self, forKey: .verifiedRawSHA256)
         disposition = try container.decode(CaptureLifecycleDisposition.self, forKey: .disposition)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
     }
@@ -183,60 +165,6 @@ public struct CaptureLifecycleStore: Sendable {
         return (records, unreadableCount)
     }
 
-    /// In-memory O(1) index of lifecycle records loaded once for a batch operation
-    /// (preventing O(M * N) `.ulb-lifecycle/` directory rescans during replication).
-    package struct RecordIndex: Sendable {
-        private var latestByPrimaryID: [ItemID: CaptureLifecycleRecord] = [:]
-        private var latestByUUID: [UUID: CaptureLifecycleRecord] = [:]
-        package private(set) var pendingMediaItemIDs: Set<ItemID> = []
-
-        package init(records: [CaptureLifecycleRecord]) {
-            for record in records {
-                insert(record)
-            }
-        }
-
-        package mutating func insert(_ record: CaptureLifecycleRecord) {
-            if let id = record.primaryItemID {
-                if let existing = latestByPrimaryID[id] {
-                    if record.updatedAt >= existing.updatedAt {
-                        latestByPrimaryID[id] = record
-                    }
-                } else {
-                    latestByPrimaryID[id] = record
-                }
-                if record.disposition == .pendingMedia {
-                    pendingMediaItemIDs.insert(id)
-                } else {
-                    pendingMediaItemIDs.remove(id)
-                }
-            }
-            if let uuid = record.itemUUID {
-                if let existing = latestByUUID[uuid] {
-                    if record.updatedAt >= existing.updatedAt {
-                        latestByUUID[uuid] = record
-                    }
-                } else {
-                    latestByUUID[uuid] = record
-                }
-            }
-        }
-
-        package func latestRecord(forItemUUID itemUUID: UUID?, primaryItemID: ItemID?) -> CaptureLifecycleRecord? {
-            if let primaryItemID, let byPath = latestByPrimaryID[primaryItemID] {
-                return byPath
-            }
-            if let itemUUID, let byUUID = latestByUUID[itemUUID] {
-                return byUUID
-            }
-            return nil
-        }
-    }
-
-    package func loadIndex() -> RecordIndex {
-        RecordIndex(records: allRecords())
-    }
-
     /// Looks up the most recently updated lifecycle record matching `itemUUID` or `primaryItemID`.
     public func latestRecord(forItemUUID itemUUID: UUID?, primaryItemID: ItemID?) -> CaptureLifecycleRecord? {
         let records = allRecords()
@@ -280,7 +208,6 @@ public struct CaptureLifecycleStore: Sendable {
             subjectKey: subjectKey,
             reactionGeneration: reactionGeneration,
             pendingMediaJobID: pendingMediaJobID,
-            deliveryGeneration: 0,
             disposition: disposition,
             updatedAt: now
         )

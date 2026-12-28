@@ -209,7 +209,7 @@ final class StoreWatcher {
 
     nonisolated static func isInternalRelativePath(_ relative: String) -> Bool {
         relative.split(separator: "/").contains { component in
-            internalComponents.contains(component) || component.hasPrefix(ReplicaDeliveryEngine.stagingPrefix)
+            internalComponents.contains(component)
         }
     }
 }

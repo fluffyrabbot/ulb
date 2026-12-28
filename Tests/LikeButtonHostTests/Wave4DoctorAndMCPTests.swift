@@ -49,7 +49,6 @@ import Testing
         )
 
         let bindingStore = RootBindingStore(file: temporary.directory.appending(path: "root-bindings.json"))
-        let journal = ReplicaJournalStore(file: temporary.directory.appending(path: "replica-journal.json"))
         let rootDir = temporary.store.rootDirectory
 
         func runDoctor(_ extraArgs: [String] = []) throws -> (Int32, String) {
@@ -58,7 +57,6 @@ import Testing
             let code = StoreCommand.run(
                 arguments: ["like-button-host", "doctor"] + extraArgs,
                 rootBindingStore: bindingStore,
-                replicaJournal: journal,
                 storeDirectory: { (rootDir, false) },
                 input: Pipe().fileHandleForReading,
                 output: outPipe.fileHandleForWriting,

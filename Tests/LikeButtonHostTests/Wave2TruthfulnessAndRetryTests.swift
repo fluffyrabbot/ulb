@@ -131,7 +131,7 @@ import Testing
         }
     }
 
-    @Test func storeCustodyBuilderReportsSeparatePrimaryMountedAndReplicaByteTotals() throws {
+    @Test func storeCustodyBuilderReportsSeparatePrimaryAndMountedByteTotals() throws {
         let temporary = try TemporaryStore()
         let like = Reaction.standard[0]
         let love = Reaction.standard[1]

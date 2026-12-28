@@ -80,14 +80,13 @@ public struct StoreDoctorReport: Codable, Sendable, Equatable {
 }
 
 /// Builds deterministic, strictly local, privacy-safe health diagnostics covering store reachability,
-/// primary folder integrity, mounted read-only external libraries, live replica drift, pending media
+/// primary folder integrity, mounted read-only external libraries, pending media
 /// retries, site button checks, and image provenance.
 public enum StoreDoctor: Sendable {
     package static func run(
         store: ItemStore,
         settings: HostSettingsStore,
         bindingStore: RootBindingStore? = nil,
-        replicaJournal: ReplicaJournalStore? = nil,
         queue: PendingMediaQueue? = nil,
         receiptLog: CaptureReceiptLog? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment
@@ -135,7 +134,6 @@ public enum StoreDoctor: Sendable {
 
         let snapshot = store.snapshot(preparing: false, digestingContent: false)
         let resolvedBindings = bindingStore ?? RootBindingStore.defaultStore(environment: environment)
-        let resolvedJournal = replicaJournal ?? ReplicaJournalStore.defaultStore(environment: environment)
         let resolvedQueue = queue ?? PendingMediaQueue.defaultQueue(for: store.rootDirectory, environment: environment)
         let storePath = NativeMessagingHost.storePath(of: store.rootDirectory)
         let queueSnapshot: (active: [PendingMediaJob], givenUp: [PendingMediaJob]) =
@@ -148,7 +146,6 @@ public enum StoreDoctor: Sendable {
             environment: environment,
             preloadedSnapshot: snapshot,
             bindingStore: resolvedBindings,
-            replicaJournal: resolvedJournal,
             preloadedQueueSnapshot: queueSnapshot
         )
 
@@ -223,58 +220,7 @@ public enum StoreDoctor: Sendable {
             }
         }
 
-        // 4. Verified replica destinations (read-only live drift check)
-        let replicas = resolvedBindings.replicas(for: identity)
-        if replicas.isEmpty {
-            checks.append(DoctorCheck(
-                id: "replicas",
-                title: "Verified Replica Destinations",
-                severity: .ok,
-                summary: "No replica destinations configured."
-            ))
-        } else {
-            let pendingIDs = Set(queueSnapshot.active.map(\.placeholderItemIdentifier))
-            let driftReports = replicas.map {
-                ReplicaDeliveryEngine.verifyDrift(
-                    for: store,
-                    binding: $0,
-                    journal: resolvedJournal,
-                    pendingItemIDs: pendingIDs
-                )
-            }
-            let offlineCount = driftReports.filter { !$0.isDestinationReachable || $0.volumeMismatch || $0.errorMessage != nil }.count
-            let missingTotal = driftReports.reduce(0) { $0 + $1.missingCount }
-            let changedTotal = driftReports.reduce(0) { $0 + $1.changedCount }
-            let pendingTotal = driftReports.reduce(0) { $0 + $1.pendingCount }
-            let verifiedTotal = driftReports.reduce(0) { $0 + $1.verifiedCount }
-
-            if offlineCount > 0 {
-                checks.append(DoctorCheck(
-                    id: "replicas",
-                    title: "Verified Replica Destinations",
-                    severity: .error,
-                    summary: "\(offlineCount) of \(replicas.count) replica destinations offline or volume-mismatched (\(verifiedTotal) verified across reachable targets).",
-                    remediation: "Reconnect the replica volume or re-verify the destination in Storage & Custody."
-                ))
-            } else if missingTotal > 0 || changedTotal > 0 || pendingTotal > 0 {
-                checks.append(DoctorCheck(
-                    id: "replicas",
-                    title: "Verified Replica Destinations",
-                    severity: .warning,
-                    summary: "\(replicas.count) replica \(replicas.count == 1 ? "target" : "targets") reachable: \(verifiedTotal) verified, \(missingTotal) missing, \(changedTotal) changed, \(pendingTotal) pending.",
-                    remediation: "Run 'like-button-host replicate --repair' or click Repair in Settings -> General -> Storage & Custody."
-                ))
-            } else {
-                checks.append(DoctorCheck(
-                    id: "replicas",
-                    title: "Verified Replica Destinations",
-                    severity: .ok,
-                    summary: "All \(replicas.count) replica \(replicas.count == 1 ? "target" : "targets") verified live (\(verifiedTotal) matching SHA-256 copies)."
-                ))
-            }
-        }
-
-        // 5. Pending & incomplete media
+        // 4. Pending & incomplete media
         if custody.givenUpMediaJobCount > 0 || custody.incompleteItemCount > 0 {
             checks.append(DoctorCheck(
                 id: "pending-media",
@@ -299,7 +245,7 @@ public enum StoreDoctor: Sendable {
             ))
         }
 
-        // 6. Site button checks
+        // 5. Site button checks
         let siteWarnings = custody.siteContracts.filter { $0.notFoundSince != nil }
         if !siteWarnings.isEmpty {
             let siteNames = siteWarnings.map(\.name).joined(separator: ", ")
@@ -319,7 +265,7 @@ public enum StoreDoctor: Sendable {
             ))
         }
 
-        // 7. Image provenance health
+        // 6. Image provenance health
         if custody.provenanceIssueCount > 0 {
             checks.append(DoctorCheck(
                 id: "image-provenance",
