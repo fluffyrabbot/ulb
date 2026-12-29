@@ -1,0 +1,34 @@
+{
+  "iOS::Finished downloading %lld queued media items": {
+    "value": "已完成下載 %lld 個佇列中的媒體項目",
+    "source_hash": "f766b33a5d3453c2"
+  },
+  "iOS::Finished downloading 1 queued media item": {
+    "value": "已完成下載 1 個佇列中的媒體項目",
+    "source_hash": "a158e42139adedff"
+  },
+  "iOS::Folder “%@” Needs Reconnection": {
+    "value": "資料夾「%@」需要重新連結",
+    "source_hash": "63edf7987f4115b3"
+  },
+  "iOS::Like Button": {
+    "value": "Like Button",
+    "source_hash": "332a9d6aa370db09"
+  },
+  "iOS::Reconnect Folder…": {
+    "value": "重新連結資料夾…",
+    "source_hash": "f796b6d680c3f3db"
+  },
+  "iOS::Save Item": {
+    "value": "儲存項目",
+    "source_hash": "37e6136f1398da5d"
+  },
+  "iOS::Search saved items": {
+    "value": "搜尋已儲存的項目",
+    "source_hash": "0bac5452c0eec94a"
+  },
+  "iOS::Use On-Device Folder": {
+    "value": "使用裝置上的資料夾",
+    "source_hash": "44d3cdfbf8975c2d"
+  }
+}

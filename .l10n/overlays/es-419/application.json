@@ -1,0 +1,78 @@
+{
+  "Application::Add Verified Replica Destination": {
+    "value": "Agregar destino de réplica verificada",
+    "source_hash": "1fcd1ab7c6916112"
+  },
+  "Application::Adopt Existing Folder (Read-Only Library)": {
+    "value": "Adoptar carpeta existente (biblioteca de solo lectura)",
+    "source_hash": "c18fdf3dafb4e293"
+  },
+  "Application::Adopt Read-Only Library": {
+    "value": "Adoptar biblioteca de solo lectura",
+    "source_hash": "b10a64c33d59e14c"
+  },
+  "Application::Already have an archive?": {
+    "value": "¿Ya tienes una colección guardada?",
+    "source_hash": "a0eee7c32b9299dd"
+  },
+  "Application::Archive Diagnostics": {
+    "value": "Diagnóstico de la colección",
+    "source_hash": "b59db0e7c68fe97b"
+  },
+  "Application::Archive-Only Buckets": {
+    "value": "Categorías solo de colección",
+    "source_hash": "f3fd4f5de86c5c6f"
+  },
+  "Application::Auto-replicate newly finalized captures": {
+    "value": "Replicar automáticamente las capturas recién finalizadas",
+    "source_hash": "1b4ed374d014becc"
+  },
+  "Application::Capture Activity": {
+    "value": "Actividad de captura",
+    "source_hash": "c7e6d9d8ee39de8d"
+  },
+  "Application::Copy Privacy-Safe Report": {
+    "value": "Copiar informe seguro para la privacidad",
+    "source_hash": "0a0cb52608237342"
+  },
+  "Application::Diagnostics": {
+    "value": "Diagnóstico",
+    "source_hash": "4291902018746290"
+  },
+  "Application::Enable Verified Replica": {
+    "value": "Habilitar réplica verificada",
+    "source_hash": "1bd0afa31e33c315"
+  },
+  "Application::File %lld Items": {
+    "value": "Clasificar %lld elementos",
+    "source_hash": "5ab490b3f5e30d34"
+  },
+  "Application::File Item": {
+    "value": "Clasificar elemento",
+    "source_hash": "1a2fb1efe52190a0"
+  },
+  "Application::Pinned Button Reactions (1–9)": {
+    "value": "Reacciones fijadas del botón (1–9)",
+    "source_hash": "138d9014f397fb5e"
+  },
+  "Application::Repair": {
+    "value": "Reparar",
+    "source_hash": "f20a7330a8d14738"
+  },
+  "Application::Saved %@ under %@.": {
+    "value": "Se guardó %@ en %@.",
+    "source_hash": "81b9059f2fd0dcc8"
+  },
+  "Application::Storage & Custody": {
+    "value": "Almacenamiento y custodia",
+    "source_hash": "2be6ff0636f88a5c"
+  },
+  "Application::Unavailable (disconnected)": {
+    "value": "No disponible (sin conexión)",
+    "source_hash": "7e7d5468bc446b01"
+  },
+  "Application::Verify": {
+    "value": "Verificar",
+    "source_hash": "241aa377e71f8d77"
+  }
+}

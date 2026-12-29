@@ -145,12 +145,28 @@ private struct StringCatalogDocument: Decodable {
             #expect(catalog.version == "1.0", "Expected String Catalog v1.0 in \(relativePath)")
             #expect(!catalog.strings.isEmpty, "Expected populated entries in \(relativePath)")
 
+            let approvedLocales: Set<String> = ["en", "zh-Hans", "zh-Hant", "es", "vi"]
+
             for (key, entry) in catalog.strings {
                 #expect(!key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 let locales = Set(entry.localizations?.keys.map { $0 } ?? [])
-                // No unreviewed machine-translated non-English locales should be bundled.
-                #expect(locales.isSubset(of: ["en"]), "Unexpected non-English locale in \(relativePath) for key '\(key)': \(locales)")
+                // Only reviewed locales (en + San Jose campaign locales) should be bundled, with complete coverage.
+                #expect(locales == approvedLocales, "Locale set mismatch in \(relativePath) for key '\(key)': \(locales)")
                 let enValue = try #require(entry.localizations?["en"]?.stringUnit?.value)
+                let enCanonicalSpecs = Pseudolocalizer.formatSpecifiers(in: enValue)
+                    .map { $0.replacingOccurrences(of: #"^%\d+\$"#, with: "%", options: .regularExpression) }
+                    .sorted()
+                for locale in approvedLocales where locale != "en" {
+                    let locValue = try #require(entry.localizations?[locale]?.stringUnit?.value)
+                    #expect(!locValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty \(locale) value for '\(key)'")
+                    let locCanonicalSpecs = Pseudolocalizer.formatSpecifiers(in: locValue)
+                        .map { $0.replacingOccurrences(of: #"^%\d+\$"#, with: "%", options: .regularExpression) }
+                        .sorted()
+                    #expect(
+                        locCanonicalSpecs == enCanonicalSpecs,
+                        "Format specifier mismatch in \(relativePath) [\(locale)] for '\(key)': \(locCanonicalSpecs) != \(enCanonicalSpecs)"
+                    )
+                }
                 let pseudo = Pseudolocalizer.transform(enValue)
                 #expect(
                     Pseudolocalizer.formatSpecifiers(in: pseudo) == Pseudolocalizer.formatSpecifiers(in: enValue),

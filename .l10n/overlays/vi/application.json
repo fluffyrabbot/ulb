@@ -1,0 +1,78 @@
+{
+  "Application::Add Verified Replica Destination": {
+    "value": "Thêm đích bản sao đã xác minh",
+    "source_hash": "1fcd1ab7c6916112"
+  },
+  "Application::Adopt Existing Folder (Read-Only Library)": {
+    "value": "Dùng thư mục hiện có (thư viện chỉ đọc)",
+    "source_hash": "c18fdf3dafb4e293"
+  },
+  "Application::Adopt Read-Only Library": {
+    "value": "Dùng thư viện chỉ đọc",
+    "source_hash": "b10a64c33d59e14c"
+  },
+  "Application::Already have an archive?": {
+    "value": "Bạn đã có bản lưu trữ?",
+    "source_hash": "a0eee7c32b9299dd"
+  },
+  "Application::Archive Diagnostics": {
+    "value": "Chẩn đoán bản lưu trữ",
+    "source_hash": "b59db0e7c68fe97b"
+  },
+  "Application::Archive-Only Buckets": {
+    "value": "Nhóm chỉ lưu trữ",
+    "source_hash": "f3fd4f5de86c5c6f"
+  },
+  "Application::Auto-replicate newly finalized captures": {
+    "value": "Tự động tạo bản sao cho các mục vừa lưu xong",
+    "source_hash": "1b4ed374d014becc"
+  },
+  "Application::Capture Activity": {
+    "value": "Hoạt động lưu",
+    "source_hash": "c7e6d9d8ee39de8d"
+  },
+  "Application::Copy Privacy-Safe Report": {
+    "value": "Sao chép báo cáo bảo vệ quyền riêng tư",
+    "source_hash": "0a0cb52608237342"
+  },
+  "Application::Diagnostics": {
+    "value": "Chẩn đoán",
+    "source_hash": "4291902018746290"
+  },
+  "Application::Enable Verified Replica": {
+    "value": "Bật bản sao đã xác minh",
+    "source_hash": "1bd0afa31e33c315"
+  },
+  "Application::File %lld Items": {
+    "value": "Xếp %lld mục",
+    "source_hash": "5ab490b3f5e30d34"
+  },
+  "Application::File Item": {
+    "value": "Xếp mục",
+    "source_hash": "1a2fb1efe52190a0"
+  },
+  "Application::Pinned Button Reactions (1–9)": {
+    "value": "Phản ứng đã ghim trên nút (1–9)",
+    "source_hash": "138d9014f397fb5e"
+  },
+  "Application::Repair": {
+    "value": "Sửa chữa",
+    "source_hash": "f20a7330a8d14738"
+  },
+  "Application::Saved %@ under %@.": {
+    "value": "Đã lưu %@ trong %@.",
+    "source_hash": "81b9059f2fd0dcc8"
+  },
+  "Application::Storage & Custody": {
+    "value": "Lưu trữ & Bảo quản",
+    "source_hash": "2be6ff0636f88a5c"
+  },
+  "Application::Unavailable (disconnected)": {
+    "value": "Không khả dụng (đã ngắt kết nối)",
+    "source_hash": "7e7d5468bc446b01"
+  },
+  "Application::Verify": {
+    "value": "Xác minh",
+    "source_hash": "241aa377e71f8d77"
+  }
+}

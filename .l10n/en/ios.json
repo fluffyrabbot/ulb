@@ -1,0 +1,89 @@
+{
+  "chunk": "ios",
+  "entries": {
+    "iOS::Finished downloading %lld queued media items": {
+      "id": "iOS::Finished downloading %lld queued media items",
+      "kind": "string",
+      "source": "Finished downloading %lld queued media items",
+      "source_hash": "f766b33a5d3453c2",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "iOS",
+      "native_key": "Finished downloading %lld queued media items",
+      "comment": "Status message shown after draining multiple Safari-queued media items on iOS."
+    },
+    "iOS::Finished downloading 1 queued media item": {
+      "id": "iOS::Finished downloading 1 queued media item",
+      "kind": "string",
+      "source": "Finished downloading 1 queued media item",
+      "source_hash": "a158e42139adedff",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Finished downloading 1 queued media item",
+      "comment": "Status message shown after draining one Safari-queued media item on iOS."
+    },
+    "iOS::Folder “%@” Needs Reconnection": {
+      "id": "iOS::Folder “%@” Needs Reconnection",
+      "kind": "string",
+      "source": "Folder “%@” Needs Reconnection",
+      "source_hash": "63edf7987f4115b3",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Folder “%@” Needs Reconnection",
+      "comment": "Fail-loud warning banner title when a saved iOS archive folder bookmark can no longer be resolved."
+    },
+    "iOS::Like Button": {
+      "id": "iOS::Like Button",
+      "kind": "string",
+      "source": "Like Button",
+      "source_hash": "332a9d6aa370db09",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Like Button",
+      "comment": "Navigation title of the iOS store browser."
+    },
+    "iOS::Reconnect Folder…": {
+      "id": "iOS::Reconnect Folder…",
+      "kind": "string",
+      "source": "Reconnect Folder…",
+      "source_hash": "f796b6d680c3f3db",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Reconnect Folder…",
+      "comment": "Primary recovery button prompting the user to re-select their archive folder."
+    },
+    "iOS::Save Item": {
+      "id": "iOS::Save Item",
+      "kind": "string",
+      "source": "Save Item",
+      "source_hash": "37e6136f1398da5d",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Save Item",
+      "comment": "Toolbar button opening the quick save sheet on iOS."
+    },
+    "iOS::Search saved items": {
+      "id": "iOS::Search saved items",
+      "kind": "string",
+      "source": "Search saved items",
+      "source_hash": "0bac5452c0eec94a",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Search saved items",
+      "comment": "Search field prompt in the iOS store browser."
+    },
+    "iOS::Use On-Device Folder": {
+      "id": "iOS::Use On-Device Folder",
+      "kind": "string",
+      "source": "Use On-Device Folder",
+      "source_hash": "44d3cdfbf8975c2d",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Use On-Device Folder",
+      "comment": "Destructive recovery button switching away from an unreachable bookmark to the local app container."
+    }
+  }
+}

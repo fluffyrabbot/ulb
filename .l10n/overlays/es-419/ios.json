@@ -1,0 +1,34 @@
+{
+  "iOS::Finished downloading %lld queued media items": {
+    "value": "Se terminaron de descargar %lld elementos multimedia en cola",
+    "source_hash": "f766b33a5d3453c2"
+  },
+  "iOS::Finished downloading 1 queued media item": {
+    "value": "Se terminó de descargar 1 elemento multimedia en cola",
+    "source_hash": "a158e42139adedff"
+  },
+  "iOS::Folder “%@” Needs Reconnection": {
+    "value": "La carpeta “%@” necesita reconectarse",
+    "source_hash": "63edf7987f4115b3"
+  },
+  "iOS::Like Button": {
+    "value": "Like Button",
+    "source_hash": "332a9d6aa370db09"
+  },
+  "iOS::Reconnect Folder…": {
+    "value": "Reconectar carpeta…",
+    "source_hash": "f796b6d680c3f3db"
+  },
+  "iOS::Save Item": {
+    "value": "Guardar elemento",
+    "source_hash": "37e6136f1398da5d"
+  },
+  "iOS::Search saved items": {
+    "value": "Buscar elementos guardados",
+    "source_hash": "0bac5452c0eec94a"
+  },
+  "iOS::Use On-Device Folder": {
+    "value": "Usar carpeta local",
+    "source_hash": "44d3cdfbf8975c2d"
+  }
+}

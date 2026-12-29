@@ -1,0 +1,78 @@
+{
+  "Application::Add Verified Replica Destination": {
+    "value": "添加已验证副本目标",
+    "source_hash": "1fcd1ab7c6916112"
+  },
+  "Application::Adopt Existing Folder (Read-Only Library)": {
+    "value": "接入现有文件夹（只读资料库）",
+    "source_hash": "c18fdf3dafb4e293"
+  },
+  "Application::Adopt Read-Only Library": {
+    "value": "接入只读资料库",
+    "source_hash": "b10a64c33d59e14c"
+  },
+  "Application::Already have an archive?": {
+    "value": "已经有归档了？",
+    "source_hash": "a0eee7c32b9299dd"
+  },
+  "Application::Archive Diagnostics": {
+    "value": "归档诊断",
+    "source_hash": "b59db0e7c68fe97b"
+  },
+  "Application::Archive-Only Buckets": {
+    "value": "仅归档分桶",
+    "source_hash": "f3fd4f5de86c5c6f"
+  },
+  "Application::Auto-replicate newly finalized captures": {
+    "value": "自动为新保存完成的内容创建副本",
+    "source_hash": "1b4ed374d014becc"
+  },
+  "Application::Capture Activity": {
+    "value": "捕获活动",
+    "source_hash": "c7e6d9d8ee39de8d"
+  },
+  "Application::Copy Privacy-Safe Report": {
+    "value": "复制不含隐私信息的报告",
+    "source_hash": "0a0cb52608237342"
+  },
+  "Application::Diagnostics": {
+    "value": "诊断",
+    "source_hash": "4291902018746290"
+  },
+  "Application::Enable Verified Replica": {
+    "value": "启用已验证副本",
+    "source_hash": "1bd0afa31e33c315"
+  },
+  "Application::File %lld Items": {
+    "value": "归类 %lld 个项目",
+    "source_hash": "5ab490b3f5e30d34"
+  },
+  "Application::File Item": {
+    "value": "归类项目",
+    "source_hash": "1a2fb1efe52190a0"
+  },
+  "Application::Pinned Button Reactions (1–9)": {
+    "value": "已固定按钮反应（1–9）",
+    "source_hash": "138d9014f397fb5e"
+  },
+  "Application::Repair": {
+    "value": "修复",
+    "source_hash": "f20a7330a8d14738"
+  },
+  "Application::Saved %@ under %@.": {
+    "value": "已将 %@ 保存到 %@ 下。",
+    "source_hash": "81b9059f2fd0dcc8"
+  },
+  "Application::Storage & Custody": {
+    "value": "存储与保管",
+    "source_hash": "2be6ff0636f88a5c"
+  },
+  "Application::Unavailable (disconnected)": {
+    "value": "不可用（已断开连接）",
+    "source_hash": "7e7d5468bc446b01"
+  },
+  "Application::Verify": {
+    "value": "验证",
+    "source_hash": "241aa377e71f8d77"
+  }
+}

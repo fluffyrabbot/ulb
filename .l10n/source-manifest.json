@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "project_id": "ulb",
+  "adapter": "xcstrings",
+  "generated_at": "2026-12-29T09:33:11.216Z",
+  "chunks": [
+    "application",
+    "ios"
+  ],
+  "keys": {
+    "Application::Add Verified Replica Destination": {
+      "chunk": "application",
+      "source_hash": "1fcd1ab7c6916112",
+      "kind": "string"
+    },
+    "Application::Adopt Existing Folder (Read-Only Library)": {
+      "chunk": "application",
+      "source_hash": "c18fdf3dafb4e293",
+      "kind": "string"
+    },
+    "Application::Adopt Read-Only Library": {
+      "chunk": "application",
+      "source_hash": "b10a64c33d59e14c",
+      "kind": "string"
+    },
+    "Application::Already have an archive?": {
+      "chunk": "application",
+      "source_hash": "a0eee7c32b9299dd",
+      "kind": "string"
+    },
+    "Application::Archive Diagnostics": {
+      "chunk": "application",
+      "source_hash": "b59db0e7c68fe97b",
+      "kind": "string"
+    },
+    "Application::Archive-Only Buckets": {
+      "chunk": "application",
+      "source_hash": "f3fd4f5de86c5c6f",
+      "kind": "string"
+    },
+    "Application::Auto-replicate newly finalized captures": {
+      "chunk": "application",
+      "source_hash": "1b4ed374d014becc",
+      "kind": "string"
+    },
+    "Application::Capture Activity": {
+      "chunk": "application",
+      "source_hash": "c7e6d9d8ee39de8d",
+      "kind": "string"
+    },
+    "Application::Copy Privacy-Safe Report": {
+      "chunk": "application",
+      "source_hash": "0a0cb52608237342",
+      "kind": "string"
+    },
+    "Application::Diagnostics": {
+      "chunk": "application",
+      "source_hash": "4291902018746290",
+      "kind": "string"
+    },
+    "Application::Enable Verified Replica": {
+      "chunk": "application",
+      "source_hash": "1bd0afa31e33c315",
+      "kind": "string"
+    },
+    "Application::File %lld Items": {
+      "chunk": "application",
+      "source_hash": "5ab490b3f5e30d34",
+      "kind": "string"
+    },
+    "Application::File Item": {
+      "chunk": "application",
+      "source_hash": "1a2fb1efe52190a0",
+      "kind": "string"
+    },
+    "Application::Pinned Button Reactions (1–9)": {
+      "chunk": "application",
+      "source_hash": "138d9014f397fb5e",
+      "kind": "string"
+    },
+    "Application::Repair": {
+      "chunk": "application",
+      "source_hash": "f20a7330a8d14738",
+      "kind": "string"
+    },
+    "Application::Saved %@ under %@.": {
+      "chunk": "application",
+      "source_hash": "81b9059f2fd0dcc8",
+      "kind": "string"
+    },
+    "Application::Storage & Custody": {
+      "chunk": "application",
+      "source_hash": "2be6ff0636f88a5c",
+      "kind": "string"
+    },
+    "Application::Unavailable (disconnected)": {
+      "chunk": "application",
+      "source_hash": "7e7d5468bc446b01",
+      "kind": "string"
+    },
+    "Application::Verify": {
+      "chunk": "application",
+      "source_hash": "241aa377e71f8d77",
+      "kind": "string"
+    },
+    "iOS::Finished downloading %lld queued media items": {
+      "chunk": "ios",
+      "source_hash": "f766b33a5d3453c2",
+      "kind": "string"
+    },
+    "iOS::Finished downloading 1 queued media item": {
+      "chunk": "ios",
+      "source_hash": "a158e42139adedff",
+      "kind": "string"
+    },
+    "iOS::Folder “%@” Needs Reconnection": {
+      "chunk": "ios",
+      "source_hash": "63edf7987f4115b3",
+      "kind": "string"
+    },
+    "iOS::Like Button": {
+      "chunk": "ios",
+      "source_hash": "332a9d6aa370db09",
+      "kind": "string"
+    },
+    "iOS::Reconnect Folder…": {
+      "chunk": "ios",
+      "source_hash": "f796b6d680c3f3db",
+      "kind": "string"
+    },
+    "iOS::Save Item": {
+      "chunk": "ios",
+      "source_hash": "37e6136f1398da5d",
+      "kind": "string"
+    },
+    "iOS::Search saved items": {
+      "chunk": "ios",
+      "source_hash": "0bac5452c0eec94a",
+      "kind": "string"
+    },
+    "iOS::Use On-Device Folder": {
+      "chunk": "ios",
+      "source_hash": "44d3cdfbf8975c2d",
+      "kind": "string"
+    }
+  }
+}

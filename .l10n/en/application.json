@@ -1,0 +1,200 @@
+{
+  "chunk": "application",
+  "entries": {
+    "Application::Add Verified Replica Destination": {
+      "id": "Application::Add Verified Replica Destination",
+      "kind": "string",
+      "source": "Add Verified Replica Destination",
+      "source_hash": "1fcd1ab7c6916112",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Add Verified Replica Destination",
+      "comment": "Title of the verified external replica setup sheet."
+    },
+    "Application::Adopt Existing Folder (Read-Only Library)": {
+      "id": "Application::Adopt Existing Folder (Read-Only Library)",
+      "kind": "string",
+      "source": "Adopt Existing Folder (Read-Only Library)",
+      "source_hash": "c18fdf3dafb4e293",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Adopt Existing Folder (Read-Only Library)",
+      "comment": "Title of the read-only folder adoption wizard sheet."
+    },
+    "Application::Adopt Read-Only Library": {
+      "id": "Application::Adopt Read-Only Library",
+      "kind": "string",
+      "source": "Adopt Read-Only Library",
+      "source_hash": "b10a64c33d59e14c",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Adopt Read-Only Library",
+      "comment": "Primary button confirming read-only folder adoption."
+    },
+    "Application::Already have an archive?": {
+      "id": "Application::Already have an archive?",
+      "kind": "string",
+      "source": "Already have an archive?",
+      "source_hash": "a0eee7c32b9299dd",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Already have an archive?",
+      "comment": "Getting Started Step 1 heading for existing archive users."
+    },
+    "Application::Archive Diagnostics": {
+      "id": "Application::Archive Diagnostics",
+      "kind": "string",
+      "source": "Archive Diagnostics",
+      "source_hash": "b59db0e7c68fe97b",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Archive Diagnostics",
+      "comment": "Title of the privacy-safe local StoreDoctor diagnostics sheet."
+    },
+    "Application::Archive-Only Buckets": {
+      "id": "Application::Archive-Only Buckets",
+      "kind": "string",
+      "source": "Archive-Only Buckets",
+      "source_hash": "f3fd4f5de86c5c6f",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Archive-Only Buckets",
+      "comment": "Section header in the searchable filing popover for buckets beyond digits 1-9."
+    },
+    "Application::Auto-replicate newly finalized captures": {
+      "id": "Application::Auto-replicate newly finalized captures",
+      "kind": "string",
+      "source": "Auto-replicate newly finalized captures",
+      "source_hash": "1b4ed374d014becc",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Auto-replicate newly finalized captures",
+      "comment": "Opt-in toggle enabling event-driven debounced replica delivery."
+    },
+    "Application::Capture Activity": {
+      "id": "Application::Capture Activity",
+      "kind": "string",
+      "source": "Capture Activity",
+      "source_hash": "c7e6d9d8ee39de8d",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Capture Activity",
+      "comment": "Title of the pending media retries and capture receipt activity window."
+    },
+    "Application::Copy Privacy-Safe Report": {
+      "id": "Application::Copy Privacy-Safe Report",
+      "kind": "string",
+      "source": "Copy Privacy-Safe Report",
+      "source_hash": "0a0cb52608237342",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Copy Privacy-Safe Report",
+      "comment": "Button copying the privacy-safe StoreDoctor report to the clipboard."
+    },
+    "Application::Diagnostics": {
+      "id": "Application::Diagnostics",
+      "kind": "string",
+      "source": "Diagnostics",
+      "source_hash": "4291902018746290",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Diagnostics",
+      "comment": "Toolbar button opening local archive diagnostics."
+    },
+    "Application::Enable Verified Replica": {
+      "id": "Application::Enable Verified Replica",
+      "kind": "string",
+      "source": "Enable Verified Replica",
+      "source_hash": "1bd0afa31e33c315",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Enable Verified Replica",
+      "comment": "Primary button saving a verified replica destination."
+    },
+    "Application::File %lld Items": {
+      "id": "Application::File %lld Items",
+      "kind": "string",
+      "source": "File %lld Items",
+      "source_hash": "5ab490b3f5e30d34",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "Application",
+      "native_key": "File %lld Items",
+      "comment": "Header of the searchable filing popover when multiple items are selected."
+    },
+    "Application::File Item": {
+      "id": "Application::File Item",
+      "kind": "string",
+      "source": "File Item",
+      "source_hash": "1a2fb1efe52190a0",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "File Item",
+      "comment": "Header of the searchable filing popover when a single item is selected."
+    },
+    "Application::Pinned Button Reactions (1–9)": {
+      "id": "Application::Pinned Button Reactions (1–9)",
+      "kind": "string",
+      "source": "Pinned Button Reactions (1–9)",
+      "source_hash": "138d9014f397fb5e",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Pinned Button Reactions (1–9)",
+      "comment": "Section header in the filing popover for pinned button reactions."
+    },
+    "Application::Repair": {
+      "id": "Application::Repair",
+      "kind": "string",
+      "source": "Repair",
+      "source_hash": "f20a7330a8d14738",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Repair",
+      "comment": "Action button triggering guided non-destructive replica repair."
+    },
+    "Application::Saved %@ under %@.": {
+      "id": "Application::Saved %@ under %@.",
+      "kind": "string",
+      "source": "Saved %@ under %@.",
+      "source_hash": "81b9059f2fd0dcc8",
+      "placeholders": [
+        "%1:str",
+        "%2:str"
+      ],
+      "table": "Application",
+      "native_key": "Saved %@ under %@.",
+      "comment": "VoiceOver capture announcement when one or more items are saved."
+    },
+    "Application::Storage & Custody": {
+      "id": "Application::Storage & Custody",
+      "kind": "string",
+      "source": "Storage & Custody",
+      "source_hash": "2be6ff0636f88a5c",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Storage & Custody",
+      "comment": "Title of the three-class Storage & Custody inspection sheet."
+    },
+    "Application::Unavailable (disconnected)": {
+      "id": "Application::Unavailable (disconnected)",
+      "kind": "string",
+      "source": "Unavailable (disconnected)",
+      "source_hash": "7e7d5468bc446b01",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Unavailable (disconnected)",
+      "comment": "Status label when an adopted library or replica volume is currently disconnected."
+    },
+    "Application::Verify": {
+      "id": "Application::Verify",
+      "kind": "string",
+      "source": "Verify",
+      "source_hash": "241aa377e71f8d77",
+      "placeholders": [],
+      "table": "Application",
+      "native_key": "Verify",
+      "comment": "Action button triggering live primary-vs-replica SHA-256 drift verification."
+    }
+  }
+}
