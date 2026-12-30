@@ -5,6 +5,9 @@ surfaces: ["macos-direct"]
 monetization: free
 cost_class: zero-local
 entitlement_authority: none
+distribution_channel: ["free"]
+ca_direct_sales_active: false
+tax_engine_or_mor: ["none"]
 legal_urls: ["https://memorysynchub.com/privacy", "https://memorysynchub.com/terms", "https://memorysynchub.com/support", "https://memorysynchub.com/refund-policy"]
 extends: ["RELEASE.md", "ARCHITECTURE.md"]
 exceptions: []
