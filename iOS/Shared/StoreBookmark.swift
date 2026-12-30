@@ -18,8 +18,10 @@ public enum StoreBookmark: Sendable {
         public var errorDescription: String? {
             switch self {
             case .unavailableBookmark(let savedName, let reason):
-                let target = savedName.map { "“\($0)”" } ?? "your selected folder"
-                return "Could not access \(target): \(reason) Open Universal Like Button to reconnect the folder or switch to the on-device folder."
+                if let savedName {
+                    return String(localized: "Could not access “\(savedName)”: \(reason) Open Universal Like Button to reconnect the folder or switch to the on-device folder.")
+                }
+                return String(localized: "Could not access your selected folder: \(reason) Open Universal Like Button to reconnect the folder or switch to the on-device folder.")
             }
         }
     }
@@ -134,7 +136,7 @@ public enum StoreBookmark: Sendable {
                     if accessed { resolvedURL.stopAccessingSecurityScopedResource() }
                     return .unavailableBookmark(
                         savedName: savedName ?? (standardized.lastPathComponent.isEmpty ? nil : standardized.lastPathComponent),
-                        reason: "Folder permission expired or the folder is unavailable."
+                        reason: String(localized: "Folder permission expired or the folder is unavailable.")
                     )
                 }
                 if isStale, accessed {

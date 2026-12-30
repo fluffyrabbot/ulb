@@ -80,10 +80,10 @@ enum RatePeriod: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .today: "Today"
-        case .week: "7 Days"
-        case .month: "30 Days"
-        case .all: "All"
+        case .today: String(localized: "Today", bundle: .module)
+        case .week: String(localized: "7 Days", bundle: .module)
+        case .month: String(localized: "30 Days", bundle: .module)
+        case .all: String(localized: "All", bundle: .module, comment: "The whole time counted")
         }
     }
 
@@ -107,13 +107,13 @@ struct RatesSettingsView: View {
     @State private var isConfirmingRemoval = false
 
     /// What the switch of the count is called.
-    static let countingTitle = "Count Posts Seen"
+    static let countingTitle = String(localized: "Count Posts Seen", bundle: .module)
     /// What the switch says it does.
-    static let countingNote = "Counts the posts you see on X, Bluesky and Reddit in the browser, and the ones you react to there, for the share you react to. A post is seen once most of it has been on the screen for a second, and counts once a day."
+    static let countingNote = String(localized: "Counts the posts you see on X, Bluesky and Reddit in the browser, and the ones you react to there, for the share you react to. A post is seen once most of it has been on the screen for a second, and counts once a day.", bundle: .module)
     /// What the pane says is kept.
-    static let keptNote = "Only the numbers are kept, by day and site, not which posts were seen. Nothing is counted in a private window. The extension’s toolbar button has the same switch."
+    static let keptNote = String(localized: "Only the numbers are kept, by day and site, not which posts were seen. Nothing is counted in a private window. The extension’s toolbar button has the same switch.", bundle: .module)
     /// What the pane says while nothing is counted.
-    static let nothingCountedNote = "Nothing has been counted yet. Turn on the count, then browse X, Bluesky or Reddit with the extension."
+    static let nothingCountedNote = String(localized: "Nothing has been counted yet. Turn on the count, then browse X, Bluesky or Reddit with the extension.", bundle: .module)
 
     /// A rate as the pane writes it.
     static func percentage(_ rate: Double) -> String {
@@ -124,7 +124,7 @@ struct RatesSettingsView: View {
     static func line(_ external: ExternalReaction, in rates: SiteRates) -> String {
         let given = rates.given[external, default: 0]
         let rate = rates.rate(of: external).map(percentage) ?? "–"
-        return "\(given.formatted()) of \(rates.seen.formatted()) · \(rate)"
+        return String(localized: "\(given.formatted()) of \(rates.seen.formatted()) · \(rate)", bundle: .module, comment: "Reactions given, posts seen, and the share as a percentage")
     }
 
     var body: some View {
@@ -140,7 +140,7 @@ struct RatesSettingsView: View {
                 Text(Self.keptNote).fixedSize(horizontal: false, vertical: true)
             }
             Section {
-                Picker("Period", selection: $period) {
+                Picker(String(localized: "Period", bundle: .module), selection: $period) {
                     ForEach(RatePeriod.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -152,27 +152,27 @@ struct RatesSettingsView: View {
                 }
                 ForEach(summary, id: \.site) { site in
                     LabeledContent {
-                        Text("\(site.seen.formatted()) seen").monospacedDigit()
+                        Text(String(localized: "\(site.seen.formatted()) seen", bundle: .module)).monospacedDigit()
                     } label: {
                         Text(site.site.name).fontWeight(.semibold)
                     }
                     ForEach(site.reactions, id: \.self) { external in
-                        LabeledContent(external.gesture.recordTitle) {
+                        LabeledContent(external.gesture.localizedRecordTitle) {
                             Text(Self.line(external, in: site)).monospacedDigit()
                         }
-                        .accessibilityLabel("\(external.recordTitle): \(Self.line(external, in: site))")
+                        .accessibilityLabel(Text(verbatim: "\(external.localizedRecordTitle): \(Self.line(external, in: site))"))
                     }
                 }
             } header: {
-                Text("Reaction Rates")
+                Text(String(localized: "Reaction Rates", bundle: .module))
             }
             if Set(daily.map(\.day)).count > 1 {
-                Section("By Day, Past 30 Days") {
+                Section(String(localized: "By Day, Past 30 Days", bundle: .module)) {
                     Chart(daily) { point in
-                        LineMark(x: .value("Day", point.date, unit: .day), y: .value("Rate", point.rate))
-                            .foregroundStyle(by: .value("Site", point.site.name))
-                        PointMark(x: .value("Day", point.date, unit: .day), y: .value("Rate", point.rate))
-                            .foregroundStyle(by: .value("Site", point.site.name))
+                        LineMark(x: .value(String(localized: "Day", bundle: .module), point.date, unit: .day), y: .value(String(localized: "Rate", bundle: .module), point.rate))
+                            .foregroundStyle(by: .value(String(localized: "Site", bundle: .module), point.site.name))
+                        PointMark(x: .value(String(localized: "Day", bundle: .module), point.date, unit: .day), y: .value(String(localized: "Rate", bundle: .module), point.rate))
+                            .foregroundStyle(by: .value(String(localized: "Site", bundle: .module), point.site.name))
                     }
                     .chartYAxis {
                         AxisMarks { value in
@@ -181,14 +181,14 @@ struct RatesSettingsView: View {
                         }
                     }
                     .frame(height: 160)
-                    .accessibilityLabel("The share of posts given each site’s first reaction, by day")
+                    .accessibilityLabel(String(localized: "The share of posts given each site’s first reaction, by day", bundle: .module))
                 }
             }
             if rates.tally.firstDay != nil {
                 Section {
                     HStack {
                         Spacer()
-                        Button("Remove All Counts…") { isConfirmingRemoval = true }
+                        Button(String(localized: "Remove All Counts…", bundle: .module)) { isConfirmingRemoval = true }
                     }
                 }
             }
@@ -196,10 +196,10 @@ struct RatesSettingsView: View {
         .formStyle(.grouped)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { rates.reload() }
-        .confirmationDialog("Remove every count of posts seen and reactions given?", isPresented: $isConfirmingRemoval) {
-            Button("Remove All Counts", role: .destructive) { rates.removeAll() }
+        .confirmationDialog(String(localized: "Remove every count of posts seen and reactions given?", bundle: .module), isPresented: $isConfirmingRemoval) {
+            Button(String(localized: "Remove All Counts", bundle: .module), role: .destructive) { rates.removeAll() }
         } message: {
-            Text("The rates start again from nothing. What is recorded in the history stays.")
+            Text(String(localized: "The rates start again from nothing. What is recorded in the history stays.", bundle: .module))
         }
     }
 }

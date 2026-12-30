@@ -14,7 +14,7 @@ struct ReactionsView: View {
     /// When true, pins the preview and footer while the reaction rows scroll inside the detail pane.
     var fillsHeight = false
 
-    static let chooseReactionsTitle = "Choose Reactions…"
+    static let chooseReactionsTitle = String(localized: "Choose Reactions…", bundle: .module)
 
     /// The height each row is drawn at, by its reaction.
     @State private var rowHeights: [Reaction.ID: CGFloat] = [:]
@@ -62,7 +62,7 @@ struct ReactionsView: View {
 
     @ViewBuilder private var header: some View {
         ButtonPreview(catalog: catalog)
-        Text("Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.")
+        Text(String(localized: "Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.", bundle: .module))
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -78,44 +78,44 @@ struct ReactionsView: View {
             HStack(spacing: 8) {
                 Label(
                     webhooks.destinations.isEmpty
-                        ? "Discord Webhooks"
+                        ? String(localized: "Discord Webhooks", bundle: .module)
                         : (webhooks.destinations.count == 1
-                            ? "1 Discord webhook configured"
-                            : "\(webhooks.destinations.count) Discord webhooks configured"),
+                            ? String(localized: "1 Discord webhook configured", bundle: .module)
+                            : String(localized: "\(webhooks.destinations.count) Discord webhooks configured", bundle: .module)),
                     systemImage: "paperplane"
                 )
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 Spacer()
-                Button("Discord Webhooks…") {
+                Button(String(localized: "Discord Webhooks…", bundle: .module)) {
                     isShowingWebhooks = true
                 }
-                .help("Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.")
+                .help(String(localized: "Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.", bundle: .module))
             }
         }
         HStack {
             Button {
                 catalog.addReaction()
             } label: {
-                Label("Add Reaction", systemImage: "plus")
+                Label(String(localized: "Add Reaction", bundle: .module), systemImage: "plus")
             }
             .disabled(catalog.buttonReactions.count >= Reaction.maximumCount)
             Button(Self.chooseReactionsTitle) { chooseReactions() }
-                .help("Choose the button's reactions from those the application offers, or take a set made beforehand.")
+                .help(String(localized: "Choose the button's reactions from those the application offers, or take a set made beforehand.", bundle: .module))
             Button {
                 catalog.addReaction(archiveOnly: true)
             } label: {
-                Label("Add Bucket", systemImage: "archivebox")
+                Label(String(localized: "Add Bucket", bundle: .module), systemImage: "archivebox")
             }
-            .help("Add an archive-only folder bucket without using a floating button slot.")
+            .help(String(localized: "Add an archive-only folder bucket without using a floating button slot.", bundle: .module))
             Spacer()
             Text(
                 catalog.archiveOnlyReactions.isEmpty
-                    ? "\(catalog.buttonReactions.count) of \(Reaction.maximumCount)"
-                    : "\(catalog.buttonReactions.count) of \(Reaction.maximumCount) · \(catalog.archiveOnlyReactions.count) archive-only"
+                    ? String(localized: "\(catalog.buttonReactions.count) of \(Reaction.maximumCount)", bundle: .module)
+                    : String(localized: "\(catalog.buttonReactions.count) of \(Reaction.maximumCount) · \(catalog.archiveOnlyReactions.count) archive-only", bundle: .module)
             )
             .foregroundStyle(.secondary)
-            Button("Show in Finder") {
+            Button(String(localized: "Show in Finder", bundle: .module)) {
                 desktop.revealInFinder([catalog.store.rootDirectory])
             }
         }
@@ -181,13 +181,13 @@ struct ReactionsView: View {
                     move = nil
                 }
             }
-            .help("Drag to reorder")
-            .accessibilityLabel("Place of \(reaction.title)")
-            .accessibilityValue("\(index + 1) of \(reactions.count)")
-            .accessibilityAction(named: "Move Up") {
+            .help(String(localized: "Drag to reorder", bundle: .module))
+            .accessibilityLabel(String(localized: "Place of \(reaction.title)", bundle: .module))
+            .accessibilityValue(String(localized: "\(index + 1) of \(reactions.count)", bundle: .module))
+            .accessibilityAction(named: String(localized: "Move Up", bundle: .module)) {
                 if index > 0 { catalog.move(fromOffsets: [index], toOffset: index - 1) }
             }
-            .accessibilityAction(named: "Move Down") {
+            .accessibilityAction(named: String(localized: "Move Down", bundle: .module)) {
                 if index < reactions.count - 1 { catalog.move(fromOffsets: [index], toOffset: index + 2) }
             }
     }

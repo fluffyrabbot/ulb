@@ -53,7 +53,7 @@ struct ReviewMediaPlayerView: View {
                                 }
                             } label: {
                                 Label(
-                                    isPlayingAudioVideo ? "Pause" : "Play",
+                                    isPlayingAudioVideo ? String(localized: "Pause", bundle: .module) : String(localized: "Play", bundle: .module),
                                     systemImage: isPlayingAudioVideo ? "pause.fill" : "play.fill"
                                 )
                             }
@@ -62,7 +62,7 @@ struct ReviewMediaPlayerView: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button("Stop") {
+                            Button(String(localized: "Stop", bundle: .module)) {
                                 stopPlayback()
                             }
                             .controlSize(.small)
@@ -105,17 +105,17 @@ struct ReviewMediaPlayerView: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityLabel(
                         history.isDataless(item)
-                            ? "\(History.title(of: item)), stored in iCloud, download locally to play"
-                            : "Play \(History.title(of: item))"
+                            ? String(localized: "\(History.title(of: item)), stored in iCloud, download locally to play", bundle: .module)
+                            : String(localized: "Play \(History.title(of: item))", bundle: .module)
                     )
                     .help(history.isDataless(item)
-                        ? "Stored in iCloud — download locally to play"
-                        : "Play inside Review")
+                        ? String(localized: "Stored in iCloud — download locally to play", bundle: .module)
+                        : String(localized: "Play inside Review", bundle: .module))
                 }
             }
             if !transcriptCues.isEmpty {
                 ReviewTranscriptCueStrip(
-                    title: "Transcript & Keyframes",
+                    title: String(localized: "Transcript & Keyframes", bundle: .module),
                     cues: transcriptCues
                 ) { seconds in
                     startPlayback(at: seconds)

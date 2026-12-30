@@ -40,7 +40,7 @@ struct Desktop: Sendable {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a picture for \(title)"
+        panel.message = String(localized: "Choose a picture for \(title)", bundle: .module)
         return panel.runModal() == .OK ? panel.url : nil
     }
 }

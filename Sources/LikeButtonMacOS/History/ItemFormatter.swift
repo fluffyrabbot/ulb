@@ -109,8 +109,8 @@ final class ItemFormatter {
         style.locale = calendar.locale ?? .current
         let time = date.formatted(style.hour().minute())
         switch daysAgo {
-        case 0: return "Today, \(time)"
-        case 1: return "Yesterday, \(time)"
+        case 0: return String(localized: "Today, \(time)", bundle: .module)
+        case 1: return String(localized: "Yesterday, \(time)", bundle: .module)
         case .some(2..<7): return "\(date.formatted(style.weekday(.wide))), \(time)"
         default: return date.formatted(style.year().month(.defaultDigits).day().hour().minute())
         }
@@ -198,16 +198,16 @@ final class ItemFormatter {
         switch item.payload {
         case .link:
             return count == 1
-                ? "Its image or video could not be downloaded, so its link is kept in its place."
-                : "Its \(count) images or videos could not be downloaded, so its link is kept in their place."
+                ? String(localized: "Its image or video could not be downloaded, so its link is kept in its place.", bundle: .module)
+                : String(localized: "Its \(count) images or videos could not be downloaded, so its link is kept in their place.", bundle: .module)
         case .text:
             return count == 1
-                ? "Its image or video could not be downloaded, so its text is kept in its place."
-                : "Its \(count) images or videos could not be downloaded, so its text is kept in their place."
+                ? String(localized: "Its image or video could not be downloaded, so its text is kept in its place.", bundle: .module)
+                : String(localized: "Its \(count) images or videos could not be downloaded, so its text is kept in their place.", bundle: .module)
         case .image, .file:
             return count == 1
-                ? "Another image or video from this post could not be downloaded."
-                : "\(count) other images or videos from this post could not be downloaded."
+                ? String(localized: "Another image or video from this post could not be downloaded.", bundle: .module)
+                : String(localized: "\(count) other images or videos from this post could not be downloaded.", bundle: .module)
         }
     }
 
@@ -222,25 +222,25 @@ final class ItemFormatter {
         guard let product = item.provenance.product?.sanitized() else { return [] }
         var fields: [ProductMetadataField] = []
         if let price = product.price {
-            fields.append(ProductMetadataField(id: "price", label: "Price", value: price))
+            fields.append(ProductMetadataField(id: "price", label: String(localized: "Price", bundle: .module), value: price))
         }
         if let currency = product.currency {
-            fields.append(ProductMetadataField(id: "currency", label: "Currency", value: currency))
+            fields.append(ProductMetadataField(id: "currency", label: String(localized: "Currency", bundle: .module), value: currency))
         }
         if let brand = product.brand {
-            fields.append(ProductMetadataField(id: "brand", label: "Brand", value: brand))
+            fields.append(ProductMetadataField(id: "brand", label: String(localized: "Brand", bundle: .module), value: brand))
         }
         if let merchant = product.merchant {
             let matchesBrand = product.brand.map { merchant.caseInsensitiveCompare($0) == .orderedSame } ?? false
             if !matchesBrand {
-                fields.append(ProductMetadataField(id: "merchant", label: "Store", value: merchant))
+                fields.append(ProductMetadataField(id: "merchant", label: String(localized: "Store", bundle: .module, comment: "The shop a product is sold by"), value: merchant))
             }
         }
         if let availability = product.availability {
-            fields.append(ProductMetadataField(id: "availability", label: "Availability", value: availability))
+            fields.append(ProductMetadataField(id: "availability", label: String(localized: "Availability", bundle: .module), value: availability))
         }
         if let sku = product.sku {
-            fields.append(ProductMetadataField(id: "sku", label: "SKU", value: sku))
+            fields.append(ProductMetadataField(id: "sku", label: String(localized: "SKU", bundle: .module), value: sku))
         }
         return fields
     }

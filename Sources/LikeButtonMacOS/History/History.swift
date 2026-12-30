@@ -11,22 +11,22 @@ import os
 extension ItemKind {
     var title: String {
         switch self {
-        case .images: "Images"
-        case .videos: "Videos"
-        case .links: "Links"
-        case .text: "Text"
-        case .files: "Other Files"
+        case .images: String(localized: "Images", bundle: .module)
+        case .videos: String(localized: "Videos", bundle: .module)
+        case .links: String(localized: "Links", bundle: .module)
+        case .text: String(localized: "Text", bundle: .module)
+        case .files: String(localized: "Other Files", bundle: .module)
         }
     }
 
     /// What one item of the kind is called, as the list's column says it.
     var singularTitle: String {
         switch self {
-        case .images: "Image"
-        case .videos: "Video"
-        case .links: "Link"
-        case .text: "Text"
-        case .files: "File"
+        case .images: String(localized: "Image", bundle: .module)
+        case .videos: String(localized: "Video", bundle: .module)
+        case .links: String(localized: "Link", bundle: .module)
+        case .text: String(localized: "Text", bundle: .module)
+        case .files: String(localized: "File", bundle: .module, comment: "Noun: a kind of item")
         }
     }
 

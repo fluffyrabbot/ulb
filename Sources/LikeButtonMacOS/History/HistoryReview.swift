@@ -16,7 +16,7 @@ struct HistoryReview: View {
             VStack(spacing: 0) {
                 if history.section == .rediscover {
                     HStack(spacing: 8) {
-                        Label("Rediscover", systemImage: "sparkles.rectangle.stack")
+                        Label(String(localized: "Rediscover", bundle: .module), systemImage: "sparkles.rectangle.stack")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color.accentColor)
                         if let reason = history.rediscoverReason(for: item.id) {
@@ -49,13 +49,13 @@ struct HistoryReview: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ContentUnavailableView {
-                Label("Nothing left to review", systemImage: "checkmark.circle")
+                Label(String(localized: "Nothing left to review", bundle: .module), systemImage: "checkmark.circle")
             } description: {
-                Text("Every item here has been moved or removed.")
+                Text(String(localized: "Every item here has been moved or removed.", bundle: .module))
             } actions: {
                 // The keys still answer here; these say so.
-                Button("Done") { history.endReview() }
-                    .help("Go back to all the items (Escape)")
+                Button(String(localized: "Done", bundle: .module)) { history.endReview() }
+                    .help(String(localized: "Go back to all the items (Escape)", bundle: .module))
                 if let undoTitle = history.undoTitle {
                     Button(undoTitle) { HistoryActions.undo(in: history) }
                         .help(history.undoHelpText)
@@ -109,7 +109,7 @@ struct ReviewPreview: View {
                         onSaveSnapshot: { saveOfflineSnapshot() },
                         onOpenLink: { history.desktop.openURL(url) },
                         onCopyText: { HistoryActions.copyText(linkText) },
-                        alternateToggleTitle: "Link Card",
+                        alternateToggleTitle: String(localized: "Link Card", bundle: .module),
                         onToggleAlternate: { showsRawLinkCard = true }
                     )
                 } else {
@@ -124,17 +124,17 @@ struct ReviewPreview: View {
                             .truncationMode(.middle)
                         HStack(spacing: 8) {
                             if loadedLinkItemKey == currentItemKey, parsedLinkDocument != nil {
-                                Button("Show Extracted Page Text") {
+                                Button(String(localized: "Show Extracted Page Text", bundle: .module)) {
                                     showsRawLinkCard = false
                                 }
                             }
                             if history.features.isLinkSnapshottingAvailable {
                                 if let existingSnapshot {
-                                    Button("Show Offline Copy") {
+                                    Button(String(localized: "Show Offline Copy", bundle: .module)) {
                                         history.revealItem(existingSnapshot.id)
                                     }
                                 } else {
-                                    Button(isSavingSnapshot ? "Saving Snapshot…" : "Save Offline Snapshot") {
+                                    Button(isSavingSnapshot ? String(localized: "Saving Snapshot…", bundle: .module) : String(localized: "Save Offline Snapshot", bundle: .module)) {
                                         saveOfflineSnapshot()
                                     }
                                     .disabled(isSavingSnapshot)
@@ -147,7 +147,7 @@ struct ReviewPreview: View {
                     .frame(maxWidth: 520)
                     if loadedLinkItemKey == currentItemKey, !loadedTranscriptCues.isEmpty {
                         ReviewTranscriptCueStrip(
-                            title: "Chapters & Captions",
+                            title: String(localized: "Chapters & Captions", bundle: .module),
                             cues: loadedTranscriptCues
                         ) { seconds in
                             history.seekMedia(item: item, to: seconds)
@@ -204,7 +204,7 @@ struct ReviewPreview: View {
                         onSaveSnapshot: {},
                         onOpenLink: sourceURL.map { url in { history.desktop.openURL(url) } },
                         onCopyText: { HistoryActions.copyText(displayText) },
-                        alternateToggleTitle: "Raw Markdown",
+                        alternateToggleTitle: String(localized: "Raw Markdown", bundle: .module),
                         onToggleAlternate: { showsRawSnapshotText = true }
                     )
                 } else {
@@ -212,7 +212,7 @@ struct ReviewPreview: View {
                         if history.isOfflineSnapshot(item), parsedSnapshotDocument != nil {
                             HStack {
                                 Spacer()
-                                Button("Formatted View") {
+                                Button(String(localized: "Formatted View", bundle: .module)) {
                                     showsRawSnapshotText = false
                                 }
                                 .controlSize(.small)

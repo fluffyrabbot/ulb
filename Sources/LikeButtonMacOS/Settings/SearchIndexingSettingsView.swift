@@ -10,36 +10,36 @@ struct SearchIndexingSettingsView: View {
 
     var body: some View {
         Form {
-            Section("On-Device Search") {
+            Section(String(localized: "On-Device Search", bundle: .module)) {
                 LabeledContent {
                     Text(controller.ocrIndexSummary)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 } label: {
-                    Text("Images and PDFs")
-                    Text("Processed locally on this Mac using Apple Vision OCR. Never accesses the network.")
+                    Text(String(localized: "Images and PDFs", bundle: .module))
+                    Text(String(localized: "Processed locally on this Mac using Apple Vision OCR. Never accesses the network.", bundle: .module))
                 }
 
                 if controller.indexStatus.isIndexing {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Updating search index in background…")
+                        Text(String(localized: "Updating search index in background…", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
             }
 
-            Section("Saved Links & READMEs") {
+            Section(String(localized: "Saved Links & READMEs", bundle: .module)) {
                 Toggle(isOn: $controller.linkIndexingEnabled) {
-                    Text("Index saved links and GitHub READMEs")
-                    Text("Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.")
+                    Text(String(localized: "Index saved links and GitHub READMEs", bundle: .module))
+                    Text(String(localized: "Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.", bundle: .module))
                 }
 
                 if controller.linkIndexingEnabled {
                     Toggle(isOn: $controller.autoSaveLinkSnapshots) {
-                        Text("Save offline Markdown copies automatically")
-                        Text("Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.")
+                        Text(String(localized: "Save offline Markdown copies automatically", bundle: .module))
+                        Text(String(localized: "Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.", bundle: .module))
                     }
                 }
 
@@ -49,7 +49,7 @@ struct SearchIndexingSettingsView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     } label: {
-                        Text("Saved links")
+                        Text(String(localized: "Saved links", bundle: .module))
                     }
                 }
             }

@@ -15,9 +15,9 @@ enum ArchiveSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .importArchive: "Import"
-        case .exportMarkdown: "Markdown Export"
-        case .backfill: "Account Backfill"
+        case .importArchive: String(localized: "Import", bundle: .module)
+        case .exportMarkdown: String(localized: "Markdown Export", bundle: .module)
+        case .backfill: String(localized: "Account Backfill", bundle: .module)
         }
     }
 }
@@ -51,7 +51,7 @@ struct ArchiveSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             if availableSections.count > 1 {
-                Picker("Archive tool", selection: $selectedSection) {
+                Picker(String(localized: "Archive tool", bundle: .module), selection: $selectedSection) {
                     ForEach(availableSections) { section in
                         Text(section.title).tag(section)
                     }
@@ -68,8 +68,8 @@ struct ArchiveSettingsView: View {
                 case .importArchive:
                     importSection
                     if features.isLocked && !features.isMarkdownExportAvailable {
-                        Section("Pro Tools") {
-                            Text("Markdown and Obsidian export, on-device OCR search, and opt-in saved link search unlock with a Pro license in Settings → General.")
+                        Section(String(localized: "Pro Tools", bundle: .module)) {
+                            Text(String(localized: "Markdown and Obsidian export, on-device OCR search, and opt-in saved link search unlock with a Pro license in Settings → General.", bundle: .module))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -100,15 +100,15 @@ struct ArchiveSettingsView: View {
     }
 
     private var importSection: some View {
-        Section("Personal Archive Import") {
-            Picker("Format", selection: $controller.selectedFormat) {
+        Section(String(localized: "Personal Archive Import", bundle: .module)) {
+            Picker(String(localized: "Format", bundle: .module), selection: $controller.selectedFormat) {
                 ForEach(ArchiveImportFormat.allCases) { format in
-                    Text(format.title).tag(format)
+                    Text(format.localizedTitle).tag(format)
                 }
             }
             if controller.selectedFormat == .bookmarksHTML || controller.selectedFormat == .discordArchiveJSON {
-                Picker("Destination", selection: $controller.selectedTargetReactionID) {
-                    Text("Default reaction").tag(Optional<ReactionID>.none)
+                Picker(String(localized: "Destination", bundle: .module), selection: $controller.selectedTargetReactionID) {
+                    Text(String(localized: "Default reaction", bundle: .module)).tag(Optional<ReactionID>.none)
                     ForEach(controller.availableDestinationReactions, id: \.id) { reaction in
                         Text(reaction.title).tag(Optional(reaction.id))
                     }
@@ -116,18 +116,18 @@ struct ArchiveSettingsView: View {
             }
             LabeledContent {
                 HStack(spacing: 8) {
-                    Button(controller.selectedFormat.acceptsDirectories ? "Choose File or Folder…" : "Choose File…") {
+                    Button(controller.selectedFormat.acceptsDirectories ? String(localized: "Choose File or Folder…", bundle: .module) : String(localized: "Choose File…", bundle: .module)) {
                         chooseArchiveFile()
                     }
                     .disabled(controller.isImporting)
-                    Button("Import") {
+                    Button(String(localized: "Import", bundle: .module)) {
                         Task { await controller.runImport() }
                     }
                     .disabled(controller.selectedFileURL == nil || controller.isImporting)
                 }
             } label: {
-                Text(controller.selectedFormat.acceptsDirectories ? "Source file or folder" : "Source file")
-                Text(controller.selectedFileURL?.lastPathComponent ?? "No file chosen")
+                Text(controller.selectedFormat.acceptsDirectories ? String(localized: "Source file or folder", bundle: .module) : String(localized: "Source file", bundle: .module))
+                Text(controller.selectedFileURL?.lastPathComponent ?? String(localized: "No file chosen", bundle: .module))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -160,49 +160,49 @@ struct ArchiveSettingsView: View {
     }
 
     private var markdownExportSection: some View {
-        Section("Markdown & Obsidian Export") {
+        Section(String(localized: "Markdown & Obsidian Export", bundle: .module)) {
             LabeledContent {
                 HStack(spacing: 8) {
-                    Button("Choose Folder…") {
+                    Button(String(localized: "Choose Folder…", bundle: .module)) {
                         chooseExportDestination()
                     }
                     .disabled(controller.isExporting)
-                    Button("Export to Markdown…") {
+                    Button(String(localized: "Export to Markdown…", bundle: .module)) {
                         Task { await controller.runMarkdownExport() }
                     }
                     .disabled(controller.exportDestinationURL == nil || controller.isExporting)
                 }
             } label: {
-                Text("Destination folder")
-                Text(controller.exportDestinationURL?.path(percentEncoded: false) ?? "No folder chosen")
+                Text(String(localized: "Destination folder", bundle: .module))
+                Text(controller.exportDestinationURL?.path(percentEncoded: false) ?? String(localized: "No folder chosen", bundle: .module))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            Picker("Media files", selection: $controller.exportMediaMode) {
+            Picker(String(localized: "Media files", bundle: .module), selection: $controller.exportMediaMode) {
                 ForEach(MarkdownExportMediaMode.allCases, id: \.self) { mode in
-                    Text(mode.title).tag(mode)
+                    Text(mode.localizedTitle).tag(mode)
                 }
             }
             .disabled(controller.isExporting)
-            Picker("Note filename", selection: $controller.exportFileNameTemplate) {
-                Text("Original filename").tag("")
-                Text("YYYY-MM-DD Title").tag("{{date}} {{slug}}")
-                Text("Site - Title").tag("{{site}} - {{slug}}")
-                Text("Reaction - Title").tag("{{reaction}} - {{slug}}")
-                Text("YYYY-MM-DD Reaction - Title").tag("{{date}} {{reaction}} - {{slug}}")
+            Picker(String(localized: "Note filename", bundle: .module), selection: $controller.exportFileNameTemplate) {
+                Text(String(localized: "Original filename", bundle: .module)).tag("")
+                Text(String(localized: "YYYY-MM-DD Title", bundle: .module)).tag("{{date}} {{slug}}")
+                Text(String(localized: "Site - Title", bundle: .module)).tag("{{site}} - {{slug}}")
+                Text(String(localized: "Reaction - Title", bundle: .module)).tag("{{reaction}} - {{slug}}")
+                Text(String(localized: "YYYY-MM-DD Reaction - Title", bundle: .module)).tag("{{date}} {{reaction}} - {{slug}}")
             }
             .disabled(controller.isExporting)
-            Toggle("Organize into reaction folders", isOn: $controller.exportReactionSubfolders)
+            Toggle(String(localized: "Organize into reaction folders", bundle: .module), isOn: $controller.exportReactionSubfolders)
                 .disabled(controller.isExporting)
-            Toggle("Include related [[wikilinks]]", isOn: $controller.exportRelatedWikilinks)
+            Toggle(String(localized: "Include related [[wikilinks]]", bundle: .module), isOn: $controller.exportRelatedWikilinks)
                 .disabled(controller.isExporting)
-            Toggle("Preserve my notes on re-export", isOn: $controller.exportIncrementalManagedBlocks)
+            Toggle(String(localized: "Preserve my notes on re-export", bundle: .module), isOn: $controller.exportIncrementalManagedBlocks)
                 .disabled(controller.isExporting)
             if controller.isExporting {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("Exporting items to Markdown…")
+                    Text(String(localized: "Exporting items to Markdown…", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -223,35 +223,35 @@ struct ArchiveSettingsView: View {
     }
 
     private var backfillSection: some View {
-        Section("Account Backfill") {
-            Picker("Source", selection: $controller.selectedBackfillSource) {
+        Section(String(localized: "Account Backfill", bundle: .module)) {
+            Picker(String(localized: "Source", bundle: .module), selection: $controller.selectedBackfillSource) {
                 ForEach(BacklogBackfillSource.allCases) { source in
-                    Text(source.title).tag(source)
+                    Text(source.localizedTitle).tag(source)
                 }
             }
             .disabled(controller.isRunningBackfill)
 
             TextField(
-                controller.selectedBackfillSource.identifierLabel,
+                controller.selectedBackfillSource.localizedIdentifierLabel,
                 text: $controller.backfillAccountIdentifier,
-                prompt: Text(controller.selectedBackfillSource.identifierPlaceholder)
+                prompt: Text(controller.selectedBackfillSource.localizedIdentifierPlaceholder)
             )
             .disabled(controller.isRunningBackfill)
 
             LabeledContent {
                 HStack(spacing: 8) {
                     SecureField(
-                        controller.hasStoredBackfillToken ? "Token saved in Keychain" : "Paste token",
+                        controller.hasStoredBackfillToken ? String(localized: "Token saved in Keychain", bundle: .module) : String(localized: "Paste token", bundle: .module),
                         text: $controller.backfillTokenInput
                     )
                     .frame(minWidth: 140)
                     .disabled(controller.isRunningBackfill)
-                    Button("Save") {
+                    Button(String(localized: "Save", bundle: .module)) {
                         controller.saveBackfillToken()
                     }
                     .disabled(controller.isRunningBackfill || controller.backfillTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     if controller.hasStoredBackfillToken {
-                        Button("Remove") {
+                        Button(String(localized: "Remove", bundle: .module)) {
                             controller.removeBackfillToken()
                         }
                         .disabled(controller.isRunningBackfill)
@@ -259,23 +259,23 @@ struct ArchiveSettingsView: View {
                 }
             } label: {
                 Text(controller.selectedBackfillSource.tokenLabel)
-                Text("Stored only in your macOS login Keychain; never written to store folders or settings.")
+                Text(String(localized: "Stored only in your macOS login Keychain; never written to store folders or settings.", bundle: .module))
             }
 
             LabeledContent {
                 HStack(spacing: 8) {
-                    Button("Preview") {
+                    Button(String(localized: "Preview", bundle: .module)) {
                         Task { await controller.runBackfill(dryRun: true) }
                     }
                     .disabled(controller.isRunningBackfill)
-                    Button("Sync Now") {
+                    Button(String(localized: "Sync Now", bundle: .module)) {
                         Task { await controller.runBackfill(dryRun: false) }
                     }
                     .disabled(controller.isRunningBackfill)
                 }
             } label: {
-                Text("Fetch history")
-                Text("Deduplicates against items already saved in your folders.")
+                Text(String(localized: "Fetch history", bundle: .module))
+                Text(String(localized: "Deduplicates against items already saved in your folders.", bundle: .module))
             }
 
             if controller.isRunningBackfill, let progress = controller.backfillProgressMessage {
@@ -304,7 +304,7 @@ struct ArchiveSettingsView: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("For X Bookmarks, Bluesky Saved, and Reddit Saved, open the page in Chrome or Safari and start Scroll Rescue from the toolbar popup or the on-page panel.")
+            Text(String(localized: "For X Bookmarks, Bluesky Saved, and Reddit Saved, open the page in Chrome or Safari and start Scroll Rescue from the toolbar popup or the on-page panel.", bundle: .module))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -330,8 +330,8 @@ struct ArchiveSettingsView: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Choose a folder to write Markdown files into."
+        panel.prompt = String(localized: "Choose", bundle: .module)
+        panel.message = String(localized: "Choose a folder to write Markdown files into.", bundle: .module)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         controller.selectExportDestination(url)
     }

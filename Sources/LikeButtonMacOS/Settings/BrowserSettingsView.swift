@@ -12,17 +12,17 @@ struct BrowserSettingsView: View {
     @State private var isShowingCaptureBarSheet = false
 
     /// What the pane says of the records it has switches for.
-    static let recordNote = "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches."
+    static let recordNote = String(localized: "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches.", bundle: .module)
     /// What stands over the sites, each with the gestures recorded on it.
-    static let sitesTitle = "On Each Site"
+    static let sitesTitle = String(localized: "On Each Site", bundle: .module)
     /// What the switch over every record is called, here and in the menu.
-    static let recordingTitle = "Record Reactions Given on Sites"
+    static let recordingTitle = String(localized: "Record Reactions Given on Sites", bundle: .module)
     static let discordTriggerEmojiChoices = ["🔖", "⭐", "📌", "📎", "❤️", "🔥"]
 
     static func siteCaption(for site: ExternalReaction.Site) -> String? {
         switch site {
         case .reddit:
-            "Upvotes and saves work on both www.reddit.com and old.reddit.com."
+            String(localized: "Upvotes and saves work on both www.reddit.com and old.reddit.com.", bundle: .module)
         default:
             nil
         }
@@ -34,16 +34,17 @@ struct BrowserSettingsView: View {
         let components = DateComponents(year: evidence.since.year, month: evidence.since.month, day: evidence.since.day)
         let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).day().month(.abbreviated)
         let since = calendar.date(from: components).map { $0.formatted(style) } ?? evidence.since.description
-        let what = evidence.postsFound ? "Buttons" : "Posts"
-        return "\(what) not found since \(since). The site may have changed, so reactions given there may not be recorded."
+        return evidence.postsFound
+            ? String(localized: "Buttons not found since \(since). The site may have changed, so reactions given there may not be recorded.", bundle: .module)
+            : String(localized: "Posts not found since \(since). The site may have changed, so reactions given there may not be recorded.", bundle: .module)
     }
 
     static func noticeText(for choice: RecordingChoice) -> String {
         let active = Set(choice.recorded.map(\.gesture))
         let gestures = ExternalReaction.Gesture.allCases.filter(active.contains)
-            .map { $0.recordTitle.lowercased() }.formatted(.list(type: .and))
+            .map { $0.localizedRecordTitle.lowercased() }.formatted(.list(type: .and))
         let sites = choice.recordedSites.map(\.name).formatted(.list(type: .and))
-        return "With the browser extension, History keeps your \(gestures) on \(sites)."
+        return String(localized: "With the browser extension, History keeps your \(gestures) on \(sites).", bundle: .module)
     }
 
     init(
@@ -56,45 +57,45 @@ struct BrowserSettingsView: View {
 
     private var targetsAndRulesSummary: String {
         let enabledCount = CaptureBarConfiguration.TargetFamily.allCases.filter { captureBar.isTargetEnabled($0) }.count
-        let targetText = enabledCount == 1 ? "1 target type" : "\(enabledCount) target types"
+        let targetText = enabledCount == 1 ? String(localized: "1 target type", bundle: .module) : String(localized: "\(enabledCount) target types", bundle: .module)
         if captureBar.hostRules.isEmpty { return targetText }
-        let ruleText = captureBar.hostRules.count == 1 ? "1 site rule" : "\(captureBar.hostRules.count) site rules"
+        let ruleText = captureBar.hostRules.count == 1 ? String(localized: "1 site rule", bundle: .module) : String(localized: "\(captureBar.hostRules.count) site rules", bundle: .module)
         return "\(targetText) · \(ruleText)"
     }
 
     var body: some View {
         Form {
-            Section("Extension Connection") {
+            Section(String(localized: "Extension Connection", bundle: .module)) {
                 BrowserConnectionView(connection: connection, showsAdvancedControls: true)
             }
-            Section("Pointer Capture Bar") {
-                Picker("Show on", selection: $captureBar.siteScope) {
+            Section(String(localized: "Pointer Capture Bar", bundle: .module)) {
+                Picker(String(localized: "Show on", bundle: .module), selection: $captureBar.siteScope) {
                     ForEach(CaptureBarConfiguration.SiteScope.allCases, id: \.self) {
                         Text($0.title).tag($0)
                     }
                 }
-                Picker("Open for", selection: $captureBar.availability) {
+                Picker(String(localized: "Open for", bundle: .module), selection: $captureBar.availability) {
                     ForEach(CaptureBarConfiguration.Availability.allCases, id: \.self) {
                         Text($0.title).tag($0)
                     }
                 }
                 .disabled(captureBar.siteScope == .disabled)
-                Picker("Layout", selection: $captureBar.orientation) {
+                Picker(String(localized: "Layout", bundle: .module), selection: $captureBar.orientation) {
                     ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .disabled(captureBar.siteScope == .disabled)
-                Picker("Option key", selection: $captureBar.modifierBehavior) {
+                Picker(String(localized: "Option key", bundle: .module), selection: $captureBar.modifierBehavior) {
                     ForEach(CaptureBarConfiguration.ModifierBehavior.allCases, id: \.self) {
                         Text($0.title).tag($0)
                     }
                 }
                 .disabled(captureBar.siteScope == .disabled)
                 LabeledContent {
-                    Button("Targets & Site Rules…") { isShowingCaptureBarSheet = true }
+                    Button(String(localized: "Targets & Site Rules…", bundle: .module)) { isShowingCaptureBarSheet = true }
                         .disabled(captureBar.siteScope == .disabled)
                 } label: {
-                    Text("Fine-tuning")
+                    Text(String(localized: "Fine-tuning", bundle: .module))
                     Text(targetsAndRulesSummary)
                 }
             }
@@ -128,7 +129,7 @@ private struct CaptureBarSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Capture Targets") {
+                Section(String(localized: "Capture Targets", bundle: .module)) {
                     ForEach(CaptureBarConfiguration.TargetFamily.allCases, id: \.self) { target in
                         Toggle(target.title, isOn: targetBinding(target))
                             .toggleStyle(.checkbox)
@@ -137,15 +138,15 @@ private struct CaptureBarSettingsSheet: View {
                 }
                 Section {
                     HStack(spacing: 8) {
-                        TextField("Host (e.g. figma.com)", text: $newHostInput)
+                        TextField(String(localized: "Host (e.g. figma.com)", bundle: .module), text: $newHostInput)
                             .textFieldStyle(.roundedBorder)
-                        Button("Hide") {
+                        Button(String(localized: "Hide", bundle: .module, comment: "Verb: hide the bar on a site")) {
                             if let host = normalizedNewHost, captureBar.setHostPolicy(.excluded, for: host) {
                                 newHostInput = ""
                             }
                         }
                         .disabled(normalizedNewHost == nil)
-                        Button("Allow") {
+                        Button(String(localized: "Allow", bundle: .module, comment: "Verb: show the bar on a site")) {
                             if let host = normalizedNewHost, captureBar.setHostPolicy(.included, for: host) {
                                 newHostInput = ""
                             }
@@ -155,20 +156,20 @@ private struct CaptureBarSettingsSheet: View {
                     ForEach(sortedHostRules, id: \.host) { entry in
                         HStack {
                             Text(entry.host)
-                            Text(entry.policy == .excluded ? "Hidden" : "Allowed")
+                            Text(entry.policy == .excluded ? String(localized: "Hidden", bundle: .module) : String(localized: "Allowed", bundle: .module))
                                 .foregroundStyle(.secondary)
                                 .font(.caption)
                             Spacer()
-                            Button("Reset") {
+                            Button(String(localized: "Reset", bundle: .module)) {
                                 captureBar.setHostPolicy(nil, for: entry.host)
                             }
                             .buttonStyle(.link)
                         }
                     }
                 } header: {
-                    Text("Site Rules")
+                    Text(String(localized: "Site Rules", bundle: .module))
                 } footer: {
-                    Text("Interactive editors such as Figma, Google Docs, and Miro are excluded by default; add a host as Allowed to override.")
+                    Text(String(localized: "Interactive editors such as Figma, Google Docs, and Miro are excluded by default; add a host as Allowed to override.", bundle: .module))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -176,7 +177,7 @@ private struct CaptureBarSettingsSheet: View {
 
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }
+                Button(String(localized: "Done", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20)
@@ -197,11 +198,11 @@ struct SiteRecordingControls: View {
         VStack(alignment: .leading, spacing: 5) {
             if recording.showsNotice {
                 HStack {
-                    Label("Site recording is on", systemImage: "info.circle")
+                    Label(String(localized: "Site recording is on", bundle: .module), systemImage: "info.circle")
                         .font(.headline)
                     Spacer()
-                    Button("Don’t Record") { recording.isRecording = false }
-                    Button("Keep Recording") { recording.keepRecording() }
+                    Button(String(localized: "Don’t Record", bundle: .module)) { recording.isRecording = false }
+                    Button(String(localized: "Keep Recording", bundle: .module)) { recording.keepRecording() }
                 }
                 Text(BrowserSettingsView.noticeText(for: recording.choice))
                     .font(.callout)
@@ -210,7 +211,7 @@ struct SiteRecordingControls: View {
             } else {
                 Toggle(isOn: $recording.isRecording) {
                     Text(BrowserSettingsView.recordingTitle)
-                    Text("Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.")
+                    Text(String(localized: "Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.", bundle: .module))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -236,9 +237,9 @@ struct BrowserConnectionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Safari").fontWeight(.medium)
+                Text(verbatim: "Safari").fontWeight(.medium)
                 Spacer(minLength: 8)
-                Button("Open Safari Settings…") {
+                Button(String(localized: "Open Safari Settings…", bundle: .module)) {
                     connection.openSafariSettings()
                 }
                 .controlSize(.small)
@@ -258,13 +259,13 @@ struct BrowserConnectionView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Divider()
             if collapsesChromium {
-                DisclosureGroup("Other browsers (Chromium)", isExpanded: $isChromiumExpanded) {
+                DisclosureGroup(String(localized: "Other browsers (Chromium)", bundle: .module), isExpanded: $isChromiumExpanded) {
                     chromiumSection
                         .padding(.top, 4)
                 }
                 .font(.callout)
             } else {
-                Text("Chromium browsers").fontWeight(.medium)
+                Text(String(localized: "Chromium browsers", bundle: .module)).fontWeight(.medium)
                 chromiumSection
             }
         }
@@ -286,7 +287,7 @@ struct BrowserConnectionView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(status.message).frame(maxWidth: .infinity, alignment: .leading)
                     if let action = status.action {
-                        Button(action.rawValue) { connection.registerWithBrowsers(for: status) }
+                        Button(action.title) { connection.registerWithBrowsers(for: status) }
                     }
                 }
                 ForEach(status.otherPaths, id: \.self) { path in
@@ -296,7 +297,7 @@ struct BrowserConnectionView: View {
                     Label(error, systemImage: "exclamationmark.triangle")
                 }
                 if showsAdvancedControls && status.canUnregister {
-                    Button("Unregister") { connection.unregisterFromBrowsers(for: status) }
+                    Button(String(localized: "Unregister", bundle: .module)) { connection.unregisterFromBrowsers(for: status) }
                         .controlSize(.small)
                 }
             }
@@ -305,7 +306,7 @@ struct BrowserConnectionView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if BrowserConnection.storeListingAddress != nil {
-                    Button("Open the Chrome Web Store") { connection.openStoreListing() }
+                    Button(String(localized: "Open the Chrome Web Store", bundle: .module)) { connection.openStoreListing() }
                 }
             }
         }

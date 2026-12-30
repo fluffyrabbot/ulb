@@ -190,16 +190,16 @@ final class ReactionPicker {
     /// What is said of the set offered: what kind of button it is, that nothing is
     /// changed yet, and what of it is not here.
     private func prompt(offering set: ReactionSet) -> String {
-        var sentences = ["\(ReactionStyle(of: set).title), a button shared with you. Nothing changes until you use it."]
+        var sentences = [String(localized: "\(ReactionStyle(of: set).title), a button shared with you. Nothing changes until you use it.", bundle: .module)]
         let missing = set.entries.count - chosen.count
         if missing > 0 {
-            sentences.append(missing == 1 ? "One of its reactions has no room on yours." : "\(missing) of its reactions have no room on yours.")
+            sentences.append(missing == 1 ? String(localized: "One of its reactions has no room on yours.", bundle: .module) : String(localized: "\(missing) of its reactions have no room on yours.", bundle: .module))
         }
         if set.customCount > 0 {
             sentences.append(
                 set.customCount == 1
-                    ? "One more was made by hand, and a link does not tell those."
-                    : "\(set.customCount) more were made by hand, and a link does not tell those."
+                    ? String(localized: "One more was made by hand, and a link does not tell those.", bundle: .module)
+                    : String(localized: "\(set.customCount) more were made by hand, and a link does not tell those.", bundle: .module)
             )
         }
         return sentences.joined(separator: " ")
@@ -256,23 +256,23 @@ final class ReactionPicker {
     /// What a person is encouraged to do next.
     var prompt: String {
         if stage == .templates {
-            return "Take a set as it is, change it afterwards, or choose every reaction yourself."
+            return String(localized: "Take a set as it is, change it afterwards, or choose every reaction yourself.", bundle: .module)
         }
         if stage == .card {
-            return "This is your button as others may see it. It tells which reactions you chose and how many you made yourself, and names none of those."
+            return String(localized: "This is your button as others may see it. It tells which reactions you chose and how many you made yourself, and names none of those.", bundle: .module)
         }
-        if isLoadingCounts { return "Loading reaction counts…" }
+        if isLoadingCounts { return String(localized: "Loading reaction counts…", bundle: .module) }
         if let offered { return prompt(offering: offered) }
-        if isFull { return "The button is full. Take one off to put another on." }
-        if chosen.isEmpty { return "Start with how you say yes: Like, Love, or both." }
-        let remaining = remainingCount == 1 ? "One more fits." : "\(remainingCount) more fit."
+        if isFull { return String(localized: "The button is full. Take one off to put another on.", bundle: .module) }
+        if chosen.isEmpty { return String(localized: "Start with how you say yes: Like, Love, or both.", bundle: .module) }
+        let remaining = remainingCount == 1 ? String(localized: "One more fits.", bundle: .module) : String(localized: "\(remainingCount) more fit.", bundle: .module)
         if !chosen.contains(where: { $0.meaning == .approval }) {
-            return "Most buttons have a Like or a Love. Yours does not have to. \(remaining)"
+            return String(localized: "Most buttons have a Like or a Love. Yours does not have to. \(remaining)", bundle: .module)
         }
         if chosen.allSatisfy({ $0.meaning == .approval }) {
-            return "Now what else would you reach for? A way to say no, a feeling, something to keep for later. \(remaining)"
+            return String(localized: "Now what else would you reach for? A way to say no, a feeling, something to keep for later. \(remaining)", bundle: .module)
         }
-        return "The first is where the clipboard shortcut saves. \(remaining)"
+        return String(localized: "The first is where the clipboard shortcut saves. \(remaining)", bundle: .module)
     }
 
     /// What Use These Reactions would do, said for people.
@@ -280,31 +280,31 @@ final class ReactionPicker {
         guard !isLoadingCounts else { return "" }
         guard !chosen.isEmpty else {
             return storeIsUntouched
-                ? "Until you choose, the button has \(Self.list(Reaction.standard.map(\.title)))."
-                : "Choose at least one reaction."
+                ? String(localized: "Until you choose, the button has \(Self.list(Reaction.standard.map(\.title))).", bundle: .module)
+                : String(localized: "Choose at least one reaction.", bundle: .module)
         }
-        guard let change, !change.isEmpty else { return "The button already has these reactions." }
+        guard let change, !change.isEmpty else { return String(localized: "The button already has these reactions.", bundle: .module) }
         var sentences: [String] = []
         if !change.added.isEmpty {
-            sentences.append(change.added.count == 1 ? "Adds 1 reaction." : "Adds \(change.added.count) reactions.")
+            sentences.append(change.added.count == 1 ? String(localized: "Adds 1 reaction.", bundle: .module) : String(localized: "Adds \(change.added.count) reactions.", bundle: .module))
         }
         if !change.removed.isEmpty {
             sentences.append(
-                change.removed.count == 1 ? "Removes 1 that holds nothing." : "Removes \(change.removed.count) that hold nothing."
+                change.removed.count == 1 ? String(localized: "Removes 1 that holds nothing.", bundle: .module) : String(localized: "Removes \(change.removed.count) that hold nothing.", bundle: .module)
             )
         }
         let staying = cells.filter { $0.entry == nil }.map(\.reaction.title)
         if !staying.isEmpty {
-            sentences.append("\(Self.list(staying)) \(staying.count == 1 ? "stays" : "stay").")
+            sentences.append(staying.count == 1 ? String(localized: "\(staying[0]) stays.", bundle: .module, comment: "One reaction is not removed") : String(localized: "\(Self.list(staying)) stay.", bundle: .module, comment: "Several reactions are not removed; a list of their names"))
         }
-        if sentences.isEmpty { sentences.append("Puts them in this order.") }
+        if sentences.isEmpty { sentences.append(String(localized: "Puts them in this order.", bundle: .module)) }
         return sentences.joined(separator: " ")
     }
 
     /// Names as a sentence lists them: "A", "A and B", "A, B and C".
     static func list(_ names: [String]) -> String {
         guard names.count > 1 else { return names.first ?? "" }
-        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        return String(localized: "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])", bundle: .module, comment: "The end of a list of reaction names: “A, B and C”")
     }
 
     // MARK: - Giving

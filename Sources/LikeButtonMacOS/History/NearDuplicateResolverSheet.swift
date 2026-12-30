@@ -195,23 +195,23 @@ struct NearDuplicateResolverSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Compare Near Duplicates")
+                    Text(String(localized: "Compare Near Duplicates", bundle: .module))
                         .font(.headline)
-                    Text("Choose the copy to keep. Copies in other reactions and site records stay kept unless you select them to trash. Moving items to Trash can be undone with Command-Z.")
+                    Text(String(localized: "Choose the copy to keep. Copies in other reactions and site records stay kept unless you select them to trash. Moving items to Trash can be undone with Command-Z.", bundle: .module))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Close") { dismiss() }
+                Button(String(localized: "Close", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.escape, modifiers: [])
             }
 
             if clusterItems.count < 2 {
                 ContentUnavailableView {
-                    Label("No Duplicates Remaining", systemImage: "checkmark.circle")
+                    Label(String(localized: "No Duplicates Remaining", bundle: .module), systemImage: "checkmark.circle")
                 } description: {
-                    Text("Only one copy remains in this store.")
+                    Text(String(localized: "Only one copy remains in this store.", bundle: .module))
                 }
                 .frame(maxWidth: .infinity, minHeight: 220)
             } else {
@@ -243,18 +243,18 @@ struct NearDuplicateResolverSheet: View {
 
             HStack(spacing: 10) {
                 if metricsLoaded && hasMatchingContentDigests {
-                    Button("Share Disk Blocks") {
+                    Button(String(localized: "Share Disk Blocks", bundle: .module)) {
                         Task { await runShareStorage() }
                     }
                     .disabled(isWorking)
-                    .help("Deduplicate byte-identical files in this cluster on APFS without removing any copy.")
+                    .help(String(localized: "Deduplicate byte-identical files in this cluster on APFS without removing any copy.", bundle: .module))
                 }
                 Spacer()
                 if clusterItems.count >= 2, let keeper = activeKeeper {
                     let trashIDs = effectiveTrashIDs
                     Button(trashIDs.isEmpty
-                        ? "Select Copies to Trash"
-                        : (trashIDs.count == 1 ? "Move 1 Copy to Trash" : "Move \(trashIDs.count) Copies to Trash")) {
+                        ? String(localized: "Select Copies to Trash", bundle: .module)
+                        : (trashIDs.count == 1 ? String(localized: "Move 1 Copy to Trash", bundle: .module) : String(localized: "Move \(trashIDs.count) Copies to Trash", bundle: .module))) {
                         Task { await runKeepSelected(keeperID: keeper.id, trashIDs: trashIDs) }
                     }
                     .buttonStyle(.borderedProminent)
@@ -297,7 +297,7 @@ struct NearDuplicateResolverSheet: View {
 
                 HStack(spacing: 4) {
                     if isRecommended {
-                        Text("Recommended")
+                        Text(String(localized: "Recommended", bundle: .module))
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -305,7 +305,7 @@ struct NearDuplicateResolverSheet: View {
                             .foregroundStyle(.white)
                     }
                     if item.id == request.anchorID {
-                        Text("Current")
+                        Text(String(localized: "Current", bundle: .module, comment: "Marks the copy the comparison was opened from"))
                             .font(.caption2.weight(.medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -336,14 +336,14 @@ struct NearDuplicateResolverSheet: View {
                         .monospacedDigit()
                 }
                 if metrics?.isDataless == true {
-                    Label("Stored in cloud — dimensions unread", systemImage: "icloud")
+                    Label(String(localized: "Stored in cloud — dimensions unread", bundle: .module), systemImage: "icloud")
                 }
                 if !isKeeper {
                     if isSiteRecord {
-                        Text("Site record · kept by default")
+                        Text(String(localized: "Site record · kept by default", bundle: .module))
                             .foregroundStyle(.secondary)
                     } else if isOtherReaction {
-                        Text("Another reaction · kept by default")
+                        Text(String(localized: "Another reaction · kept by default", bundle: .module))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -355,7 +355,7 @@ struct NearDuplicateResolverSheet: View {
             .foregroundStyle(.secondary)
 
             HStack(spacing: 6) {
-                Button(isKeeper ? "Keeping" : "Set as Keeper") {
+                Button(isKeeper ? String(localized: "Keeping", bundle: .module, comment: "State: this copy is kept") : String(localized: "Set as Keeper", bundle: .module)) {
                     chooseKeeper(item)
                 }
                 .controlSize(.small)
@@ -363,7 +363,7 @@ struct NearDuplicateResolverSheet: View {
                 .tint(isKeeper ? .accentColor : nil)
 
                 if !isKeeper {
-                    Toggle("Trash", isOn: Binding(
+                    Toggle(String(localized: "Trash", bundle: .module, comment: "Verb: move to the Trash"), isOn: Binding(
                         get: { isMarkedForTrash },
                         set: { shouldTrash in
                             if shouldTrash {
@@ -385,8 +385,8 @@ struct NearDuplicateResolverSheet: View {
                     Image(systemName: "folder")
                 }
                 .buttonStyle(.borderless)
-                .help("Show in Finder")
-                .accessibilityLabel("Show \(History.title(of: item)) in Finder")
+                .help(String(localized: "Show in Finder", bundle: .module))
+                .accessibilityLabel(String(localized: "Show \(History.title(of: item)) in Finder", bundle: .module))
             }
         }
         .padding(10)
@@ -486,14 +486,16 @@ struct NearDuplicateResolverSheet: View {
         do {
             let report = try await history.shareDuplicateStorage(of: clusterItems, sessionID: request.sessionID)
             if !report.isSupported {
-                statusMessage = "This folder’s file system or iCloud Drive does not support copy-on-write block sharing."
+                statusMessage = String(localized: "This folder’s file system or iCloud Drive does not support copy-on-write block sharing.", bundle: .module)
             } else if report.sharedFileCount > 0 {
                 let saved = ByteCountFormatter.string(fromByteCount: report.sharedByteCount, countStyle: .file)
-                statusMessage = "Shared disk blocks across \(report.sharedFileCount) duplicate \(report.sharedFileCount == 1 ? "file" : "files") in this cluster (\(saved) reclaimed)."
+                statusMessage = report.sharedFileCount == 1
+                    ? String(localized: "Shared disk blocks across 1 duplicate file in this cluster (\(saved) reclaimed).", bundle: .module)
+                    : String(localized: "Shared disk blocks across \(report.sharedFileCount) duplicate files in this cluster (\(saved) reclaimed).", bundle: .module)
             } else if report.alreadySharedFileCount > 0 {
-                statusMessage = "Byte-identical files in this cluster already share disk blocks."
+                statusMessage = String(localized: "Byte-identical files in this cluster already share disk blocks.", bundle: .module)
             } else {
-                statusMessage = "These images carry different embedded capture metadata or compression bytes, so APFS cannot clone their disk blocks."
+                statusMessage = String(localized: "These images carry different embedded capture metadata or compression bytes, so APFS cannot clone their disk blocks.", bundle: .module)
             }
         } catch {
             errorMessage = error.localizedDescription

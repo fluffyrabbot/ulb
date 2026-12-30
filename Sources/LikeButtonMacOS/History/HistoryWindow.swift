@@ -30,7 +30,7 @@ final class HistoryWindow: NSWindow, @preconcurrency QLPreviewPanelDataSource, @
             defer: false
         )
         // Until the history names the section it shows.
-        title = "History"
+        title = String(localized: "History", bundle: .module)
         toolbarStyle = .unified
         let controller = NSHostingController(rootView: HistoryView(history: history, onEditReactions: onEditReactions))
         // The history's title, toolbar and search field become the window's.

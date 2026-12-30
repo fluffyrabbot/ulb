@@ -236,7 +236,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
         guard let reaction = defaultServiceReaction,
               let batch = ServicesShareAdapter.stagedBatch(from: pasteboard)
         else {
-            error?.pointee = "Nothing to save from the selected content."
+            error?.pointee = String(localized: "Nothing to save from the selected content.", bundle: .module) as NSString
             NSSound.beep()
             return
         }
@@ -251,7 +251,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
                     error: failure
                 ))
             } else {
-                error?.pointee = "Nothing to save from the selected content."
+                error?.pointee = String(localized: "Nothing to save from the selected content.", bundle: .module) as NSString
                 NSSound.beep()
             }
             return
@@ -276,7 +276,7 @@ final class ApplicationController: NSObject, NSApplicationDelegate {
             return
         }
         guard !outcome.savedItems.isEmpty else {
-            error?.pointee = "Nothing to save from the selected content."
+            error?.pointee = String(localized: "Nothing to save from the selected content.", bundle: .module) as NSString
             NSSound.beep()
             return
         }

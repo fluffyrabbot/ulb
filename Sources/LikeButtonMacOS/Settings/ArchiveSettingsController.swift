@@ -183,86 +183,77 @@ final class ArchiveSettingsController {
 
     var previewSummary: String? {
         guard let report = previewReport else { return nil }
-        let planned = report.importedCount
-        var summary = planned == 0
-            ? "All \(report.totalCandidates) entries are already saved."
-            : "Ready to import \(planned) new \(planned == 1 ? "item" : "items") (\(report.skippedDuplicateCount) already saved)."
-        if let leftOut = Self.leftOutSentence(report) {
-            summary += " " + leftOut
+        let saved = report.skippedDuplicateCount
+        let ready = switch report.importedCount {
+        case 0: String(localized: "All \(report.totalCandidates) entries are already saved.", bundle: .module)
+        case 1: String(localized: "Ready to import 1 new item (\(saved) already saved).", bundle: .module)
+        case let planned: String(localized: "Ready to import \(planned) new items (\(saved) already saved).", bundle: .module)
         }
-        return summary
+        return [ready, Self.leftOutSentence(report)].compactMap { $0 }.joined(separator: " ")
     }
 
     var importResultSummary: String? {
         guard let report = lastImportReport else { return nil }
-        var summary = "Imported \(report.importedCount) of \(report.totalCandidates) (\(report.skippedDuplicateCount) already saved"
-        if report.failedCount > 0 {
-            summary += ", \(report.failedCount) failed"
-        }
-        summary += ")"
-        if let leftOut = Self.leftOutSentence(report) {
-            summary += ". " + leftOut
-        }
-        if let failure = report.failures.first {
-            summary += ". \(failure.label) was not saved: \(failure.reason)"
-        }
-        return summary
+        let result = report.failedCount > 0
+            ? String(localized: "Imported \(report.importedCount) of \(report.totalCandidates) (\(report.skippedDuplicateCount) already saved, \(report.failedCount) failed)", bundle: .module)
+            : String(localized: "Imported \(report.importedCount) of \(report.totalCandidates) (\(report.skippedDuplicateCount) already saved)", bundle: .module)
+        return [result, Self.leftOutSentence(report), Self.firstFailureSentence(report)].compactMap { $0 }.joined(separator: ". ")
     }
 
     var exportResultSummary: String? {
         guard let report = lastExportReport else { return nil }
         let folder = report.destinationDirectory.lastPathComponent
-        let notDownloaded = report.notDownloadedCount == 0 ? "" : report.notDownloadedCount == 1
-            ? " 1 item was not on this Mac, and is exported once it is."
-            : " \(report.notDownloadedCount) items were not on this Mac, and are exported once they are."
-        return summary(of: report, in: folder) + notDownloaded
+        let notDownloaded: String? = switch report.notDownloadedCount {
+        case 0: nil
+        case 1: String(localized: "1 item was not on this Mac, and is exported once it is.", bundle: .module)
+        case let count: String(localized: "\(count) items were not on this Mac, and are exported once they are.", bundle: .module)
+        }
+        return [summary(of: report, in: folder), notDownloaded].compactMap { $0 }.joined(separator: " ")
     }
 
     private func summary(of report: MarkdownExportReport, in folder: String) -> String {
         if report.updatedCount == 0 && report.skippedCount == 0 && report.mediaClonedCount == 0 {
-            let itemsWord = report.writtenCount == 1 ? "item" : "items"
+            let items = LocalizedCount.items(report.writtenCount)
             if report.mediaCopiedCount > 0 {
-                let mediaWord = report.mediaCopiedCount == 1 ? "media file" : "media files"
-                return "Exported \(report.writtenCount) \(itemsWord) and \(report.mediaCopiedCount) \(mediaWord) to \(folder)."
+                let media = report.mediaCopiedCount == 1 ? String(localized: "1 media file", bundle: .module) : String(localized: "\(report.mediaCopiedCount) media files", bundle: .module)
+                return String(localized: "Exported \(items) and \(media) to \(folder).", bundle: .module)
             }
-            return "Exported \(report.writtenCount) \(itemsWord) to \(folder)."
+            return String(localized: "Exported \(items) to \(folder).", bundle: .module)
         }
 
         var noteParts: [String] = []
-        if report.writtenCount > 0 { noteParts.append("\(report.writtenCount) created") }
-        if report.updatedCount > 0 { noteParts.append("\(report.updatedCount) updated") }
-        if report.skippedCount > 0 { noteParts.append("\(report.skippedCount) unchanged") }
-        if noteParts.isEmpty { noteParts.append("0 items") }
+        if report.writtenCount > 0 { noteParts.append(String(localized: "\(report.writtenCount) created", bundle: .module)) }
+        if report.updatedCount > 0 { noteParts.append(String(localized: "\(report.updatedCount) updated", bundle: .module)) }
+        if report.skippedCount > 0 { noteParts.append(String(localized: "\(report.skippedCount) unchanged", bundle: .module)) }
+        if noteParts.isEmpty { noteParts.append(LocalizedCount.items(0)) }
 
         var mediaParts: [String] = []
-        if report.mediaClonedCount > 0 { mediaParts.append("\(report.mediaClonedCount) cloned") }
-        if report.mediaCopiedCount > 0 { mediaParts.append("\(report.mediaCopiedCount) copied") }
+        if report.mediaClonedCount > 0 { mediaParts.append(String(localized: "\(report.mediaClonedCount) cloned", bundle: .module)) }
+        if report.mediaCopiedCount > 0 { mediaParts.append(String(localized: "\(report.mediaCopiedCount) copied", bundle: .module)) }
 
-        var summary = "Exported to \(folder): \(noteParts.joined(separator: ", "))"
-        if !mediaParts.isEmpty {
-            summary += " (\(mediaParts.joined(separator: ", ")) media)"
-        }
-        return summary + "."
+        let notes = noteParts.joined(separator: ", ")
+        guard !mediaParts.isEmpty else { return String(localized: "Exported to \(folder): \(notes).", bundle: .module) }
+        return String(localized: "Exported to \(folder): \(notes) (\(mediaParts.joined(separator: ", ")) media).", bundle: .module)
     }
 
     var backfillResultSummary: String? {
         guard let report = lastBackfillReport else { return nil }
+        let saved = report.skippedDuplicateCount
         if lastBackfillWasDryRun {
-            if report.importedCount == 0 {
-                return "All \(report.totalCandidates) entries are already saved."
+            return switch report.importedCount {
+            case 0: String(localized: "All \(report.totalCandidates) entries are already saved.", bundle: .module)
+            case 1: String(localized: "Ready to save 1 new item (\(saved) already saved).", bundle: .module)
+            case let planned: String(localized: "Ready to save \(planned) new items (\(saved) already saved).", bundle: .module)
             }
-            let word = report.importedCount == 1 ? "item" : "items"
-            return "Ready to save \(report.importedCount) new \(word) (\(report.skippedDuplicateCount) already saved)."
         }
-        var summary = "Saved \(report.importedCount) of \(report.totalCandidates) (\(report.skippedDuplicateCount) already saved"
-        if report.failedCount > 0 {
-            summary += ", \(report.failedCount) failed"
-        }
-        summary += ")."
-        if let failure = report.failures.first {
-            summary += " \(failure.label) was not saved: \(failure.reason)"
-        }
-        return summary
+        let result = report.failedCount > 0
+            ? String(localized: "Saved \(report.importedCount) of \(report.totalCandidates) (\(saved) already saved, \(report.failedCount) failed).", bundle: .module)
+            : String(localized: "Saved \(report.importedCount) of \(report.totalCandidates) (\(saved) already saved).", bundle: .module)
+        return [result, Self.firstFailureSentence(report)].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private static func firstFailureSentence(_ report: ImportReport) -> String? {
+        report.failures.first.map { String(localized: "\($0.label) was not saved: \($0.reason)", bundle: .module) }
     }
 
     var ocrIndexSummary: String {
@@ -275,16 +266,18 @@ final class ArchiveSettingsController {
 
     private static func indexCountSummary(indexed: Int, pending: Int) -> String {
         if pending > 0 {
-            return "\(indexed) indexed, \(pending) remaining"
+            return String(localized: "\(indexed) indexed, \(pending) remaining", bundle: .module)
         }
-        return "\(indexed) indexed"
+        return String(localized: "\(indexed) indexed", bundle: .module)
     }
 
     /// How many of the archive's records were left out, if any were.
     private static func leftOutSentence(_ report: ImportReport) -> String? {
         let count = report.leftOutCount
         guard count > 0 else { return nil }
-        return "\(count) \(count == 1 ? "entry was" : "entries were") left out: not a web page, or unreadable."
+        return count == 1
+            ? String(localized: "1 entry was left out: not a web page, or unreadable.", bundle: .module)
+            : String(localized: "\(count) entries were left out: not a web page, or unreadable.", bundle: .module)
     }
 
     func storeDidChange() {
@@ -449,7 +442,7 @@ final class ArchiveSettingsController {
             try backlogRescue.saveToken(backfillTokenInput, for: selectedBackfillSource)
             backfillTokenInput = ""
             hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
-            backfillTokenStatusMessage = "Token saved in Keychain."
+            backfillTokenStatusMessage = String(localized: "Token saved in Keychain.", bundle: .module)
         } catch {
             backfillError = error.localizedDescription
         }
@@ -461,7 +454,7 @@ final class ArchiveSettingsController {
         do {
             try backlogRescue.deleteToken(for: selectedBackfillSource)
             hasStoredBackfillToken = backlogRescue.hasStoredToken(for: selectedBackfillSource)
-            backfillTokenStatusMessage = "Token removed from Keychain."
+            backfillTokenStatusMessage = String(localized: "Token removed from Keychain.", bundle: .module)
         } catch {
             backfillError = error.localizedDescription
         }
@@ -486,7 +479,7 @@ final class ArchiveSettingsController {
         backfillError = nil
         lastBackfillReport = nil
         lastBackfillWasDryRun = dryRun
-        backfillProgressMessage = dryRun ? "Fetching preview…" : "Starting backfill…"
+        backfillProgressMessage = dryRun ? String(localized: "Fetching preview…", bundle: .module) : String(localized: "Starting backfill…", bundle: .module)
         isRunningBackfill = true
 
         if !dryRun {

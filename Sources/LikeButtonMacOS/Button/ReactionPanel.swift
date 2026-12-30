@@ -198,8 +198,10 @@ final class ReactionPanel: NSPanel {
         }
         let reaction = dropView.reactions[index]
         if let destinationName = dropView.outboundDestinationName(reaction) {
-            let countSuffix = dropView.draggingItemCount > 1 ? " (\(dropView.draggingItemCount) items)" : ""
-            nameLabel.name = "\(reaction.title) → \(destinationName)\(countSuffix)"
+            let count = dropView.draggingItemCount
+            nameLabel.name = count > 1
+                ? String(localized: "\(reaction.title) → \(destinationName) (\(count) items)", bundle: .module)
+                : "\(reaction.title) → \(destinationName)"
         } else {
             nameLabel.name = reaction.title
         }

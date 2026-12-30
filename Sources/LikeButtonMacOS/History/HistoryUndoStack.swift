@@ -70,21 +70,35 @@ struct HistoryUndoStack: Equatable, Sendable {
     /// What Undo would take back, as a menu would name the command; nil when empty.
     func undoTitle(reactionTitle: (ReactionID) -> String?) -> String? {
         guard let latest = undoableChanges.last else { return nil }
-        func counted(_ count: Int) -> String { count == 1 ? "" : " of \(count) Items" }
-        func filed(_ verb: String, _ items: [Item]) -> String {
+        func destination(of items: [Item]) -> String? {
             let destinations = Set(items.map(\.reactionIdentifier))
-            let reaction = destinations.count == 1 ? destinations.first.flatMap(reactionTitle) : nil
-            return "Undo \(verb)\(counted(items.count))" + (reaction.map { " to \($0)" } ?? "")
+            return destinations.count == 1 ? destinations.first.flatMap(reactionTitle) : nil
+        }
+        func moved(_ items: [Item]) -> String {
+            switch (items.count, destination(of: items)) {
+            case (1, let reaction?): String(localized: "Undo Move to \(reaction)", bundle: .module)
+            case (1, nil): String(localized: "Undo Move", bundle: .module)
+            case (let count, let reaction?): String(localized: "Undo Move of \(count) Items to \(reaction)", bundle: .module)
+            case (let count, nil): String(localized: "Undo Move of \(count) Items", bundle: .module)
+            }
+        }
+        func copied(_ items: [Item]) -> String {
+            switch (items.count, destination(of: items)) {
+            case (1, let reaction?): String(localized: "Undo Copy to \(reaction)", bundle: .module)
+            case (1, nil): String(localized: "Undo Copy", bundle: .module)
+            case (let count, let reaction?): String(localized: "Undo Copy of \(count) Items to \(reaction)", bundle: .module)
+            case (let count, nil): String(localized: "Undo Copy of \(count) Items", bundle: .module)
+            }
         }
         switch latest {
         case .moves(let moves):
-            return filed("Move", moves.map(\.item))
+            return moved(moves.map(\.item))
         case .removals(let removals):
-            return "Undo Move\(counted(removals.count)) to Trash"
+            return removals.count == 1 ? String(localized: "Undo Move to Trash", bundle: .module) : String(localized: "Undo Move of \(removals.count) Items to Trash", bundle: .module)
         case .restorations(let items):
-            return "Undo Put Back\(counted(items.count))"
+            return items.count == 1 ? String(localized: "Undo Put Back", bundle: .module) : String(localized: "Undo Put Back of \(items.count) Items", bundle: .module)
         case .copies(let items):
-            return filed("Copy", items)
+            return copied(items)
         case .several(let changes):
             // Only a filing changes things in more than one way: moves and copies, named as a move.
             let items = changes.flatMap { change -> [Item] in
@@ -94,7 +108,7 @@ struct HistoryUndoStack: Equatable, Sendable {
                 case .removals, .restorations, .several: []
                 }
             }
-            return filed("Move", items)
+            return moved(items)
         }
     }
 }

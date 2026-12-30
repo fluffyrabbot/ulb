@@ -1,0 +1,2056 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%@\n\nYour local file in %@ was not changed.": {},
+    "%@ (Command-Z)": {},
+    "%@ (Command-Z) — Local only; Discord messages already sent are not deleted.": {},
+    "%@ (Thread)": {},
+    "%@ Check the Discord channel before resending.": {},
+    "%@ Files": {
+      "comment": "Name suggested for a folder: the files directly in the one named"
+    },
+    "%@ Images": {},
+    "%@ It is used until the application quits, and asked for again when it next opens.": {},
+    "%@ It is used until the application quits; when it next opens, choose that folder.": {},
+    "%@ Items": {},
+    "%@ Remediation: %@": {},
+    "%@ and %@": {
+      "comment": "The end of a list of reaction names: “A, B and C”"
+    },
+    "%@ are recorded here from a browser with the extension, unless their record is turned off in the Site Recording pane of Settings.": {},
+    "%@ cannot be read (permission denied)": {},
+    "%@ could not be read": {},
+    "%@ could not be read, so its items are not shown. Check its permissions in Finder.": {},
+    "%@ failed to scan": {},
+    "%@ is not there. If it is on a disk that is not connected, connect the disk and try again.": {},
+    "%@ is offline or disconnected": {},
+    "%@ is on a different volume than when adopted": {},
+    "%@ is still updating": {},
+    "%@ of %@ · %@": {
+      "comment": "Reactions given, posts seen, and the share as a percentage"
+    },
+    "%@ on %@": {
+      "comment": "Reactions given on a site, for example “Likes on X”"
+    },
+    "%@ reached maximum folder depth (%lld deeper folders not scanned)": {},
+    "%@ seen": {},
+    "%@ stay.": {
+      "comment": "Several reactions are not removed; a list of their names"
+    },
+    "%@ stays.": {
+      "comment": "One reaction is not removed"
+    },
+    "%@ stays: it holds items, or is your own.": {},
+    "%@ was not applied because the archive changed.": {},
+    "%@ was not applied: %@": {},
+    "%@ was not saved: %@": {},
+    "%@ → %@ (%lld items)": {},
+    "%@, a button shared with you. Nothing changes until you use it.": {},
+    "%@, sends to %@": {},
+    "%@, stored in iCloud, download locally to play": {},
+    "%@. Applies these settings immediately.": {},
+    "%@: wait %@s before retrying.": {},
+    "%lld Discord webhooks configured": {},
+    "%lld PDFs were only partially indexed": {},
+    "%lld attachments": {},
+    "%lld attachments missing or retrying": {},
+    "%lld cloned": {},
+    "%lld cloud-only items aren’t downloaded locally": {},
+    "%lld copied": {},
+    "%lld created": {},
+    "%lld direct files": {},
+    "%lld direct files + nested folders": {},
+    "%lld entries": {},
+    "%lld entries were left out: not a web page, or unreadable.": {},
+    "%lld external libraries are offline or incomplete": {},
+    "%lld external or active resources omitted": {},
+    "%lld files": {},
+    "%lld files in %lld saves": {},
+    "%lld folders could not be read, so their items are not shown: %@. Check their permissions in Finder.": {},
+    "%lld healthy · %lld with missing or mismatched metadata": {},
+    "%lld icons from Tabler and Fluent UI Emoji": {},
+    "%lld images": {},
+    "%lld incomplete · %lld retrying": {},
+    "%lld indexed": {},
+    "%lld indexed, %lld remaining": {},
+    "%lld items": {},
+    "%lld items were not on this Mac, and are exported once they are.": {},
+    "%lld items · Saved-source metadata is stripped from uploaded PNG/JPEG images.": {},
+    "%lld links": {},
+    "%lld media files": {},
+    "%lld messages": {},
+    "%lld more fit.": {},
+    "%lld more were made by hand, and a link does not tell those.": {},
+    "%lld near duplicates…": {},
+    "%lld of %lld": {
+      "comment": "Position in a review, for example “3 of 12”"
+    },
+    "%lld of %lld healthy": {},
+    "%lld of %lld · %lld archive-only": {},
+    "%lld of its reactions have no room on yours.": {},
+    "%lld of the %lld items could not be saved under %@.": {},
+    "%lld other images or videos from this post could not be downloaded.": {},
+    "%lld posts": {},
+    "%lld retrying": {},
+    "%lld saves are retrying missing media.": {},
+    "%lld selected": {},
+    "%lld site rules": {},
+    "%lld target types": {},
+    "%lld texts": {
+      "comment": "Saved pieces of text"
+    },
+    "%lld total · %lld local · %lld cloud-evicted": {},
+    "%lld unchanged": {},
+    "%lld updated": {},
+    "1 Discord webhook configured": {},
+    "1 PDF was only partially indexed": {},
+    "1 attachment": {},
+    "1 attachment missing or retrying": {},
+    "1 cloud-only item isn’t downloaded locally": {},
+    "1 entry": {},
+    "1 entry was left out: not a web page, or unreadable.": {},
+    "1 external library is offline or incomplete": {},
+    "1 external or active resource omitted": {},
+    "1 file": {},
+    "1 icon": {},
+    "1 image": {},
+    "1 item": {},
+    "1 item was not on this Mac, and is exported once it is.": {},
+    "1 item · Saved-source metadata is stripped from uploaded PNG/JPEG images.": {},
+    "1 link": {},
+    "1 media file": {},
+    "1 message": {},
+    "1 near duplicate…": {},
+    "1 post": {},
+    "1 save is retrying missing media.": {},
+    "1 site rule": {},
+    "1 target type": {},
+    "1 text": {
+      "comment": "One saved piece of text"
+    },
+    "30 Days": {},
+    "7 Days": {},
+    "A Shared Button": {},
+    "A floating reaction button and local archive in ordinary files.\nIcons from Tabler Icons and animals from Fluent UI Emoji (MIT license).\nUpdates via Sparkle (MIT and 2-clause BSD licenses).": {},
+    "A link to this button will be offered once the page that draws it is published.": {},
+    "A picture is drawn in place of the emoji and the icon, in either style.": {},
+    "About Universal Like Button": {},
+    "Account Backfill": {},
+    "Action required": {},
+    "Activate": {},
+    "Activate License": {},
+    "Activate License…": {},
+    "Activate Pro License": {},
+    "Activate Pro license?": {},
+    "Active": {},
+    "Activity": {},
+    "Activity…": {},
+    "Add Bucket": {},
+    "Add Destination": {},
+    "Add Reaction": {},
+    "Add Webhook": {},
+    "Add a short message above the shared item…": {},
+    "Add an archive-only folder bucket without using a floating button slot.": {},
+    "Add the extension to your browser from the Chrome Web Store. It works in Google Chrome, Brave, Chromium and Microsoft Edge.": {},
+    "Address": {
+      "comment": "A web address"
+    },
+    "Adds %lld reactions": {},
+    "Adds %lld reactions.": {},
+    "Adds 1 reaction": {},
+    "Adds 1 reaction.": {},
+    "Adopt Another Folder…": {},
+    "Adopt Existing Folder (Read-Only Library)": {
+      "comment": "Title of the read-only folder adoption wizard sheet.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adopt Existing Folder (Read-Only Library)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adoptar carpeta existente (biblioteca de solo lectura)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng thư mục hiện có (thư viện chỉ đọc)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接入现有文件夹（只读资料库）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "採用現有資料夾（唯讀媒體庫）"
+          }
+        }
+      }
+    },
+    "Adopt Folder…": {},
+    "Adopt Read-Only Library": {
+      "comment": "Primary button confirming read-only folder adoption.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adopt Read-Only Library"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adoptar biblioteca de solo lectura"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng thư viện chỉ đọc"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接入只读资料库"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯入唯讀資料庫"
+          }
+        }
+      }
+    },
+    "Adopt an existing folder tree read-only (zero bytes and zero dotfiles written) to browse and search it alongside your archive.": {},
+    "Adopted Library": {},
+    "Adopted read-only external library.": {},
+    "All": {
+      "comment": "The whole time counted"
+    },
+    "All %lld entries are already saved.": {},
+    "All Folders (%lld)": {},
+    "All Icons": {},
+    "All Items": {},
+    "All Sites": {},
+    "All checks passed": {},
+    "Allow": {
+      "comment": "Verb: show the bar on a site"
+    },
+    "Allow unscoped local MCP (serve-mcp) to read this library": {},
+    "Allowed": {},
+    "Already saved under %@": {},
+    "Already saved under %@.": {},
+    "Always Open": {},
+    "An extension last contacted the app from %@ %@.": {},
+    "Animals": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Another copy is registered with %@. Switching will direct browser saves to this app.": {},
+    "Another image or video from this post could not be downloaded.": {},
+    "Another reaction · kept by default": {},
+    "Any": {
+      "comment": "No limit chosen"
+    },
+    "Any Kind": {},
+    "Any Reaction": {},
+    "Any time": {},
+    "App": {
+      "comment": "The application an item came from"
+    },
+    "Application": {},
+    "Apply %@": {},
+    "Applying": {},
+    "Applying %@…": {},
+    "Approval": {},
+    "Archive": {
+      "comment": "Noun: the folder everything is saved in"
+    },
+    "Archive & First Save": {},
+    "Archive Bucket": {},
+    "Archive Diagnostics": {
+      "comment": "Title of the privacy-safe local StoreDoctor diagnostics sheet.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive Diagnostics"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnóstico de la colección"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chẩn đoán bản lưu trữ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归档诊断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封存庫診斷"
+          }
+        }
+      }
+    },
+    "Archive Summary": {},
+    "Archive folder": {},
+    "Archive folder is being moved.": {},
+    "Archive folder is unavailable.": {},
+    "Archive import": {},
+    "Archive size": {},
+    "Archive tool": {},
+    "Archive-Only Buckets": {
+      "comment": "Section header in the searchable filing popover for buckets beyond digits 1-9.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive-Only Buckets"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Categorías solo de colección"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhóm chỉ lưu trữ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅归档分桶"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅供封存的分類"
+          }
+        }
+      }
+    },
+    "Archive-only bucket": {},
+    "Archive-only bucket · %@": {},
+    "Archived": {},
+    "Aspect Ratio": {},
+    "Astrology": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "At least one item in this selection came from a Discord Direct Message. Confirm you want to share it with %@.": {},
+    "At least one item in this selection came from a Discord Direct Message. Confirm you want to share it with this channel.": {},
+    "Attempt %lld of %lld · Next try %@": {},
+    "Author": {},
+    "Authors": {},
+    "Automatic": {},
+    "Availability": {},
+    "Back": {
+      "comment": "Go back"
+    },
+    "Bare Page Background": {},
+    "Bearer access token (optional)": {},
+    "Best Matches": {},
+    "Biggest Drop": {},
+    "Blue": {
+      "comment": "Color name"
+    },
+    "Bluesky Likes": {},
+    "Bluesky Likes (JSON)": {
+      "comment": "File format of an archive to import"
+    },
+    "Bluesky handle or DID": {},
+    "Bookmarks": {
+      "comment": "Reactions given with a site’s own controls"
+    },
+    "Brand": {},
+    "Brown": {
+      "comment": "Color name"
+    },
+    "Browser": {},
+    "Browser & Site Recording": {},
+    "Browser Bookmarks (HTML)": {
+      "comment": "File format of an archive to import"
+    },
+    "Browser Settings…": {},
+    "Browser extension": {},
+    "Button & Clipboard": {},
+    "Button drop": {},
+    "Button hidden · Grid by session · Records reactions on all 7 sites": {
+      "comment": "What a starting setup changes"
+    },
+    "Button hidden · List · Records reactions on GitHub, X, Reddit and YouTube": {
+      "comment": "What a starting setup changes"
+    },
+    "Button preview": {},
+    "Button visible · Grid by month · Site recording off": {
+      "comment": "What a starting setup changes"
+    },
+    "Button visible · Grid by site · Records Pinterest saves": {
+      "comment": "What a starting setup changes"
+    },
+    "Buttons not found since %@. The site may have changed, so reactions given there may not be recorded.": {},
+    "Buy Pro…": {},
+    "By Day, Past 30 Days": {},
+    "By Site (Site/)": {
+      "comment": "Folder layout for new saves"
+    },
+    "Byte-identical files in this cluster already share disk blocks.": {},
+    "Cancel": {},
+    "Canonical & Durable": {},
+    "Caption": {
+      "comment": "Where a line of a transcript comes from"
+    },
+    "Capture Activity": {
+      "comment": "Title of the pending media retries and capture receipt activity window.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture Activity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actividad de captura"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hoạt động lưu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捕获活动"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "擷取活動"
+          }
+        }
+      }
+    },
+    "Capture Activity (%lld retrying)…": {},
+    "Capture Activity…": {},
+    "Capture Targets": {},
+    "Capture could not be completed.": {},
+    "Capture failed": {},
+    "Captures with missing, expired, or retrying media appear here so nothing fails silently.": {},
+    "Catalog cache cleared; rescanning archive folders.": {},
+    "Catalog cache maintenance": {},
+    "Change": {},
+    "Change Key…": {},
+    "Change individual reactions in Settings without applying a preset.": {},
+    "Change individual reactions without applying a setup.": {},
+    "Change…": {},
+    "Channel (optional)": {},
+    "Channel label (optional)": {},
+    "Chapter": {
+      "comment": "Where a line of a transcript comes from"
+    },
+    "Chapters & Captions": {},
+    "Character Viewer": {},
+    "Check Now": {},
+    "Check channel before resending": {},
+    "Check for Updates…": {},
+    "Check for updates": {},
+    "Checked": {},
+    "Checked %lld: %lld updated · %lld unchanged · %lld unavailable": {},
+    "Checking %lld/%lld…": {},
+    "Checking prices…": {},
+    "Checks": {},
+    "Choose": {},
+    "Choose File or Folder…": {},
+    "Choose File…": {},
+    "Choose Folder…": {},
+    "Choose Image…": {},
+    "Choose My Own": {},
+    "Choose Reactions": {},
+    "Choose Reactions…": {},
+    "Choose Your Reactions": {},
+    "Choose a folder outside %@.": {},
+    "Choose a folder to write Markdown files into.": {},
+    "Choose a picture for %@": {},
+    "Choose a setup or add a reaction before saving a sample item.": {},
+    "Choose a setup or edit your reactions before saving.": {},
+    "Choose a starting setup (optional)": {},
+    "Choose a writable folder outside system directories and symbolic links.": {},
+    "Choose an empty folder, or one that already holds your items.": {},
+    "Choose another folder.": {},
+    "Choose at least one reaction.": {},
+    "Choose existing folder to adopt as read-only library": {},
+    "Choose the button's reactions from those the application offers, or take a set made beforehand.": {},
+    "Choose the copy to keep. Copies in other reactions and site records stay kept unless you select them to trash. Moving items to Trash can be undone with Command-Z.": {},
+    "Choose the emoji, icon or picture": {},
+    "Choose the folder again.": {},
+    "Choose the folder to keep your items in.": {},
+    "Chromium browsers": {},
+    "Clear": {
+      "comment": "Verb: remove the filters"
+    },
+    "Clear Activity": {},
+    "Clear Entity Filter": {},
+    "Clear Search": {},
+    "Clear Visual Filters": {},
+    "Click a card to update your button, site recording and History right away. Your files and custom folders stay in place.": {},
+    "Click saves clipboard · List · Records bookmarks, saves and stars": {
+      "comment": "What a starting setup changes"
+    },
+    "Clicking the button": {},
+    "Clicking the trigger emoji adds a visible reaction on Discord. Changing the trigger emoji affects future clicks only.": {},
+    "Client": {},
+    "Clipboard": {},
+    "Clipboard shortcut saves here": {},
+    "Clone media (APFS, copy fallback)": {},
+    "Close": {},
+    "Code Blocks, Quotes & Embeds": {},
+    "Collect images and visual references from the desktop or browser into a compact square grid.": {
+      "comment": "What a starting setup is for"
+    },
+    "Color": {},
+    "Color %@": {},
+    "Command-Z": {},
+    "Compare %lld Near Duplicates…": {},
+    "Compare 1 Near Duplicate…": {},
+    "Compare Near Duplicates": {},
+    "Compare Near Duplicates…": {},
+    "Compare Products": {},
+    "Compare Products…": {},
+    "Compare near duplicates": {},
+    "Compare saved products, folder totals, and refreshed prices": {},
+    "Compare saved products, per-folder totals, and manually checked prices.": {},
+    "Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.": {},
+    "Configure Webhooks…": {},
+    "Confirmed": {},
+    "Confirmed (%lld sent to %@)": {},
+    "Connect Safari (recommended)": {},
+    "Connect Safari or Chromium, and choose whether reactions you give on sites are archived automatically.": {},
+    "Connect your AI assistant": {},
+    "Content Only": {},
+    "Continue": {},
+    "Control-Option-Command-L": {},
+    "Copied": {},
+    "Copied Privacy-Safe Report": {},
+    "Copy": {
+      "comment": "Verb"
+    },
+    "Copy %@ for Discord": {},
+    "Copy Command": {},
+    "Copy Image Text": {},
+    "Copy Inert Web Text": {},
+    "Copy JSON": {},
+    "Copy Link": {},
+    "Copy Linked Page Text": {},
+    "Copy Part %lld of %lld": {},
+    "Copy Picture": {},
+    "Copy Privacy-Safe Report": {
+      "comment": "Button copying the privacy-safe StoreDoctor report to the clipboard.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Privacy-Safe Report"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar informe seguro para la privacidad"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép báo cáo bảo vệ quyền riêng tư"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制不含隐私信息的报告"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製不含隱私資訊的報告"
+          }
+        }
+      }
+    },
+    "Copy Selection for Discord": {},
+    "Copy Text": {},
+    "Copy Text in Image": {},
+    "Copy To": {},
+    "Copy Transcript": {},
+    "Copy as Markdown": {},
+    "Copy for Discord": {},
+    "Copy media files": {},
+    "Copy text. Click the thumbs-up in the menu bar and choose %@, then %@.": {},
+    "Could not write to the archive folder.": {},
+    "Couldn’t open Safari Settings automatically. Open Safari → Settings → Extensions and enable Universal Like Button.": {},
+    "Couldn’t register this app. %@": {},
+    "Couldn’t save a sample item. %@": {},
+    "Couldn’t save your recording choice. Check the setting and try again.": {},
+    "Couldn’t unregister this app. %@": {},
+    "Count Posts Seen": {},
+    "Counts the posts you see on X, Bluesky and Reddit in the browser, and the ones you react to there, for the share you react to. A post is seen once most of it has been on the screen for a second, and counts once a day.": {},
+    "Currency": {},
+    "Current": {
+      "comment": "Marks the copy the comparison was opened from"
+    },
+    "Custom": {},
+    "Cyan": {
+      "comment": "Color name"
+    },
+    "DMs excluded": {},
+    "DMs included": {},
+    "DOI": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "Dark": {
+      "comment": "Color name"
+    },
+    "Date + Site + ID": {
+      "comment": "How newly saved files are named"
+    },
+    "Day": {},
+    "Deactivate": {},
+    "Deactivate License?": {},
+    "Deduplicate byte-identical files in this cluster on APFS without removing any copy.": {},
+    "Deduplicates against items already saved in your folders.": {},
+    "Default reaction": {},
+    "Delete": {
+      "comment": "Verb, or the name of the Delete key"
+    },
+    "Delete %@": {},
+    "Delete %@?": {},
+    "Deletes only the rebuildable catalog cache and rescans your archive folders. Zero saved items or pending retries are affected.": {},
+    "Delivery Unknown": {},
+    "Delivery Unknown (%lld confirmed, %lld unknown)": {},
+    "Destination": {},
+    "Destination bucket for subfolder %@": {},
+    "Destination bucket for top-level files": {},
+    "Destination folder": {},
+    "Destination name": {},
+    "Detach": {},
+    "Detach %@": {},
+    "Detach %@?": {},
+    "Detach Folder": {},
+    "Detach external library %@": {},
+    "Detach-only": {},
+    "Detached '%@' without modifying any files.": {},
+    "Details": {},
+    "Developer & AI Memory": {
+      "comment": "Name of a starting setup"
+    },
+    "Diagnostics": {
+      "comment": "Toolbar button opening local archive diagnostics.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostics"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnóstico"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chẩn đoán"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "诊断"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "診斷"
+          }
+        }
+      }
+    },
+    "Dimensions": {},
+    "Disapproval": {},
+    "Discord Channel Export (JSON/CSV)": {
+      "comment": "File format of an archive to import"
+    },
+    "Discord Webhook": {},
+    "Discord Webhooks": {},
+    "Discord Webhooks…": {},
+    "Discord custom emoji": {},
+    "Discord delivery status is unknown for %@.": {},
+    "Discord global rate limit": {},
+    "Discord rate limit": {},
+    "Discord reported this webhook as revoked. Update its URL in Settings before retrying.": {},
+    "Discord webhook URL": {},
+    "Dismiss": {},
+    "Dismiss pending retry for %@": {},
+    "Do not record reactions given on sites or note clipboard origins; save only what you explicitly drop, copy or file.": {
+      "comment": "What a starting setup is for"
+    },
+    "Document": {},
+    "Don't export media": {},
+    "Done": {},
+    "Don’t Record": {},
+    "Drag a reaction by its handle to reorder. The first is where the clipboard shortcut saves.": {},
+    "Drag an image, a link, a file or text onto %@ on the floating button, or put a file into its folder.": {},
+    "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.": {},
+    "Drag content here to save under %@, or press to activate.": {},
+    "Drag to reorder": {},
+    "Drop a file onto %@ on the floating button. In History, right-click the item and choose Show in Finder.": {},
+    "Drop content on a reaction to save it.": {},
+    "Drop content on a reaction to save it. Click a reaction to open its history.": {},
+    "Drop content on a reaction to save it. Click a reaction to save the clipboard.": {},
+    "Drop sends to %@": {},
+    "Duplicate": {},
+    "Durable Local Configuration": {},
+    "Durable offline Markdown snapshot": {},
+    "Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches.": {},
+    "Edit Reactions": {},
+    "Edit Reactions…": {},
+    "Edit Smart Search": {},
+    "Edit Smart Search…": {},
+    "Edition: %@": {},
+    "Edition: %@\nLicensed to: %@": {},
+    "Edit…": {},
+    "Emoji": {},
+    "Emoji button · Grid by day · Records reactions on 5 sites": {
+      "comment": "What a starting setup changes"
+    },
+    "Enter a Discord custom emoji URL (https://cdn.discordapp.com/emojis/<id>.png, .webp, or .gif).": {},
+    "Enter a name for the Discord destination.": {},
+    "Enter a valid Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>, with optional ?thread_id=<id>).": {},
+    "Entire folder tree": {},
+    "Error": {
+      "comment": "Result of an archive health check"
+    },
+    "Escape": {},
+    "Every file and folder in it would be read as an item or a reaction. Keep your items in a folder named “%@” inside it?": {},
+    "Every item here has been moved or removed.": {},
+    "Every reaction and item in %@ is moved there. To leave them where they are, start with no items in the new folder.": {},
+    "Everything": {},
+    "Everything you like, kept as ordinary files you own.": {},
+    "Excluded by default so private DMs are not captured automatically or noted in clipboard origin.": {},
+    "Export to Markdown…": {},
+    "Exported %@ and %@ to %@.": {},
+    "Exported %@ to %@.": {},
+    "Exported to %@: %@ (%@ media).": {},
+    "Exported to %@: %@.": {},
+    "Exporting items to Markdown…": {},
+    "Expressive Scrapbook": {
+      "comment": "Name of a starting setup"
+    },
+    "Extension Connection": {},
+    "External Library Folders (Read-Only)": {},
+    "Extracted Entities": {},
+    "Extracted Text": {},
+    "Failed": {},
+    "Feed starred repositories, saved posts and copied snippets into Finder folders readable by local assistants over MCP.": {
+      "comment": "What a starting setup is for"
+    },
+    "Feelings": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Fetch current prices from saved product pages over HTTPS": {},
+    "Fetch history": {},
+    "Fetching preview…": {},
+    "File": {
+      "comment": "Noun: a kind of item"
+    },
+    "File %lld Items": {
+      "comment": "Verb: title of the popover that puts items into a folder",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File %lld Items"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clasificar %lld elementos"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xếp %lld mục"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归类 %lld 个项目"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 %lld 個項目分類"
+          }
+        }
+      }
+    },
+    "File %lld of %lld": {
+      "comment": "Noun: position within the files of one save"
+    },
+    "File Item": {
+      "comment": "Verb: title of the popover that puts one item into a folder",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File Item"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clasificar elemento"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xếp mục"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "归类项目"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將項目分類"
+          }
+        }
+      }
+    },
+    "File Naming (New Saves)": {},
+    "File Reviewed Item": {
+      "comment": "Verb: title of the popover that puts the item under review into a folder"
+    },
+    "File into Archive-Only bucket": {},
+    "File into an Archive-Only bucket (Command-Shift-M)": {},
+    "Files": {
+      "comment": "Noun: what the up and down arrow keys go through"
+    },
+    "File…": {
+      "comment": "Verb: put the selected items into a reaction’s folder"
+    },
+    "Filter by %@": {},
+    "Filter by %@ (%lld%%)": {},
+    "Filter by %@: %@": {},
+    "Filter by color %@": {},
+    "Filter by scene '%@'": {},
+    "Filter images by color, scene, aspect ratio, or size": {},
+    "Filter reactions & archive buckets…": {},
+    "Filters": {},
+    "Find Related": {},
+    "Finder": {},
+    "Finder Tags": {},
+    "Fine-tuning": {},
+    "Five Grades": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Flat": {
+      "comment": "Folder layout for new saves, short"
+    },
+    "Flat (Default)": {
+      "comment": "Folder layout for new saves"
+    },
+    "Floating button": {},
+    "Folder": {},
+    "Folder Layout (New Saves)": {},
+    "Folder Totals": {},
+    "Folder permission denied.": {},
+    "Folder to Adopt": {},
+    "Folders deeper than %lld levels are reported as truncated rather than silently skipped.": {},
+    "For X Bookmarks, Bluesky Saved, and Reddit Saved, open the page in Chrome or Safari and start Scroll Rescue from the toolbar popup or the on-page panel.": {},
+    "For and Against": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Format": {},
+    "Formatted View": {},
+    "From Discord DM": {},
+    "Full-size images and post text (videos fall back to post link).": {},
+    "Full-size images, best MP4 within 250 MB, and post text.": {},
+    "General": {},
+    "General Settings…": {},
+    "Getting Started": {},
+    "Getting Started…": {},
+    "GitHub Repo": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "GitHub Stars": {},
+    "GitHub Stars (JSON)": {
+      "comment": "File format of an archive to import"
+    },
+    "GitHub username": {},
+    "Given Elsewhere": {},
+    "Go back to all the items (Escape)": {},
+    "Go through the items one at a time (Command-R)": {},
+    "Go through the items one at a time (Command-R), or choose another review from the menu": {},
+    "Gray": {
+      "comment": "Color name"
+    },
+    "Green": {
+      "comment": "Color name"
+    },
+    "Grid": {},
+    "Grid, grouped by %@": {},
+    "Group": {
+      "comment": "Noun: several reactions shown as one"
+    },
+    "Group By": {},
+    "Group With": {},
+    "Handle": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "Has Audio/Video Transcript": {},
+    "Has Extracted Link Text": {},
+    "Has Image or PDF Text (OCR)": {},
+    "Height ≥ %@ px": {},
+    "Hidden": {
+      "comment": "State"
+    },
+    "Hide": {
+      "comment": "Verb: hide the bar on a site"
+    },
+    "Hide Button": {},
+    "Hide Inspector": {},
+    "Hide Inspector (Command-I)": {},
+    "Highest Price": {},
+    "History": {},
+    "Host (e.g. figma.com)": {},
+    "ISBN": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "Icon": {},
+    "Icons": {},
+    "Identity": {},
+    "Idle": {
+      "comment": "State read aloud: nothing is being retried"
+    },
+    "Image": {},
+    "Image provenance": {},
+    "Image text": {},
+    "Images": {},
+    "Images and PDFs": {},
+    "Images with Text": {
+      "comment": "Name of a ready-made smart search"
+    },
+    "Images, Video & Graphics": {},
+    "Import": {},
+    "Import & Export": {},
+    "Import bookmarks, likes or stars from an exported file.": {},
+    "Imported": {},
+    "Imported %@": {},
+    "Imported %@ (%lld already saved)": {},
+    "Imported %lld of %lld (%lld already saved)": {},
+    "Imported %lld of %lld (%lld already saved, %lld failed)": {},
+    "In History, group images by site to see where you found them.": {},
+    "In History, press Command-R to review the items you saved.": {},
+    "In a Column": {},
+    "In a Row": {},
+    "Include Discord direct messages": {},
+    "Include related [[wikilinks]]": {},
+    "Include the source app when you save from the clipboard. If the extension can read the page, include its address too. Nothing you copy is read or kept until you save it.": {},
+    "Incomplete & retrying": {},
+    "Incomplete (%lld)": {},
+    "Incomplete Saves": {},
+    "Index saved links and GitHub READMEs": {},
+    "Indexed first %lld of %lld pages — later pages weren’t searched.": {},
+    "Indexed up to the page limit — later pages weren’t searched.": {},
+    "Indexing %lld/%lld…": {},
+    "Indexing is still running — related items will appear once indexed.": {},
+    "Indexing…": {},
+    "Indigo": {
+      "comment": "Color name"
+    },
+    "Inert Text Preview": {},
+    "Inspect": {},
+    "Inspecting archive folders and storage locations…": {},
+    "Inspecting folder layout (read-only)…": {},
+    "Inspector": {},
+    "Install Update…": {},
+    "Interactive editors such as Figma, Google Docs, and Miro are excluded by default; add a host as Allowed to override.": {},
+    "Item Size": {},
+    "Item Size (Command-Plus, Command-Minus)": {},
+    "Its %lld images or videos could not be downloaded, so its link is kept in their place.": {},
+    "Its %lld images or videos could not be downloaded, so its text is kept in their place.": {},
+    "Its empty folder goes to the Trash.": {},
+    "Its image or video could not be downloaded, so its link is kept in its place.": {},
+    "Its image or video could not be downloaded, so its text is kept in its place.": {},
+    "Jump to %@": {},
+    "Keep": {
+      "comment": "Verb: what the right arrow key does in a review"
+    },
+    "Keep Recording": {},
+    "Keep a visible emoji reaction bar for anything on your Mac and record social reactions across sites.": {
+      "comment": "What a starting setup is for"
+    },
+    "Keep this app open. In Safari → Settings → Extensions, enable Universal Like Button and allow the sites you choose.": {},
+    "Keep this item and go on (Right Arrow)": {},
+    "Keep under %@": {},
+    "Keep under %@ and go on (%lld)": {},
+    "Keeping": {
+      "comment": "State: this copy is kept"
+    },
+    "Kept for Later": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Keychain access to the Discord webhook was denied (or the app signing identity changed after an ad-hoc rebuild). Re-save the webhook URL in Settings.": {},
+    "Keychain operation failed with status %@.": {},
+    "Keys": {
+      "comment": "Keyboard keys, read aloud before their list"
+    },
+    "Kind": {},
+    "Kinds": {},
+    "Landscape": {
+      "comment": "Shape of an image"
+    },
+    "Language": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "Larger": {},
+    "Last Month": {},
+    "Last Week": {},
+    "Last applied setup": {},
+    "Last applied setup · %@": {},
+    "Latest": {},
+    "Layout": {},
+    "Left Arrow": {},
+    "License": {},
+    "License key": {},
+    "License keys are not used in this build.": {},
+    "Light": {
+      "comment": "Color name"
+    },
+    "Like and Love": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Likes": {
+      "comment": "Reactions given with a site’s own controls"
+    },
+    "Link": {},
+    "Link Card": {},
+    "Link Fallback": {},
+    "Link Only": {
+      "comment": "What is kept of an item recorded on a site"
+    },
+    "Link with repository title and description only (repository is not cloned).": {},
+    "Link with video title and address only (video file is not downloaded).": {},
+    "Linked Page Text": {},
+    "Linked page": {},
+    "Links": {},
+    "Links & Documents": {},
+    "List": {},
+    "List, sorted by %@": {},
+    "Loading History…": {},
+    "Loading reaction counts…": {},
+    "Loading…": {},
+    "Local Image": {
+      "comment": "What is kept of an item recorded on a site"
+    },
+    "Local Images + Text": {
+      "comment": "What is kept of an item recorded on a site"
+    },
+    "Local Media + Text": {
+      "comment": "What is kept of an item recorded on a site"
+    },
+    "Local Only": {},
+    "Logical Projections": {},
+    "Lowest Price": {},
+    "Maintenance": {},
+    "Make Archive-Only Bucket": {},
+    "Manage…": {},
+    "Markdown": {},
+    "Markdown & Obsidian Export": {},
+    "Markdown Export": {},
+    "Markdown and Obsidian export, on-device OCR search, and opt-in saved link search unlock with a Pro license in Settings → General.": {},
+    "Matched in %@": {},
+    "Maximum Price": {},
+    "Maximum folder depth: %lld": {},
+    "Media": {},
+    "Media could not be downloaded.": {},
+    "Media files": {},
+    "Media, Links & Selection": {},
+    "Message %@": {},
+    "Message transcript, local copies of attachments, or canonical message link.": {},
+    "Minimum Width": {},
+    "Mint": {
+      "comment": "Color name"
+    },
+    "Month": {},
+    "More options for %@": {},
+    "More…": {},
+    "Most buttons have a Like or a Love. Yours does not have to. %@": {},
+    "Mount mode": {},
+    "Move %lld Copies to Trash": {},
+    "Move %lld Files to Trash": {},
+    "Move %lld Items to %@": {},
+    "Move 1 Copy to Trash": {},
+    "Move 1 Item to %@": {},
+    "Move Down": {},
+    "Move Folder to the Trash": {},
+    "Move Items": {},
+    "Move To": {},
+    "Move Up": {},
+    "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.": {},
+    "Move selected items to any reaction or archive bucket (Command-Shift-M)": {},
+    "Move to %@": {},
+    "Move to %@ and go on (%lld)": {},
+    "Move to %@, archive-only bucket": {},
+    "Move to %@, shortcut %lld": {},
+    "Move to Trash": {},
+    "Move to Trash (Delete)": {},
+    "Move your items to “%@”?": {},
+    "Moved %@ to %@.": {},
+    "Moved or removed": {},
+    "Moved reviewed item to %@.": {},
+    "Moving your items…": {},
+    "Multiple matching copies (%lld)": {},
+    "Name": {},
+    "Name (e.g. Design Inspo)": {},
+    "Near duplicate": {},
+    "New Archive Bucket": {},
+    "New Archive-Only Bucket": {},
+    "New Discord webhook URL": {},
+    "New Reaction": {},
+    "New Smart Search": {},
+    "New Smart Search…": {},
+    "New saves: %@": {},
+    "Newest": {},
+    "Newest First": {},
+    "Next File": {},
+    "Next Item": {},
+    "No Application Recorded": {},
+    "No Discord webhooks configured yet.": {},
+    "No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.": {},
+    "No Duplicates Remaining": {},
+    "No Emoji": {},
+    "No Matching Images": {},
+    "No Matching Items": {},
+    "No Named Vaults Yet": {},
+    "No Saved Products": {},
+    "No Search Results": {},
+    "No Selection": {},
+    "No Web Address": {},
+    "No built-in reaction matches that search. You can create a custom reaction in Settings → Reactions.": {},
+    "No extension has contacted the app yet.": {},
+    "No external libraries mounted": {},
+    "No file chosen": {},
+    "No folder chosen": {},
+    "No folder selected": {},
+    "No images yet": {},
+    "No incomplete saves": {},
+    "No indexed images match the active visual filters.": {},
+    "No indexed items match the active entity filter.": {},
+    "No items in this section match “%@”.": {},
+    "No links yet": {},
+    "No local images scanned": {},
+    "No matching items": {},
+    "No matching reactions or archive buckets.": {},
+    "No other files yet": {},
+    "No products yet": {},
+    "No readable text content found after stripping active scripts and markup.": {},
+    "No recent capture activity recorded on this Mac.": {},
+    "No related items found in this store.": {},
+    "No saved items match this smart search right now.": {},
+    "No subfolders found inside this folder.": {},
+    "No supported Chromium browser profile found.": {},
+    "No text yet": {},
+    "No videos yet": {},
+    "None": {},
+    "Not Now": {},
+    "Not activated": {},
+    "Not checked": {},
+    "Not configured in this build.": {},
+    "Not created yet": {},
+    "Not enough disk space.": {},
+    "Not established": {},
+    "Not established yet": {},
+    "Not manually refreshed yet.": {},
+    "Note filename": {},
+    "Note where copies come from": {},
+    "Nothing chosen yet": {},
+    "Nothing from %@": {},
+    "Nothing has been counted yet. Turn on the count, then browse X, Bluesky or Reddit with the extension.": {},
+    "Nothing here yet": {},
+    "Nothing in this group yet": {},
+    "Nothing left to review": {},
+    "Nothing to rediscover yet": {},
+    "Nothing to save from the selected content.": {},
+    "Nothing to undo": {},
+    "Nothing under %@ yet": {},
+    "Now what else would you reach for? A way to say no, a feeling, something to keep for later. %@": {},
+    "OK": {
+      "comment": "Result of an archive health check"
+    },
+    "Off": {
+      "comment": "The bar on pages is never shown"
+    },
+    "Off by default. Existing Context Packs never auto-expand to newly adopted folders.": {},
+    "Offline Copy Saved": {},
+    "Offline Markdown snapshots only": {},
+    "Offline Snapshot": {},
+    "Offline Snapshots": {
+      "comment": "Name of a ready-made smart search"
+    },
+    "Offline copy saved": {},
+    "Offline snapshot": {},
+    "Older high-signal saves from prior months appear here once your archive matures.": {},
+    "On Each Site": {},
+    "On the button, in menus, in History and in the browser.": {},
+    "On-Device Search": {},
+    "On-screen text": {
+      "comment": "Where a line of a transcript comes from"
+    },
+    "One more fits.": {},
+    "One more was made by hand, and a link does not tell those.": {},
+    "One of its reactions has no room on yours.": {},
+    "Only one copy remains in this store.": {},
+    "Only the numbers are kept, by day and site, not which posts were seen. Nothing is counted in a private window. The extension’s toolbar button has the same switch.": {},
+    "Open": {
+      "comment": "Verb"
+    },
+    "Open %@": {},
+    "Open History": {},
+    "Open Incomplete Saves (%lld)": {},
+    "Open Link": {},
+    "Open Original": {},
+    "Open Page": {},
+    "Open Safari Settings…": {},
+    "Open Source": {},
+    "Open Source Address": {},
+    "Open System Settings": {},
+    "Open Universal Like Button when you sign in": {},
+    "Open for": {},
+    "Open the Chrome Web Store": {},
+    "Opening Getting Started keeps your current settings.": {},
+    "Opens History": {},
+    "Option Hides Bar": {},
+    "Option key": {},
+    "Optional keywords or topic": {},
+    "Optional note": {},
+    "Options…": {},
+    "Orange": {
+      "comment": "Color name"
+    },
+    "Order": {
+      "comment": "How results are sorted"
+    },
+    "Organize into reaction folders": {},
+    "Original Filename": {
+      "comment": "How newly saved files are named"
+    },
+    "Original filename": {},
+    "Other Files": {},
+    "Other browsers (Chromium)": {},
+    "Overall Status": {},
+    "PDF Bibliography": {},
+    "Page": {
+      "comment": "The address of the page an item was on"
+    },
+    "Page title": {},
+    "Pages": {},
+    "Palette": {},
+    "Part %lld of %lld": {},
+    "Partial": {
+      "comment": "Status: only part of a save arrived"
+    },
+    "Passed with warnings": {},
+    "Passive Feed Archive": {
+      "comment": "Name of a starting setup"
+    },
+    "Past 24 hours": {},
+    "Past 30 days": {},
+    "Past 7 days": {},
+    "Past 90 days": {},
+    "Paste from Clipboard": {},
+    "Paste the license key from your purchase confirmation. Verification happens offline on this Mac.": {},
+    "Paste token": {},
+    "Pause": {},
+    "Pending Media Retries (%lld)": {},
+    "Period": {},
+    "Personal Archive Import": {},
+    "Personal access token (optional)": {},
+    "Pick an existing archive, NAS share, Obsidian vault, or gallery-dl / yt-dlp folder.": {},
+    "Picture": {},
+    "Pin image (or link fallback).": {},
+    "Pin to Floating Button": {},
+    "Pink": {
+      "comment": "Color name"
+    },
+    "Pinned Button Reactions (1–9)": {
+      "comment": "Section header in the filing popover for pinned button reactions.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinned Button Reactions (1–9)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reacciones fijadas del botón (1–9)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phản ứng đã ghim trên nút (1–9)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已固定按钮反应（1–9）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "釘選按鈕反應（1–9）"
+          }
+        }
+      }
+    },
+    "Place of %@": {},
+    "Play": {},
+    "Play %@": {},
+    "Play inside Review": {},
+    "Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.": {},
+    "Pointer Capture Bar": {},
+    "Portrait": {
+      "comment": "Shape of an image"
+    },
+    "Post images (i.redd.it) and post text (Reddit video and external links save as links).": {},
+    "Posts & Article Cards": {},
+    "Posts not found since %@. The site may have changed, so reactions given there may not be recorded.": {},
+    "Preserve Original Filename": {
+      "comment": "How newly saved files are named"
+    },
+    "Preserve my notes on re-export": {},
+    "Preview": {},
+    "Previewed as inert text — scripts and external assets blocked": {},
+    "Previous File": {},
+    "Previous Item": {},
+    "Price": {},
+    "Price %@": {},
+    "Price Tracking": {},
+    "Privacy-safe local health check across folders, mounted libraries, and retries.": {},
+    "Pro Tools": {},
+    "Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.": {},
+    "Processed locally on this Mac using Apple Vision OCR. Never accesses the network.": {},
+    "Product": {},
+    "Product Comparison": {},
+    "Products": {},
+    "Products Under $100": {
+      "comment": "Name of a ready-made smart search"
+    },
+    "Products only": {},
+    "Products saved from web stores are listed here, under any reaction.": {},
+    "Products saved with price metadata appear here for comparison and wishlist totals.": {},
+    "Projections: %@ · Max depth %lld · Unscoped MCP: Off": {},
+    "Projections: %@ · Max depth %lld · Unscoped MCP: On": {},
+    "Purple": {
+      "comment": "Color name"
+    },
+    "Purposes": {},
+    "Puts them in this order.": {},
+    "Quick Look": {},
+    "Quit": {},
+    "Quit Universal Like Button": {},
+    "Rate": {},
+    "Rates": {
+      "comment": "How often a reaction is given: a settings pane"
+    },
+    "Raw Markdown": {},
+    "Re-run": {},
+    "Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).": {},
+    "Reaction": {},
+    "Reaction - Title": {},
+    "Reaction Folders": {},
+    "Reaction Rates": {},
+    "Reactions": {},
+    "Reactions updated, but %@ settings could not be saved. %@": {},
+    "Read-Only": {},
+    "Read-only external library (zero writes)": {},
+    "Read-only library item cannot be moved to Trash": {},
+    "Read-only overlay from %@": {},
+    "Readable Links": {
+      "comment": "Name of a ready-made smart search"
+    },
+    "Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.": {},
+    "Ready to import %lld new items (%lld already saved).": {},
+    "Ready to import 1 new item (%lld already saved).": {},
+    "Ready to save %lld new items (%lld already saved).": {},
+    "Ready to save 1 new item (%lld already saved).": {},
+    "Rebuild Catalog Cache": {},
+    "Rebuildable & Disposable": {},
+    "Recent Activity": {},
+    "Recent extension contact from %@.": {},
+    "Recommended": {},
+    "Record Reactions Given on Sites": {},
+    "Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.": {
+      "comment": "What a starting setup is for"
+    },
+    "Recording notice pending": {},
+    "Records post saves on both www.reddit.com and old.reddit.com.": {},
+    "Red": {
+      "comment": "Color name"
+    },
+    "Rediscover": {},
+    "Refresh": {},
+    "Refresh Prices Now": {},
+    "Refresh capture activity": {},
+    "Refresh storage and custody report": {},
+    "Register": {},
+    "Register this app to let the extension save from %@.": {},
+    "Registered with %@. Still needed for %@.": {},
+    "Related": {},
+    "Related Items": {},
+    "Remove": {},
+    "Remove %@ filter": {},
+    "Remove All Counts": {},
+    "Remove All Counts…": {},
+    "Remove Picture": {},
+    "Remove every count of posts seen and reactions given?": {},
+    "Remove from Group": {},
+    "Removes %lld that hold nothing.": {},
+    "Removes 1 that holds nothing.": {},
+    "Replace License": {},
+    "Replace active Pro license?": {},
+    "Require Option": {},
+    "Research & Reading Queue": {
+      "comment": "Name of a starting setup"
+    },
+    "Reset": {},
+    "Retry": {},
+    "Retry %@": {},
+    "Retry %@ for %@ now": {},
+    "Retry Now": {},
+    "Retry Unsent": {},
+    "Retrying": {},
+    "Return": {},
+    "Reveal": {},
+    "Reveal %@ in Finder": {},
+    "Reveal App in Finder": {},
+    "Reveal external library %@ in Finder": {},
+    "Review": {},
+    "Review Current View": {},
+    "Review from Here": {},
+    "Revoked": {},
+    "Right Arrow": {},
+    "Run archive diagnostics": {},
+    "Running local archive diagnostics…": {},
+    "SKU": {},
+    "Save": {},
+    "Save Clipboard As": {},
+    "Save Offline Snapshot": {},
+    "Save Search…": {},
+    "Save Snapshot": {},
+    "Save URL": {},
+    "Save a Sample Item": {},
+    "Save a file": {},
+    "Save from the clipboard": {},
+    "Save offline Markdown copies automatically": {},
+    "Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.": {
+      "comment": "What a starting setup is for"
+    },
+    "Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.": {
+      "comment": "What a starting setup is for"
+    },
+    "Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.": {},
+    "Save the clipboard": {},
+    "Saved": {
+      "comment": "State or date: when something was saved"
+    },
+    "Saved %@ under %@.": {
+      "comment": "VoiceOver capture announcement when one or more items are saved.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved %@ under %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se guardó %@ en %@."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã lưu %@ trong %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已将 %@ 保存到 %@ 下。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已將 %@ 儲存於 %@ 底下。"
+          }
+        }
+      }
+    },
+    "Saved %lld of %lld (%lld already saved).": {},
+    "Saved %lld of %lld (%lld already saved, %lld failed).": {},
+    "Saved %lld times": {},
+    "Saved Links & READMEs": {},
+    "Saved Search": {},
+    "Saved This Week": {
+      "comment": "Name of a ready-made smart search"
+    },
+    "Saved items": {},
+    "Saved links": {},
+    "Saved locally, but could not send to %@.": {},
+    "Saved “%@” to %@/": {},
+    "Saves": {
+      "comment": "Reactions given with a site’s own controls"
+    },
+    "Saves from the browser extension, floating button, clipboard, Services, and imports appear here.": {},
+    "Saves locally and sends to %@": {},
+    "Saves the clipboard": {},
+    "Saving Offline Snapshot…": {},
+    "Saving Snapshot…": {},
+    "Scanning & Privacy Boundaries": {},
+    "Scene": {
+      "comment": "What a picture shows, as recognised on this Mac"
+    },
+    "Scene Label": {},
+    "Scene labels appear as images finish indexing.": {},
+    "Scene: %@": {},
+    "Scenes": {},
+    "Search": {},
+    "Search & Indexing": {},
+    "Search & Order": {},
+    "Search Match": {},
+    "Search Order": {},
+    "Search all %lld reactions": {},
+    "Search icons": {},
+    "Search may be incomplete — %@.": {},
+    "Search order": {},
+    "Searching…": {},
+    "Select Copies to Trash": {},
+    "Select an item to inspect its details, extracted text, and related saves.": {},
+    "Selected Text": {},
+    "Selected subfolders & top-level files": {},
+    "Send": {},
+    "Send %@ to Discord": {},
+    "Send Selection as Discord Digest…": {},
+    "Send Test": {},
+    "Send sitting digest to Discord…": {},
+    "Send to Discord": {},
+    "Send to Discord…": {},
+    "Send to Discord… (Shift-Command-D)": {},
+    "Sending the first %lld of %lld selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images.": {},
+    "Sending to %@…": {},
+    "Server (optional)": {},
+    "Server label (optional)": {},
+    "Services": {},
+    "Session": {},
+    "Set as Keeper": {},
+    "Settings…": {},
+    "Setup": {
+      "comment": "Noun: first step of Getting Started"
+    },
+    "Setup offered from a link: %@": {},
+    "Setup options": {},
+    "Share Disk Blocks": {},
+    "Shared disk blocks across %lld duplicate files in this cluster (%@ reclaimed).": {},
+    "Shared disk blocks across 1 duplicate file in this cluster (%@ reclaimed).": {},
+    "Shopping & Wishlists": {
+      "comment": "Name of a starting setup"
+    },
+    "Show": {
+      "comment": "Verb"
+    },
+    "Show %@ in Finder": {},
+    "Show %@ in History": {},
+    "Show All %lld": {},
+    "Show All Items": {},
+    "Show Button": {},
+    "Show Capture Activity": {},
+    "Show Capture Activity (%lld retrying)": {},
+    "Show Card": {},
+    "Show Extracted Page Text": {},
+    "Show Fewer": {},
+    "Show History": {},
+    "Show Inspector (Command-I)": {},
+    "Show Offline Copy": {},
+    "Show Offline Snapshot": {},
+    "Show in Finder": {},
+    "Show items in": {},
+    "Show on": {},
+    "Show reactions as": {},
+    "Showing bounded inert preview · Copy copies extracted text": {},
+    "Showing first 40 of %lld cues · Copy copies full transcript": {},
+    "Showing preview · Copy copies full text": {},
+    "Showing preview — use Copy Text or Open Link for the full page.": {},
+    "Shown": {
+      "comment": "State of the inspector, read aloud"
+    },
+    "Sidecar (%@)": {},
+    "Similar": {},
+    "Site": {},
+    "Site - Title": {},
+    "Site Recording": {},
+    "Site Recording Settings…": {},
+    "Site Rules": {},
+    "Site reaction": {},
+    "Site record · kept by default": {},
+    "Site recording is on": {},
+    "Site recording is turned off.": {},
+    "Site/": {
+      "comment": "Folder layout for new saves, short"
+    },
+    "Sitting Digest": {},
+    "Size": {},
+    "Smaller": {},
+    "Smart Search": {},
+    "Smart Searches": {},
+    "Some items are not shown: %@.": {},
+    "Some items could not be read": {},
+    "Sort": {},
+    "Sort by %@": {},
+    "Sorted ascending": {},
+    "Sorted descending": {},
+    "Source": {
+      "comment": "Where an item came from"
+    },
+    "Source file": {},
+    "Source file or folder": {},
+    "Sources": {},
+    "Space": {
+      "comment": "The space bar, read aloud"
+    },
+    "Speech": {
+      "comment": "Where a line of a transcript comes from"
+    },
+    "Square": {
+      "comment": "Shape of an image"
+    },
+    "Standard": {
+      "comment": "Name of a ready-made set of reactions; How newly saved files are named"
+    },
+    "Standard (Date + Title)": {
+      "comment": "How newly saved files are named"
+    },
+    "Starred GitHub Repos": {
+      "comment": "Name of a ready-made smart search"
+    },
+    "Stars": {
+      "comment": "Reactions given with a site’s own controls"
+    },
+    "Start Saving": {},
+    "Start with No Items": {},
+    "Start with how you say yes: Like, Love, or both.": {},
+    "Start with nothing and pick each reaction.": {},
+    "Starter Templates": {},
+    "Starting backfill…": {},
+    "Status": {},
+    "Step %lld: %@": {},
+    "Stop": {},
+    "Storage & Custody": {
+      "comment": "Title of the three-class Storage & Custody inspection sheet.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage & Custody"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almacenamiento y custodia"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu trữ & Bảo quản"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储与保管"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存與保管"
+          }
+        }
+      }
+    },
+    "Store": {
+      "comment": "The shop a product is sold by"
+    },
+    "Store ID": {},
+    "Store identity": {},
+    "Stored in cloud — dimensions unread": {},
+    "Stored in cloud — not downloaded or searched locally": {},
+    "Stored in iCloud — download locally to play": {},
+    "Stored only in your macOS login Keychain; never written to store folders or settings.": {},
+    "Strict Manual Vault": {
+      "comment": "Name of a starting setup"
+    },
+    "Suggested": {},
+    "Superseded": {},
+    "Superseded before saving": {},
+    "Supported Sites Only": {},
+    "Supports channel webhooks and ?thread_id=<id> thread targets.": {},
+    "Switch Vault": {},
+    "Symbol of %@": {},
+    "Sync Now": {},
+    "System (optional)": {},
+    "Tags": {},
+    "Take %@ off": {},
+    "Take a set as it is, change it afterwards, or choose every reaction yourself.": {},
+    "Take the button of a link you copied.": {},
+    "Target channel or thread unavailable (%@).": {},
+    "Targets & Site Rules…": {},
+    "Teal": {
+      "comment": "Color name"
+    },
+    "Templates…": {},
+    "Testing…": {},
+    "Text": {},
+    "Text in Image": {},
+    "Text inside saved images, PDFs, and links is searchable with Pro.": {},
+    "That file is not an image.": {},
+    "That folder cannot hold the store.": {},
+    "That folder changed while it was being selected.": {},
+    "That folder could not be noted in the settings.": {},
+    "That folder is inside the folder your items are kept in.": {},
+    "That is not an image.": {},
+    "The %lld items could not be saved under %@.": {},
+    "The Chrome Web Store listing is unavailable. You can save locally or use Safari.": {},
+    "The Discord custom emoji could not be downloaded.": {},
+    "The Discord custom emoji exceeds the 5 MiB size limit.": {},
+    "The Discord summary is copied.": {},
+    "The Discord webhook rejected the upload.": {},
+    "The Discord webhook secret is missing from your macOS login keychain. Re-enter the webhook URL in Settings.": {},
+    "The app registered with %@ is missing. Retry to repair its registration.": {},
+    "The application the drag came from did not hand over its files.": {},
+    "The button already has these reactions.": {},
+    "The button has no room for %@.": {},
+    "The button is full. Take one off to put another on.": {},
+    "The button opens": {},
+    "The clipboard holds no link to a button. Copy the link, then try again.": {},
+    "The downloaded Discord emoji is not a valid image within 4096×4096 pixels.": {},
+    "The file after (Down Arrow)": {},
+    "The file before (Up Arrow)": {},
+    "The files in this message no longer fit in one Discord upload.": {},
+    "The first is where the clipboard shortcut saves. %@": {},
+    "The folder could not be made.": {},
+    "The folder is named “%@ %@”.": {},
+    "The folder is named “%@”.": {},
+    "The folder your items are kept in cannot be found.": {},
+    "The folder your items are kept in could not be read (%@). Check its permissions in Finder, or choose another folder in Settings.": {},
+    "The item before (Left Arrow)": {},
+    "The item could not be saved under %@.": {},
+    "The license could not be activated.": {},
+    "The license key could not be verified.": {},
+    "The link is copied.": {},
+    "The picture could not be drawn.": {},
+    "The picture is copied.": {},
+    "The rates start again from nothing. What is recorded in the history stays.": {},
+    "The reaction was removed, but the Context Packs that shared it could not be changed: %@": {},
+    "The reactions could not be changed.": {},
+    "The reactions could not be made.": {},
+    "The selected Discord destination no longer exists.": {},
+    "The share of posts given each site’s first reaction, by day": {},
+    "The stored Discord webhook URL in Keychain is invalid. Re-enter it in Settings.": {},
+    "The system refused these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same.": {},
+    "The webhook was revoked.": {},
+    "These images carry different embedded capture metadata or compression bytes, so APFS cannot clone their disk blocks.": {},
+    "This Mac only — historical activity. Archive folders remain the sole source of truth.": {},
+    "This Mac’s configuration does not allow it.": {},
+    "This Month": {},
+    "This Week": {},
+    "This app": {},
+    "This app is registered with %@.": {},
+    "This folder’s file system or iCloud Drive does not support copy-on-write block sharing.": {},
+    "This is a sample item saved by Universal Like Button.\n\nIt is an ordinary file in your archive folder — open it, move it, back it up, or drag it to the Trash whenever you like.": {},
+    "This is your button as others may see it. It tells which reactions you chose and how many you made yourself, and names none of those.": {},
+    "This license key does not unlock a Pro edition.": {},
+    "This location cannot hold the store.": {},
+    "This open-source build does not use license keys. Download Universal Like Button from memorysynchub.com to activate Pro.": {},
+    "This removes the folder from Universal Like Button without trashing or modifying its files.": {},
+    "Thread": {},
+    "Title": {},
+    "Today": {},
+    "Today, %@": {},
+    "Token removed from Keychain.": {},
+    "Token saved in Keychain": {},
+    "Token saved in Keychain.": {},
+    "Top-level files only (%lld)": {},
+    "Topics": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Transcript": {},
+    "Transcript & Keyframes": {},
+    "Trash": {
+      "comment": "Verb: move to the Trash"
+    },
+    "Trigger emoji": {},
+    "Trigger emoji: %@ · %@": {},
+    "Try Again": {},
+    "Type or pick an emoji": {},
+    "URL": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "Unavailable (disconnected)": {
+      "comment": "Status label when an adopted library or replica volume is currently disconnected.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable (disconnected)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No disponible (sin conexión)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không khả dụng (đã ngắt kết nối)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用（已断开连接）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法使用（已中斷連線）"
+          }
+        }
+      }
+    },
+    "Unchanged": {},
+    "Under the first reaction, from any application.": {},
+    "Undo": {},
+    "Undo Copy": {},
+    "Undo Copy of %lld Items": {},
+    "Undo Copy of %lld Items to %@": {},
+    "Undo Copy to %@": {},
+    "Undo Move": {},
+    "Undo Move of %lld Items": {},
+    "Undo Move of %lld Items to %@": {},
+    "Undo Move of %lld Items to Trash": {},
+    "Undo Move to %@": {},
+    "Undo Move to Trash": {},
+    "Undo Put Back": {},
+    "Undo Put Back of %lld Items": {},
+    "Ungroup": {},
+    "Universal Like Button %@": {},
+    "Universal Like Button writes zero bytes and zero dotfiles into adopted library folders.": {},
+    "Universal Like Button — Update Available (%@)": {},
+    "Unreadable": {},
+    "Unreadable: %@": {},
+    "Unregister": {},
+    "Unsent": {},
+    "Unsent (%lld confirmed, %lld unsent)": {},
+    "Until you choose, the button has %@.": {},
+    "Up and Down Arrows": {},
+    "Update Available (%@)…": {},
+    "Update URL": {},
+    "Update Webhook URL for %@": {},
+    "Update available": {},
+    "Update this app’s registration for %@ to allow the current extension.": {},
+    "Updater could not start: %@": {},
+    "Updating search index in background…": {},
+    "Upgraded": {},
+    "Upvotes": {
+      "comment": "Reactions given with a site’s own controls"
+    },
+    "Upvotes and saves work on both www.reddit.com and old.reddit.com.": {},
+    "Use": {
+      "comment": "Verb: use the address given"
+    },
+    "Use These Reactions": {},
+    "Use This Copy": {},
+    "Use This Folder": {},
+    "Use a Folder Inside It": {},
+    "Use them in place of those in %@? The items in each folder stay where they are.": {},
+    "Valid %@ license for %@.": {},
+    "Valid %@ license.": {},
+    "Verdicts": {
+      "comment": "Name of a ready-made set of reactions"
+    },
+    "Version %@ (%@)": {},
+    "Version %@ is ready to install.": {},
+    "Vertical button · Grid by site · Records saves on Pinterest, X and Bluesky": {
+      "comment": "What a starting setup changes"
+    },
+    "Video": {},
+    "Videos": {},
+    "View": {
+      "comment": "Noun: how the items are laid out"
+    },
+    "View: %@": {},
+    "Visual Details": {},
+    "Visual Filters": {},
+    "Visual Reference Library": {
+      "comment": "Name of a starting setup"
+    },
+    "Visual match": {},
+    "Wait for the current History change to finish.": {},
+    "Waiting to send.": {},
+    "Warning": {
+      "comment": "Result of an archive health check"
+    },
+    "Warning: This Mac already has an active %@ license. Activating this key will replace it.": {},
+    "We found your archive and preferences. Nothing changes until you choose.": {},
+    "Webhook URLs are stored only in your macOS login keychain and never written into your Universal Like Button folder.": {},
+    "Webhook revoked (%@). Re-save a valid webhook URL in Settings.": {},
+    "Webpage": {},
+    "Week": {},
+    "Week of %@": {},
+    "Welcome sample": {},
+    "Welcome to Universal Like Button": {},
+    "What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.": {},
+    "What its reactions record is listed here, as each is given on its site.": {},
+    "Whatever is saved from a page of this site is listed here.": {},
+    "Whatever is saved of this kind is listed here, under any reaction.": {},
+    "Width ≥ %@ px": {},
+    "With the browser extension, History keeps your %@ on %@.": {},
+    "With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.": {},
+    "Words": {
+      "comment": "The words to search for"
+    },
+    "Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.": {},
+    "X Likes Archive (like.js)": {
+      "comment": "File format of an archive to import"
+    },
+    "YYYY-MM-DD Reaction - Title": {},
+    "YYYY-MM-DD Title": {},
+    "YYYY-MM/": {
+      "comment": "Folder layout for new saves, short"
+    },
+    "Year-Month (YYYY-MM/)": {
+      "comment": "Folder layout for new saves"
+    },
+    "Yellow": {
+      "comment": "Color name"
+    },
+    "Yesterday": {},
+    "Yesterday, %@": {},
+    "You can also drop an image or Discord custom emoji URL onto the symbol in the list.": {},
+    "You can change any individual setting later in Settings.": {},
+    "Your Button": {},
+    "Your current setup": {},
+    "Your item was saved locally, but the connection dropped after sending. Check %@ in Discord before resending.": {},
+    "Your items could not be moved.": {},
+    "Your items were moved to “%@”, but that folder could not be noted in the settings.": {},
+    "Your macOS login keychain is locked. Unlock your keychain before sending to Discord.": {},
+    "Your saves live as ordinary Finder folders. Try a save right away or adjust system options below.": {},
+    "a browser": {
+      "comment": "Stands in a sentence for the name of a browser"
+    },
+    "a reaction": {
+      "comment": "Stands in a sentence for the name of a reaction"
+    },
+    "arXiv": {
+      "comment": "Kind of thing found in an item’s text"
+    },
+    "clipboard origin off": {},
+    "e.g. 100": {
+      "comment": "Example of a maximum price"
+    },
+    "e.g. architecture, beach, document": {},
+    "github.com, x.com, etc.": {},
+    "hides floating button": {},
+    "indexing is still in progress": {},
+    "keeps existing items and custom folders": {},
+    "macOS Keychain": {},
+    "macOS may ask once to let your browser use this folder, the first time it saves there.": {},
+    "notes clipboard origins": {},
+    "octocat (optional when token is saved)": {
+      "comment": "Example GitHub username, then a note; keep “octocat”"
+    },
+    "opens History as grid": {},
+    "opens History as list": {},
+    "records %lld sites": {},
+    "records 1 site": {},
+    "records all %lld sites": {},
+    "removes %lld empty reactions": {},
+    "removes 1 empty reaction": {},
+    "shows floating button": {},
+    "shows vertical floating button": {},
+    "space": {
+      "comment": "The space bar, as a key cap"
+    },
+    "turns site recording off": {},
+    "“%@” already holds reactions and items.": {},
+    "“%@” holds other files.": {},
+    "“%@” in that folder holds other files too.": {}
+  },
+  "version": "1.0"
+}

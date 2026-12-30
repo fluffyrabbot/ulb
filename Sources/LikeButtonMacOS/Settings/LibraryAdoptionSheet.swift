@@ -12,9 +12,15 @@ import SwiftUI
 /// Guarantees zero writes and zero dotfiles into the selected folder.
 struct LibraryAdoptionSheet: View {
     enum Mode: String, CaseIterable, Identifiable {
-        case entireTree = "Entire folder tree"
-        case selectedProjections = "Selected subfolders & top-level files"
+        case entireTree, selectedProjections
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .entireTree: String(localized: "Entire folder tree", bundle: .module)
+            case .selectedProjections: String(localized: "Selected subfolders & top-level files", bundle: .module)
+            }
+        }
     }
 
     enum BucketTarget: Hashable {
@@ -45,9 +51,9 @@ struct LibraryAdoptionSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Adopt Existing Folder (Read-Only Library)")
+                    Text(String(localized: "Adopt Existing Folder (Read-Only Library)", bundle: .module))
                         .font(.headline)
-                    Text("Universal Like Button writes zero bytes and zero dotfiles into adopted library folders.")
+                    Text(String(localized: "Universal Like Button writes zero bytes and zero dotfiles into adopted library folders.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -60,18 +66,18 @@ struct LibraryAdoptionSheet: View {
             Divider()
 
             Form {
-                Section("Folder to Adopt") {
+                Section(String(localized: "Folder to Adopt", bundle: .module)) {
                     LabeledContent {
-                        Button("Choose Folder…") { chooseFolder() }
-                            .accessibilityLabel("Choose existing folder to adopt as read-only library")
+                        Button(String(localized: "Choose Folder…", bundle: .module)) { chooseFolder() }
+                            .accessibilityLabel(String(localized: "Choose existing folder to adopt as read-only library", bundle: .module))
                     } label: {
-                        Text(selectedDirectory?.lastPathComponent ?? "No folder selected")
+                        Text(selectedDirectory?.lastPathComponent ?? String(localized: "No folder selected", bundle: .module))
                         if let selectedDirectory {
                             Text(verbatim: selectedDirectory.path(percentEncoded: false))
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                         } else {
-                            Text("Pick an existing archive, NAS share, Obsidian vault, or gallery-dl / yt-dlp folder.")
+                            Text(String(localized: "Pick an existing archive, NAS share, Obsidian vault, or gallery-dl / yt-dlp folder.", bundle: .module))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -79,7 +85,7 @@ struct LibraryAdoptionSheet: View {
                     if isScanning {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("Inspecting folder layout (read-only)…")
+                            Text(String(localized: "Inspecting folder layout (read-only)…", bundle: .module))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
@@ -87,34 +93,34 @@ struct LibraryAdoptionSheet: View {
                 }
 
                 if let preview {
-                    Section("Logical Projections") {
-                        Picker("Mount mode", selection: $mode) {
+                    Section(String(localized: "Logical Projections", bundle: .module)) {
+                        Picker(String(localized: "Mount mode", bundle: .module), selection: $mode) {
                             ForEach(Mode.allCases) { option in
-                                Text(option.rawValue).tag(option)
+                                Text(option.title).tag(option)
                             }
                         }
                         .pickerStyle(.segmented)
 
                         if mode == .entireTree {
-                            targetPicker(label: "Show items in", selection: $entireTreeTarget)
+                            targetPicker(label: String(localized: "Show items in", bundle: .module), selection: $entireTreeTarget)
                         } else {
                             if preview.topLevelFileCount > 0 {
                                 HStack {
                                     Toggle(
-                                        "Top-level files only (\(preview.topLevelFileCount))",
+                                        String(localized: "Top-level files only (\(preview.topLevelFileCount))", bundle: .module),
                                         isOn: $includeTopLevelFiles
                                     )
                                     Spacer()
                                     if includeTopLevelFiles {
                                         targetMenu(
-                                            accessibilityLabel: "Destination bucket for top-level files",
+                                            accessibilityLabel: String(localized: "Destination bucket for top-level files", bundle: .module),
                                             selection: $topLevelTarget
                                         )
                                     }
                                 }
                             }
                             if preview.subfolders.isEmpty {
-                                Text("No subfolders found inside this folder.")
+                                Text(String(localized: "No subfolders found inside this folder.", bundle: .module))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             } else {
@@ -137,8 +143,8 @@ struct LibraryAdoptionSheet: View {
                                                 Text(sub.name)
                                                 Text(
                                                     sub.hasNestedSubfolders
-                                                        ? "\(sub.directFileCount) direct files + nested folders"
-                                                        : "\(sub.directFileCount) direct files"
+                                                        ? String(localized: "\(sub.directFileCount) direct files + nested folders", bundle: .module)
+                                                        : String(localized: "\(sub.directFileCount) direct files", bundle: .module)
                                                 )
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
@@ -147,7 +153,7 @@ struct LibraryAdoptionSheet: View {
                                         Spacer()
                                         if selectedSubfolders.contains(sub.name) {
                                             targetMenu(
-                                                accessibilityLabel: "Destination bucket for subfolder \(sub.name)",
+                                                accessibilityLabel: String(localized: "Destination bucket for subfolder \(sub.name)", bundle: .module),
                                                 selection: Binding(
                                                     get: { subfolderTargets[sub.name] ?? .newArchiveBucket },
                                                     set: { subfolderTargets[sub.name] = $0 }
@@ -160,14 +166,14 @@ struct LibraryAdoptionSheet: View {
                         }
                     }
 
-                    Section("Scanning & Privacy Boundaries") {
-                        Stepper("Maximum folder depth: \(maxDepth)", value: $maxDepth, in: 1...16)
-                        Text("Folders deeper than \(maxDepth) levels are reported as truncated rather than silently skipped.")
+                    Section(String(localized: "Scanning & Privacy Boundaries", bundle: .module)) {
+                        Stepper(String(localized: "Maximum folder depth: \(maxDepth)", bundle: .module), value: $maxDepth, in: 1...16)
+                        Text(String(localized: "Folders deeper than \(maxDepth) levels are reported as truncated rather than silently skipped.", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
-                        Toggle("Allow unscoped local MCP (serve-mcp) to read this library", isOn: $allowUnscopedLocalMCP)
-                        Text("Off by default. Existing Context Packs never auto-expand to newly adopted folders.")
+                        Toggle(String(localized: "Allow unscoped local MCP (serve-mcp) to read this library", bundle: .module), isOn: $allowUnscopedLocalMCP)
+                        Text(String(localized: "Off by default. Existing Context Packs never auto-expand to newly adopted folders.", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -186,10 +192,10 @@ struct LibraryAdoptionSheet: View {
             Divider()
 
             HStack {
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(String(localized: "Cancel", bundle: .module), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Adopt Read-Only Library") { adopt() }
+                Button(String(localized: "Adopt Read-Only Library", bundle: .module)) { adopt() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canAdopt)
@@ -217,7 +223,7 @@ struct LibraryAdoptionSheet: View {
 
     private func targetPicker(label: String, selection: Binding<BucketTarget>) -> some View {
         Picker(label, selection: selection) {
-            Text("New Archive-Only Bucket").tag(BucketTarget.newArchiveBucket)
+            Text(String(localized: "New Archive-Only Bucket", bundle: .module)).tag(BucketTarget.newArchiveBucket)
             Divider()
             ForEach(nonExternalReactions) { reaction in
                 Text(reaction.title).tag(BucketTarget.existing(reaction.id))
@@ -227,7 +233,7 @@ struct LibraryAdoptionSheet: View {
 
     private func targetMenu(accessibilityLabel: String, selection: Binding<BucketTarget>) -> some View {
         Picker(accessibilityLabel, selection: selection) {
-            Text("New Archive Bucket").tag(BucketTarget.newArchiveBucket)
+            Text(String(localized: "New Archive Bucket", bundle: .module)).tag(BucketTarget.newArchiveBucket)
             Divider()
             ForEach(nonExternalReactions) { reaction in
                 Text(reaction.title).tag(BucketTarget.existing(reaction.id))
@@ -243,7 +249,7 @@ struct LibraryAdoptionSheet: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Inspect"
+        panel.prompt = String(localized: "Inspect", bundle: .module)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         selectedDirectory = url
         errorMessage = nil
@@ -299,7 +305,7 @@ struct LibraryAdoptionSheet: View {
                     planned.append(PlannedProjection(
                         scope: .topLevelFilesOnly,
                         target: topLevelTarget,
-                        suggestedTitle: "\(preview.rootDirectory.lastPathComponent) Files",
+                        suggestedTitle: String(localized: "\(preview.rootDirectory.lastPathComponent) Files", bundle: .module, comment: "Name suggested for a folder: the files directly in the one named"),
                         label: "Top-level files"
                     ))
                 }
@@ -334,7 +340,7 @@ struct LibraryAdoptionSheet: View {
                 case .newArchiveBucket:
                     let existingTitles = Set(store.reactions().map { $0.title.lowercased() })
                     let base = suggestedTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "Adopted Library"
+                        ? String(localized: "Adopted Library", bundle: .module)
                         : suggestedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     var title = base
                     var suffix = 2

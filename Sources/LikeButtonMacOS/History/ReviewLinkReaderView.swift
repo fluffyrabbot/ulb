@@ -33,7 +33,7 @@ struct ReviewLinkReaderView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if isOfflineSnapshot {
-                    Text("Offline Snapshot")
+                    Text(String(localized: "Offline Snapshot", bundle: .module))
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
@@ -45,20 +45,20 @@ struct ReviewLinkReaderView: View {
                 case .hidden:
                     EmptyView()
                 case .available:
-                    Button("Save Snapshot", action: onSaveSnapshot)
+                    Button(String(localized: "Save Snapshot", bundle: .module), action: onSaveSnapshot)
                         .accessibilityIdentifier("review-save-offline-snapshot")
                 case .saving:
                     ProgressView()
                         .controlSize(.small)
                 case .saved:
-                    Label("Offline Copy Saved", systemImage: "checkmark.circle.fill")
+                    Label(String(localized: "Offline Copy Saved", bundle: .module), systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("review-offline-snapshot-saved")
                 }
-                Button("Copy Text", action: onCopyText)
+                Button(String(localized: "Copy Text", bundle: .module), action: onCopyText)
                 if let onOpenLink {
-                    Button(isOfflineSnapshot ? "Open Original" : "Open Link", action: onOpenLink)
+                    Button(isOfflineSnapshot ? String(localized: "Open Original", bundle: .module) : String(localized: "Open Link", bundle: .module), action: onOpenLink)
                 }
                 Button(alternateToggleTitle, action: onToggleAlternate)
             }
@@ -72,7 +72,7 @@ struct ReviewLinkReaderView: View {
                         blockView(block)
                     }
                     if document.isTruncated {
-                        Text("Showing preview — use Copy Text or Open Link for the full page.")
+                        Text(String(localized: "Showing preview — use Copy Text or Open Link for the full page.", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.top, 8)
@@ -130,7 +130,7 @@ struct ReviewLinkReaderView: View {
             .padding(.vertical, 2)
         case .bullet(let level, let text, _):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("•")
+                Text(verbatim: "•")
                     .foregroundStyle(.secondary)
                 Text(text)
                     .font(.body)

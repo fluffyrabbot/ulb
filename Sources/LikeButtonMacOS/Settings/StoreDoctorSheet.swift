@@ -22,9 +22,9 @@ struct StoreDoctorSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Archive Diagnostics")
+                    Text(String(localized: "Archive Diagnostics", bundle: .module))
                         .font(.headline)
-                    Text("Privacy-safe local health check across folders, mounted libraries, and retries.")
+                    Text(String(localized: "Privacy-safe local health check across folders, mounted libraries, and retries.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -32,7 +32,7 @@ struct StoreDoctorSheet: View {
                 Button {
                     runDiagnostics()
                 } label: {
-                    Label("Re-run", systemImage: "arrow.clockwise")
+                    Label(String(localized: "Re-run", bundle: .module), systemImage: "arrow.clockwise")
                 }
                 .controlSize(.small)
                 .disabled(isRunning)
@@ -45,25 +45,25 @@ struct StoreDoctorSheet: View {
 
             if let report {
                 Form {
-                    Section("Overall Status") {
+                    Section(String(localized: "Overall Status", bundle: .module)) {
                         HStack(spacing: 8) {
                             Image(systemName: iconName(for: report.overallSeverity))
                                 .foregroundStyle(color(for: report.overallSeverity))
                             Text(overallHeadline(for: report.overallSeverity))
                                 .fontWeight(.medium)
                             Spacer()
-                            Text(report.overallSeverity.rawValue.uppercased())
+                            Text(report.overallSeverity.localizedTitle.localizedUppercase)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(color(for: report.overallSeverity))
                         }
-                        LabeledContent("Store ID") {
-                            Text(report.storeIdentity ?? "Not established")
+                        LabeledContent(String(localized: "Store ID", bundle: .module)) {
+                            Text(report.storeIdentity ?? String(localized: "Not established", bundle: .module))
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
                         }
                     }
 
-                    Section("Checks") {
+                    Section(String(localized: "Checks", bundle: .module)) {
                         ForEach(report.checks) { check in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -87,10 +87,7 @@ struct StoreDoctorSheet: View {
                             }
                             .padding(.vertical, 2)
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel(
-                                "\(check.title), \(check.severity.rawValue). \(check.summary)"
-                                    + (check.remediation.map { " Remediation: \($0)" } ?? "")
-                            )
+                            .accessibilityLabel(Self.spokenDescription(of: check))
                         }
                     }
                 }
@@ -98,7 +95,7 @@ struct StoreDoctorSheet: View {
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("Running local archive diagnostics…")
+                    Text(String(localized: "Running local archive diagnostics…", bundle: .module))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -115,12 +112,12 @@ struct StoreDoctorSheet: View {
                         NSPasteboard.general.setString(text, forType: .string)
                         copiedNotice = true
                     } label: {
-                        Label(copiedNotice ? "Copied Privacy-Safe Report" : "Copy Privacy-Safe Report", systemImage: "doc.on.doc")
+                        Label(copiedNotice ? String(localized: "Copied Privacy-Safe Report", bundle: .module) : String(localized: "Copy Privacy-Safe Report", bundle: .module), systemImage: "doc.on.doc")
                     }
                     .controlSize(.small)
                 }
                 Spacer()
-                Button("Done") { dismiss() }
+                Button(String(localized: "Done", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20)
@@ -149,6 +146,12 @@ struct StoreDoctorSheet: View {
         }
     }
 
+    private static func spokenDescription(of check: DoctorCheck) -> String {
+        let result = "\(check.title), \(check.severity.localizedTitle). \(check.summary)"
+        guard let remediation = check.remediation else { return result }
+        return String(localized: "\(result) Remediation: \(remediation)", bundle: .module)
+    }
+
     private func iconName(for severity: DoctorSeverity) -> String {
         switch severity {
         case .ok: "checkmark.seal.fill"
@@ -167,9 +170,9 @@ struct StoreDoctorSheet: View {
 
     private func overallHeadline(for severity: DoctorSeverity) -> String {
         switch severity {
-        case .ok: "All checks passed"
-        case .warning: "Passed with warnings"
-        case .error: "Action required"
+        case .ok: String(localized: "All checks passed", bundle: .module)
+        case .warning: String(localized: "Passed with warnings", bundle: .module)
+        case .error: String(localized: "Action required", bundle: .module)
         }
     }
 }

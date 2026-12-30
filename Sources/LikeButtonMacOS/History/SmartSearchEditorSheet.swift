@@ -31,11 +31,11 @@ struct SmartSearchEditorSheet: View {
     @State private var visualFilter: VisualFilter
 
     private static let recencyOptions: [(label: String, days: Int?)] = [
-        ("Any time", nil),
-        ("Past 24 hours", 1),
-        ("Past 7 days", 7),
-        ("Past 30 days", 30),
-        ("Past 90 days", 90),
+        (String(localized: "Any time", bundle: .module), nil),
+        (String(localized: "Past 24 hours", bundle: .module), 1),
+        (String(localized: "Past 7 days", bundle: .module), 7),
+        (String(localized: "Past 30 days", bundle: .module), 30),
+        (String(localized: "Past 90 days", bundle: .module), 90),
     ]
 
     init(request: SmartSearchEditRequest, history: History) {
@@ -74,7 +74,7 @@ struct SmartSearchEditorSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(request.existingID == nil ? "New Smart Search" : "Edit Smart Search")
+                Text(request.existingID == nil ? String(localized: "New Smart Search", bundle: .module) : String(localized: "Edit Smart Search", bundle: .module))
                     .font(.headline)
                 Spacer()
             }
@@ -83,14 +83,14 @@ struct SmartSearchEditorSheet: View {
             Divider()
             Form {
                 if request.existingID == nil {
-                    Section("Starter Templates") {
+                    Section(String(localized: "Starter Templates", bundle: .module)) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
                                 ForEach(SavedSmartSearch.starterTemplates(reactions: allReactions)) { template in
                                     Button {
                                         applyTemplate(template)
                                     } label: {
-                                        Label(template.name, systemImage: template.symbolName)
+                                        Label(template.localizedTemplateName, systemImage: template.symbolName)
                                             .font(.caption)
                                     }
                                     .buttonStyle(.bordered)
@@ -102,66 +102,66 @@ struct SmartSearchEditorSheet: View {
                     }
                 }
 
-                Section("Identity") {
-                    TextField("Name", text: $name, prompt: Text("Saved This Week"))
-                    Picker("Icon", selection: $symbolName) {
+                Section(String(localized: "Identity", bundle: .module)) {
+                    TextField(String(localized: "Name", bundle: .module), text: $name, prompt: Text(String(localized: "Saved This Week", bundle: .module)))
+                    Picker(String(localized: "Icon", bundle: .module), selection: $symbolName) {
                         ForEach(SavedSmartSearch.availableSymbolNames, id: \.self) { symbol in
                             Label(symbol, systemImage: symbol).tag(symbol)
                         }
                     }
                 }
 
-                Section("Search & Order") {
-                    TextField("Words", text: $searchText, prompt: Text("Optional keywords or topic"))
-                    Picker("Order", selection: $ranking) {
-                        Text("Newest First").tag(QueryRanking.newestFirst)
-                        Text("Best Matches").tag(QueryRanking.relevance)
+                Section(String(localized: "Search & Order", bundle: .module)) {
+                    TextField(String(localized: "Words", bundle: .module, comment: "The words to search for"), text: $searchText, prompt: Text(String(localized: "Optional keywords or topic", bundle: .module)))
+                    Picker(String(localized: "Order", bundle: .module, comment: "How results are sorted"), selection: $ranking) {
+                        Text(String(localized: "Newest First", bundle: .module)).tag(QueryRanking.newestFirst)
+                        Text(String(localized: "Best Matches", bundle: .module)).tag(QueryRanking.relevance)
                     }
                 }
 
-                Section("Filters") {
-                    Picker("Reaction", selection: $reactionIdentifier) {
-                        Text("Any Reaction").tag(Optional<ReactionID>.none)
+                Section(String(localized: "Filters", bundle: .module)) {
+                    Picker(String(localized: "Reaction", bundle: .module), selection: $reactionIdentifier) {
+                        Text(String(localized: "Any Reaction", bundle: .module)).tag(Optional<ReactionID>.none)
                         ForEach(allReactions) { reaction in
                             Text(history.catalog.menuTitle(of: reaction)).tag(Optional(reaction.id))
                         }
                     }
-                    Picker("Kind", selection: $kind) {
-                        Text("Any Kind").tag(Optional<ItemKind>.none)
+                    Picker(String(localized: "Kind", bundle: .module), selection: $kind) {
+                        Text(String(localized: "Any Kind", bundle: .module)).tag(Optional<ItemKind>.none)
                         ForEach(ItemKind.allCases, id: \.self) { itemKind in
                             Label(itemKind.title, systemImage: itemKind.symbolName).tag(Optional(itemKind))
                         }
                     }
-                    TextField("Site", text: $site, prompt: Text("github.com, x.com, etc."))
-                    Picker("Saved", selection: $recentDays) {
+                    TextField(String(localized: "Site", bundle: .module), text: $site, prompt: Text(String(localized: "github.com, x.com, etc.", bundle: .module)))
+                    Picker(String(localized: "Saved", bundle: .module), selection: $recentDays) {
                         ForEach(Self.recencyOptions, id: \.days) { option in
                             Text(option.label).tag(option.days)
                         }
                     }
-                    Picker("Extracted Text", selection: $requiredEnrichmentStage) {
-                        Text("Any").tag(Optional<IndexedTextStage>.none)
-                        Text("Has Image or PDF Text (OCR)").tag(Optional(IndexedTextStage.ocr))
-                        Text("Has Extracted Link Text").tag(Optional(IndexedTextStage.linkMarkdown))
+                    Picker(String(localized: "Extracted Text", bundle: .module), selection: $requiredEnrichmentStage) {
+                        Text(String(localized: "Any", bundle: .module)).tag(Optional<IndexedTextStage>.none)
+                        Text(String(localized: "Has Image or PDF Text (OCR)", bundle: .module)).tag(Optional(IndexedTextStage.ocr))
+                        Text(String(localized: "Has Extracted Link Text", bundle: .module)).tag(Optional(IndexedTextStage.linkMarkdown))
                         if history.features.isMediaTranscriptionAvailable || requiredEnrichmentStage == .transcript {
-                            Text("Has Audio/Video Transcript").tag(Optional(IndexedTextStage.transcript))
+                            Text(String(localized: "Has Audio/Video Transcript", bundle: .module)).tag(Optional(IndexedTextStage.transcript))
                         }
                     }
-                    Toggle("Offline Markdown snapshots only", isOn: $offlineSnapshotsOnly)
-                    Toggle("Products only", isOn: $productsOnly)
+                    Toggle(String(localized: "Offline Markdown snapshots only", bundle: .module), isOn: $offlineSnapshotsOnly)
+                    Toggle(String(localized: "Products only", bundle: .module), isOn: $productsOnly)
                     if productsOnly {
-                        TextField("Maximum Price", text: $maximumPriceText, prompt: Text("e.g. 100"))
+                        TextField(String(localized: "Maximum Price", bundle: .module), text: $maximumPriceText, prompt: Text(String(localized: "e.g. 100", bundle: .module, comment: "Example of a maximum price")))
                     }
                 }
                 if history.features.isVisualIntelligenceAvailable || !visualFilter.isEmpty {
-                    Section("Visual Filters") {
-                        Picker("Aspect Ratio", selection: $visualFilter.aspectRatio) {
-                            Text("Any").tag(Optional<AspectRatioCategory>.none)
+                    Section(String(localized: "Visual Filters", bundle: .module)) {
+                        Picker(String(localized: "Aspect Ratio", bundle: .module), selection: $visualFilter.aspectRatio) {
+                            Text(String(localized: "Any", bundle: .module)).tag(Optional<AspectRatioCategory>.none)
                             ForEach(AspectRatioCategory.allCases, id: \.self) { category in
-                                Text(category.title).tag(Optional(category))
+                                Text(category.localizedTitle).tag(Optional(category))
                             }
                         }
                         TextField(
-                            "Scene Label",
+                            String(localized: "Scene Label", bundle: .module),
                             text: Binding(
                                 get: { visualFilter.sceneLabel ?? "" },
                                 set: {
@@ -169,16 +169,16 @@ struct SmartSearchEditorSheet: View {
                                     visualFilter.sceneLabel = trimmed.isEmpty ? nil : trimmed
                                 }
                             ),
-                            prompt: Text("e.g. architecture, beach, document")
+                            prompt: Text(String(localized: "e.g. architecture, beach, document", bundle: .module))
                         )
                         if let hex = visualFilter.targetColorHex {
                             HStack {
-                                Text("Color")
+                                Text(String(localized: "Color", bundle: .module))
                                 Spacer()
                                 Text(hex)
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
-                                Button("Clear") { visualFilter.targetColorHex = nil }
+                                Button(String(localized: "Clear", bundle: .module)) { visualFilter.targetColorHex = nil }
                                     .controlSize(.small)
                             }
                         }
@@ -189,15 +189,15 @@ struct SmartSearchEditorSheet: View {
             Divider()
             HStack {
                 if let existingID = request.existingID {
-                    Button("Delete", role: .destructive) {
+                    Button(String(localized: "Delete", bundle: .module), role: .destructive) {
                         history.deleteSmartSearch(id: existingID)
                         dismiss()
                     }
                 }
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(String(localized: "Cancel", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save") {
+                Button(String(localized: "Save", bundle: .module)) {
                     let saved = SavedSmartSearch(
                         id: request.existingID ?? request.initialDraft.id,
                         name: name,
@@ -229,7 +229,7 @@ struct SmartSearchEditorSheet: View {
     }
 
     private func applyTemplate(_ template: SavedSmartSearch) {
-        name = template.name
+        name = template.localizedTemplateName
         symbolName = template.symbolName
         searchText = template.searchText
         ranking = template.ranking

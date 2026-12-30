@@ -14,9 +14,9 @@ struct EmptySectionNotice: Equatable {
 
     /// The notice of a history with nothing in it, and of a section no longer known.
     static let ofEverything = EmptySectionNotice(
-        title: "Nothing here yet",
+        title: String(localized: "Nothing here yet", bundle: .module),
         symbolName: "tray",
-        description: "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.",
+        description: String(localized: "Drag an image, a link, a file or text onto the floating button, or put a file into a reaction's folder.", bundle: .module),
         folderReaction: nil
     )
 
@@ -33,14 +33,24 @@ struct EmptySectionNotice: Equatable {
     /// (`StoreSnapshot.unreadableFolders`): which, why, and what to do; nil when none.
     static func unreadable(_ folders: [String: String]) -> String? {
         if let reason = folders[""] {
-            return "The folder your items are kept in could not be read (\(reason)). Check its permissions in Finder, or choose another folder in Settings."
+            return String(localized: "The folder your items are kept in could not be read (\(reason)). Check its permissions in Finder, or choose another folder in Settings.", bundle: .module)
         }
         let named = folders.sorted { $0.key < $1.key }.map { "“\($0.key)” (\($0.value))" }
         switch named.count {
         case 0: return nil
-        case 1: return "\(named[0]) could not be read, so its items are not shown. Check its permissions in Finder."
+        case 1: return String(localized: "\(named[0]) could not be read, so its items are not shown. Check its permissions in Finder.", bundle: .module)
         default:
-            return "\(named.count) folders could not be read, so their items are not shown: \(named.joined(separator: ", ")). Check their permissions in Finder."
+            return String(localized: "\(named.count) folders could not be read, so their items are not shown: \(named.joined(separator: ", ")). Check their permissions in Finder.", bundle: .module)
+        }
+    }
+
+    private static func nothingSaved(of kind: ItemKind) -> String {
+        switch kind {
+        case .images: String(localized: "No images yet", bundle: .module)
+        case .videos: String(localized: "No videos yet", bundle: .module)
+        case .links: String(localized: "No links yet", bundle: .module)
+        case .text: String(localized: "No text yet", bundle: .module)
+        case .files: String(localized: "No other files yet", bundle: .module)
         }
     }
 
@@ -57,7 +67,7 @@ struct EmptySectionNotice: Equatable {
             case .reaction(let identifier):
                 if let reaction = reaction(identifier), let reason = unreadableFolders[reaction.folderName] {
                     self.init(
-                        title: "\(reaction.title) could not be read",
+                        title: String(localized: "\(reaction.title) could not be read", bundle: .module),
                         symbolName: "exclamationmark.lock",
                         description: Self.unreadable([reaction.folderName: reason]) ?? description,
                         folderReaction: reaction
@@ -66,7 +76,7 @@ struct EmptySectionNotice: Equatable {
                 }
             default:
                 // Any other section may hold items of a folder that could not be read.
-                self.init(title: "Some items could not be read", symbolName: "exclamationmark.lock", description: description, folderReaction: nil)
+                self.init(title: String(localized: "Some items could not be read", bundle: .module), symbolName: "exclamationmark.lock", description: description, folderReaction: nil)
                 return
             }
         }
@@ -75,16 +85,16 @@ struct EmptySectionNotice: Equatable {
             self = buttonVisible ? .ofEverything : .withButtonHidden
         case .products:
             self.init(
-                title: "No products yet",
+                title: String(localized: "No products yet", bundle: .module),
                 symbolName: "bag",
-                description: "Products saved from web stores are listed here, under any reaction.",
+                description: String(localized: "Products saved from web stores are listed here, under any reaction.", bundle: .module),
                 folderReaction: nil
             )
         case .incomplete:
             self.init(
-                title: "No incomplete saves",
+                title: String(localized: "No incomplete saves", bundle: .module),
                 symbolName: "checkmark.circle",
-                description: "Captures with missing, expired, or retrying media appear here so nothing fails silently.",
+                description: String(localized: "Captures with missing, expired, or retrying media appear here so nothing fails silently.", bundle: .module),
                 folderReaction: nil
             )
         case .reaction(let identifier):
@@ -95,54 +105,54 @@ struct EmptySectionNotice: Equatable {
             if let external = reaction.externalIdentifier.flatMap(ExternalReaction.init(rawValue:)) {
                 // Given on the site, not here: there is nothing to drag and no folder to fill.
                 self.init(
-                    title: "Nothing under \(reaction.title) yet",
+                    title: String(localized: "Nothing under \(reaction.title) yet", bundle: .module),
                     symbolName: "tray",
-                    description: "\(external.recordTitle) are recorded here from a browser with the extension, unless their record is turned off in the Site Recording pane of Settings.",
+                    description: String(localized: "\(external.localizedRecordTitle) are recorded here from a browser with the extension, unless their record is turned off in the Site Recording pane of Settings.", bundle: .module),
                     folderReaction: nil
                 )
             } else {
                 self.init(
-                    title: "Nothing under \(reaction.title) yet",
+                    title: String(localized: "Nothing under \(reaction.title) yet", bundle: .module),
                     symbolName: "tray",
                     description: buttonVisible
-                        ? "Drag an image, a link, a file or text onto \(reaction.title) on the floating button, or put a file into its folder."
+                        ? String(localized: "Drag an image, a link, a file or text onto \(reaction.title) on the floating button, or put a file into its folder.", bundle: .module)
                         : LocalSave.instruction(buttonVisible: false, reaction: reaction.title),
                     folderReaction: reaction
                 )
             }
         case .group:
             self.init(
-                title: "Nothing in this group yet",
+                title: String(localized: "Nothing in this group yet", bundle: .module),
                 symbolName: "square.stack",
-                description: "What its reactions record is listed here, as each is given on its site.",
+                description: String(localized: "What its reactions record is listed here, as each is given on its site.", bundle: .module),
                 folderReaction: nil
             )
         case .kind(let kind):
             self.init(
-                title: "No \(kind.title.lowercased()) yet",
+                title: Self.nothingSaved(of: kind),
                 symbolName: kind.symbolName,
-                description: "Whatever is saved of this kind is listed here, under any reaction.",
+                description: String(localized: "Whatever is saved of this kind is listed here, under any reaction.", bundle: .module),
                 folderReaction: nil
             )
         case .site(let name):
             self.init(
-                title: "Nothing from \(name)",
+                title: String(localized: "Nothing from \(name)", bundle: .module),
                 symbolName: "globe",
-                description: "Whatever is saved from a page of this site is listed here.",
+                description: String(localized: "Whatever is saved from a page of this site is listed here.", bundle: .module),
                 folderReaction: nil
             )
         case .smartSearch:
             self.init(
-                title: "No matching items",
+                title: String(localized: "No matching items", bundle: .module),
                 symbolName: "magnifyingglass",
-                description: "No saved items match this smart search right now.",
+                description: String(localized: "No saved items match this smart search right now.", bundle: .module),
                 folderReaction: nil
             )
         case .rediscover:
             self.init(
-                title: "Nothing to rediscover yet",
+                title: String(localized: "Nothing to rediscover yet", bundle: .module),
                 symbolName: "sparkles.rectangle.stack",
-                description: "Older high-signal saves from prior months appear here once your archive matures.",
+                description: String(localized: "Older high-signal saves from prior months appear here once your archive matures.", bundle: .module),
                 folderReaction: nil
             )
         }

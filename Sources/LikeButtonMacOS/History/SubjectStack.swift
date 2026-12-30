@@ -28,9 +28,9 @@ struct SubjectStack: Sendable, Equatable {
     /// What the stack holds, for where a cell says so: "4 files", "Saved 2 times",
     /// "5 files in 2 saves".
     var summary: String {
-        if saveCount == 1 { return "\(items.count) files" }
-        if saveCount == items.count { return "Saved \(saveCount) times" }
-        return "\(items.count) files in \(saveCount) saves"
+        if saveCount == 1 { return String(localized: "\(items.count) files", bundle: .module) }
+        if saveCount == items.count { return String(localized: "Saved \(saveCount) times", bundle: .module) }
+        return String(localized: "\(items.count) files in \(saveCount) saves", bundle: .module)
     }
 
     private struct Save: Hashable {

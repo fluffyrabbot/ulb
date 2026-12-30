@@ -28,7 +28,7 @@ struct ReactionCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("MY LIKE BUTTON")
+            Text(verbatim: "MY LIKE BUTTON")
                 .font(.system(size: 12, weight: .semibold))
                 .tracking(1.4)
                 .foregroundStyle(Self.faint)
@@ -47,7 +47,7 @@ struct ReactionCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack {
-                Text("Universal Like Button")
+                Text(verbatim: "Universal Like Button")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Self.ink)
                 Spacer()
@@ -77,7 +77,7 @@ struct ReactionCardView: View {
             }
             if set.customCount > 0 {
                 cell(name: "by hand", width: width) {
-                    Text("+\(set.customCount)")
+                    Text(verbatim: "+\(set.customCount)")
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
                         .foregroundStyle(Self.faint)
                         .frame(width: 34, height: 34)

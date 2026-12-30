@@ -15,15 +15,15 @@ enum DiscordWebhookKeychainError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .notFound:
-            "The Discord webhook secret is missing from your macOS login keychain. Re-enter the webhook URL in Settings."
+            String(localized: "The Discord webhook secret is missing from your macOS login keychain. Re-enter the webhook URL in Settings.", bundle: .module)
         case .accessDenied:
-            "Keychain access to the Discord webhook was denied (or the app signing identity changed after an ad-hoc rebuild). Re-save the webhook URL in Settings."
+            String(localized: "Keychain access to the Discord webhook was denied (or the app signing identity changed after an ad-hoc rebuild). Re-save the webhook URL in Settings.", bundle: .module)
         case .interactionNotAllowed:
-            "Your macOS login keychain is locked. Unlock your keychain before sending to Discord."
+            String(localized: "Your macOS login keychain is locked. Unlock your keychain before sending to Discord.", bundle: .module)
         case .invalidStoredURL:
-            "The stored Discord webhook URL in Keychain is invalid. Re-enter it in Settings."
+            String(localized: "The stored Discord webhook URL in Keychain is invalid. Re-enter it in Settings.", bundle: .module)
         case .osStatus(let status):
-            "Keychain operation failed with status \(status)."
+            String(localized: "Keychain operation failed with status \(String(status)).", bundle: .module)
         }
     }
 }

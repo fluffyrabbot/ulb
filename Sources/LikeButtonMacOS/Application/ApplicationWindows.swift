@@ -37,20 +37,20 @@ final class ApplicationWindows {
         let alert = NSAlert()
         alert.alertStyle = .warning
         if outcome.report.hasDeliveryUnknown {
-            alert.messageText = "Discord delivery status is unknown for \(outcome.destination.name)."
-            alert.informativeText = "Your item was saved locally, but the connection dropped after sending. Check \(outcome.destination.name) in Discord before resending."
-            if outcome.report.hasUnsent { alert.addButton(withTitle: "Retry Unsent") }
-            alert.addButton(withTitle: "Dismiss")
+            alert.messageText = String(localized: "Discord delivery status is unknown for \(outcome.destination.name).", bundle: .module)
+            alert.informativeText = String(localized: "Your item was saved locally, but the connection dropped after sending. Check \(outcome.destination.name) in Discord before resending.", bundle: .module)
+            if outcome.report.hasUnsent { alert.addButton(withTitle: String(localized: "Retry Unsent", bundle: .module)) }
+            alert.addButton(withTitle: String(localized: "Dismiss", bundle: .module))
             if alert.runModal() == .alertFirstButtonReturn, outcome.report.hasUnsent { retry() }
         } else {
             let reason = outcome.report.entries.first(where: {
                 if case .unsent = $0.status { return true }
                 return false
-            })?.status.detailText ?? "The Discord webhook rejected the upload."
-            alert.messageText = "Saved locally, but could not send to \(outcome.destination.name)."
-            alert.informativeText = "\(reason)\n\nYour local file in \(outcome.reaction.title) was not changed."
-            alert.addButton(withTitle: "Retry")
-            alert.addButton(withTitle: "Dismiss")
+            })?.status.detailText ?? String(localized: "The Discord webhook rejected the upload.", bundle: .module)
+            alert.messageText = String(localized: "Saved locally, but could not send to \(outcome.destination.name).", bundle: .module)
+            alert.informativeText = String(localized: "\(reason)\n\nYour local file in \(outcome.reaction.title) was not changed.", bundle: .module)
+            alert.addButton(withTitle: String(localized: "Retry", bundle: .module))
+            alert.addButton(withTitle: String(localized: "Dismiss", bundle: .module))
             if alert.runModal() == .alertFirstButtonReturn {
                 retry()
             }
@@ -318,16 +318,16 @@ final class ApplicationWindows {
                     guard let self else { throw CocoaError(.userCancelled) }
                     guard let reaction = self.parts.catalog.buttonReactions.first else {
                         throw CocoaError(.fileNoSuchFile, userInfo: [
-                            NSLocalizedDescriptionKey: "Choose a setup or add a reaction before saving a sample item."
+                            NSLocalizedDescriptionKey: String(localized: "Choose a setup or add a reaction before saving a sample item.", bundle: .module)
                         ])
                     }
-                    let sampleText = """
+                    let sampleText = String(localized: """
                     This is a sample item saved by Universal Like Button.
 
                     It is an ordinary file in your archive folder — open it, move it, back it up, or drag it to the Trash whenever you like.
-                    """
+                    """, bundle: .module)
                     let item = try self.parts.store.save(
-                        Capture(content: .text(sampleText), title: "Welcome sample"),
+                        Capture(content: .text(sampleText), title: String(localized: "Welcome sample", bundle: .module)),
                         reaction: reaction,
                         method: .drop
                     )
@@ -377,8 +377,8 @@ final class ApplicationWindows {
         let license = parts.features.capabilities.license
         guard parts.features.isLicenseConfigured else {
             _ = presentLicensePrompt(.unconfigured(
-                title: "License keys are not used in this build.",
-                message: "This open-source build does not use license keys. Download Universal Like Button from memorysynchub.com to activate Pro."
+                title: String(localized: "License keys are not used in this build.", bundle: .module),
+                message: String(localized: "This open-source build does not use license keys. Download Universal Like Button from memorysynchub.com to activate Pro.", bundle: .module)
             ))
             return false
         }
@@ -388,7 +388,7 @@ final class ApplicationWindows {
             previewStatus = try license.preview(key: key)
         } catch {
             _ = presentLicensePrompt(.previewFailed(
-                title: "The license key could not be verified.",
+                title: String(localized: "The license key could not be verified.", bundle: .module),
                 message: error.localizedDescription
             ))
             return false
@@ -396,8 +396,8 @@ final class ApplicationWindows {
 
         guard case .licensed(let edition, let email) = previewStatus else {
             _ = presentLicensePrompt(.previewFailed(
-                title: "The license key could not be verified.",
-                message: "This license key does not unlock a Pro edition."
+                title: String(localized: "The license key could not be verified.", bundle: .module),
+                message: String(localized: "This license key does not unlock a Pro edition.", bundle: .module)
             ))
             return false
         }
@@ -405,9 +405,9 @@ final class ApplicationWindows {
         let isOverwritingExistingLicense: Bool
         var details: [String] = []
         if let email, !email.isEmpty {
-            details.append("Edition: \(edition)\nLicensed to: \(email)")
+            details.append(String(localized: "Edition: \(edition)\nLicensed to: \(email)", bundle: .module))
         } else {
-            details.append("Edition: \(edition)")
+            details.append(String(localized: "Edition: \(edition)", bundle: .module))
         }
         if case .licensed(let existingEdition, let existingEmail) = parts.features.licenseStatus {
             isOverwritingExistingLicense = true
@@ -416,7 +416,7 @@ final class ApplicationWindows {
             } else {
                 existingEdition
             }
-            details.append("Warning: This Mac already has an active \(existingLabel) license. Activating this key will replace it.")
+            details.append(String(localized: "Warning: This Mac already has an active \(existingLabel) license. Activating this key will replace it.", bundle: .module))
         } else {
             isOverwritingExistingLicense = false
         }
@@ -425,9 +425,9 @@ final class ApplicationWindows {
             edition: edition,
             email: email,
             isOverwritingExistingLicense: isOverwritingExistingLicense,
-            title: isOverwritingExistingLicense ? "Replace active Pro license?" : "Activate Pro license?",
+            title: isOverwritingExistingLicense ? String(localized: "Replace active Pro license?", bundle: .module) : String(localized: "Activate Pro license?", bundle: .module),
             message: details.joined(separator: "\n\n"),
-            confirmButtonTitle: isOverwritingExistingLicense ? "Replace License" : "Activate License"
+            confirmButtonTitle: isOverwritingExistingLicense ? String(localized: "Replace License", bundle: .module) : String(localized: "Activate License", bundle: .module)
         ))
         guard confirmed else { return false }
 
@@ -435,7 +435,7 @@ final class ApplicationWindows {
             try license.activate(key: key)
         } catch {
             _ = presentLicensePrompt(.activationFailed(
-                title: "The license could not be activated.",
+                title: String(localized: "The license could not be activated.", bundle: .module),
                 message: error.localizedDescription
             ))
             return false
@@ -471,18 +471,18 @@ enum LicensePrompt: Equatable {
             alert.alertStyle = .informational
             alert.messageText = title
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: String(localized: "OK", bundle: .module))
         case .previewFailed(let title, let message), .activationFailed(let title, let message):
             alert.alertStyle = .warning
             alert.messageText = title
             alert.informativeText = message
-            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: String(localized: "OK", bundle: .module))
         case .confirmActivation(_, _, let isOverwriting, let title, let message, let confirmButtonTitle):
             alert.alertStyle = isOverwriting ? .warning : .informational
             alert.messageText = title
             alert.informativeText = message
             alert.addButton(withTitle: confirmButtonTitle)
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         }
         return alert
     }

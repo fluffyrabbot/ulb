@@ -8,7 +8,7 @@ import SwiftUI
 /// The window shown at the first launch, and again from the menu or Settings, broken into
 /// three compact steps: starting setup, browser & site recording, and archive/system/first save.
 final class GettingStartedWindow: NSWindow {
-    static let menuTitle = "Getting Started…"
+    static let menuTitle = String(localized: "Getting Started…", bundle: .module)
     let state: GettingStartedState
 
     /// - Parameter chooseReactions: edits individual reactions in Settings.
@@ -39,7 +39,7 @@ final class GettingStartedWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Getting Started"
+        title = String(localized: "Getting Started", bundle: .module)
         isReleasedWhenClosed = false
         let view = GettingStartedView(
             catalog: catalog,
@@ -90,7 +90,7 @@ struct GettingStartedView: View {
     let done: () -> Void
 
     /// What the window says the application is for, under its name.
-    static let summary = "Everything you like, kept as ordinary files you own."
+    static let summary = String(localized: "Everything you like, kept as ordinary files you own.", bundle: .module)
 
     /// Keep the multi-step window compact and well inside any laptop display.
     static func contentHeight(visibleHeight: CGFloat) -> CGFloat {
@@ -137,7 +137,7 @@ struct GettingStartedView: View {
                     state.page = page
                 } label: {
                     HStack(spacing: 6) {
-                        Text("\(page.stepNumber)")
+                        Text(page.stepNumber, format: .number)
                             .font(.caption.weight(.semibold))
                             .monospacedDigit()
                             .frame(width: 18, height: 18)
@@ -153,7 +153,7 @@ struct GettingStartedView: View {
                             Circle()
                                 .fill(Color.accentColor)
                                 .frame(width: 6, height: 6)
-                                .accessibilityLabel("Recording notice pending")
+                                .accessibilityLabel(String(localized: "Recording notice pending", bundle: .module))
                         }
                     }
                     .padding(.horizontal, 10)
@@ -165,7 +165,7 @@ struct GettingStartedView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Step \(page.stepNumber): \(page.title)")
+                .accessibilityLabel(String(localized: "Step \(page.stepNumber): \(page.title)", bundle: .module))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
 
                 if index + 1 < GettingStartedPage.allCases.count {
@@ -205,10 +205,10 @@ struct GettingStartedView: View {
                     .frame(width: 36, height: 36)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(state.isReturningUser ? "Your current setup" : "Welcome to Universal Like Button")
+                    Text(state.isReturningUser ? String(localized: "Your current setup", bundle: .module) : String(localized: "Welcome to Universal Like Button", bundle: .module))
                         .font(.title3.weight(.semibold))
                     Text(state.isReturningUser
-                         ? "We found your archive and preferences. Nothing changes until you choose."
+                         ? String(localized: "We found your archive and preferences. Nothing changes until you choose.", bundle: .module)
                          : Self.summary)
                         .font(.callout)
                         .foregroundStyle(.secondary)
@@ -230,25 +230,25 @@ struct GettingStartedView: View {
     private var browserPage: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Browser & Site Recording")
+                Text(String(localized: "Browser & Site Recording", bundle: .module))
                     .font(.title3.weight(.semibold))
-                Text("Connect Safari or Chromium, and choose whether reactions you give on sites are archived automatically.")
+                Text(String(localized: "Connect Safari or Chromium, and choose whether reactions you give on sites are archived automatically.", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            SetupCard(title: "Connect Safari (recommended)") {
+            SetupCard(title: String(localized: "Connect Safari (recommended)", bundle: .module)) {
                 BrowserConnectionView(connection: connection, showsAdvancedControls: false)
                 if emphasis == .shoppingWishlists {
-                    Text("With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.")
+                    Text(String(localized: "With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.", bundle: .module))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 if let showSettings {
                     HStack {
                         Spacer()
-                        Button("Browser Settings…") { showSettings(.browser) }
+                        Button(String(localized: "Browser Settings…", bundle: .module)) { showSettings(.browser) }
                             .controlSize(.small)
                             .disabled(state.pendingProfile != nil)
                     }
@@ -261,7 +261,7 @@ struct GettingStartedView: View {
                 if let showSettings {
                     HStack {
                         Spacer()
-                        Button("Site Recording Settings…") { showSettings(.recording) }
+                        Button(String(localized: "Site Recording Settings…", bundle: .module)) { showSettings(.recording) }
                             .controlSize(.small)
                             .disabled(state.pendingProfile != nil)
                     }
@@ -277,9 +277,9 @@ struct GettingStartedView: View {
         let offeredPermissions = permissions.filter(\.isOffered)
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Archive & First Save")
+                Text(String(localized: "Archive & First Save", bundle: .module))
                     .font(.title3.weight(.semibold))
-                Text("Your saves live as ordinary Finder folders. Try a save right away or adjust system options below.")
+                Text(String(localized: "Your saves live as ordinary Finder folders. Try a save right away or adjust system options below.", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -299,11 +299,11 @@ struct GettingStartedView: View {
         let visible = recording.preferences.isButtonVisible
         let hasReactions = !catalog.countsLoaded || !catalog.reactions.isEmpty
         return SetupCard(
-            title: visible ? "Save a file" : "Save from the clipboard",
+            title: visible ? String(localized: "Save a file", bundle: .module) : String(localized: "Save from the clipboard", bundle: .module),
             systemImage: visible ? "hand.draw" : "doc.on.clipboard"
         ) {
             Text(!hasReactions
-                 ? "Choose a setup or edit your reactions before saving."
+                 ? String(localized: "Choose a setup or edit your reactions before saving.", bundle: .module)
                  : LocalSave.instruction(buttonVisible: visible))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -311,7 +311,7 @@ struct GettingStartedView: View {
             if let confirmation = state.savedSample {
                 VStack(alignment: .leading, spacing: 6) {
                     Label {
-                        Text("Saved “\(confirmation.fileName)” to \(confirmation.reactionTitle)/")
+                        Text(String(localized: "Saved “\(confirmation.fileName)” to \(confirmation.reactionTitle)/", bundle: .module))
                             .font(.callout.weight(.medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -325,7 +325,7 @@ struct GettingStartedView: View {
                         }
                         .disabled(storeLocation.isMoving)
                         if let showHistory {
-                            Button("Open History", action: showHistory)
+                            Button(String(localized: "Open History", bundle: .module), action: showHistory)
                         }
                     }
                     .controlSize(.small)
@@ -340,7 +340,7 @@ struct GettingStartedView: View {
             } else {
                 HStack(spacing: 8) {
                     if state.saveSampleItemHandler != nil {
-                        Button("Save a Sample Item") {
+                        Button(String(localized: "Save a Sample Item", bundle: .module)) {
                             state.saveSampleItem()
                         }
                         .disabled(!hasReactions || state.pendingProfile != nil || storeLocation.isMoving)
@@ -369,15 +369,15 @@ struct GettingStartedView: View {
                 .foregroundStyle(.secondary)
             switch emphasis {
             case .browserAndImport:
-                Text("Import bookmarks, likes or stars from an exported file.")
+                Text(String(localized: "Import bookmarks, likes or stars from an exported file.", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             case .clipboardAndReview:
-                Text("In History, press Command-R to review the items you saved.")
+                Text(String(localized: "In History, press Command-R to review the items you saved.", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             case .visualCapture:
-                Text("In History, group images by site to see where you found them.")
+                Text(String(localized: "In History, group images by site to see where you found them.", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             default:
@@ -385,7 +385,7 @@ struct GettingStartedView: View {
             }
             if let showSettings {
                 HStack(spacing: 8) {
-                    Button("General Settings…") { showSettings(.general) }
+                    Button(String(localized: "General Settings…", bundle: .module)) { showSettings(.general) }
                     Button(SettingsPane.archive.title + "…") { showSettings(.archive) }
                 }
                 .controlSize(.small)
@@ -395,7 +395,7 @@ struct GettingStartedView: View {
     }
 
     private func systemCard(offeredPermissions: [SettingsPermissionController]) -> some View {
-        SetupCard(title: "System (optional)", systemImage: "gearshape") {
+        SetupCard(title: String(localized: "System (optional)", bundle: .module), systemImage: "gearshape") {
             LoginItemControls(loginItem: loginItem)
             ForEach(offeredPermissions, id: \.permission.id) { permission in
                 Divider()
@@ -414,7 +414,7 @@ struct GettingStartedView: View {
             switch permission.standing {
             case .granted:
                 Label {
-                    Text("Allowed")
+                    Text(String(localized: "Allowed", bundle: .module))
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.green)
                 }
@@ -429,10 +429,10 @@ struct GettingStartedView: View {
                 Text(permission.instruction)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("Open System Settings") { permission.openSystemSettings() }
+                Button(String(localized: "Open System Settings", bundle: .module)) { permission.openSystemSettings() }
                     .controlSize(.small)
             case .restricted:
-                Text("This Mac’s configuration does not allow it.")
+                Text(String(localized: "This Mac’s configuration does not allow it.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -444,7 +444,7 @@ struct GettingStartedView: View {
     private var footerBar: some View {
         HStack(spacing: 10) {
             if state.page.previous != nil {
-                Button("Back") {
+                Button(String(localized: "Back", bundle: .module, comment: "Go back")) {
                     if let previous = state.page.previous {
                         state.page = previous
                     }
@@ -453,10 +453,10 @@ struct GettingStartedView: View {
             Spacer()
             if state.page.next != nil {
                 // Done only closes the window. A recording choice is separate.
-                Button("Done", action: done)
+                Button(String(localized: "Done", bundle: .module), action: done)
                     .disabled(state.pendingProfile != nil)
             }
-            Button(state.page.next != nil ? "Continue" : "Done") {
+            Button(state.page.next != nil ? String(localized: "Continue", bundle: .module) : String(localized: "Done", bundle: .module)) {
                 if let next = state.page.next {
                     state.page = next
                 } else {

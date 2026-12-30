@@ -22,7 +22,7 @@ enum HistoryActions {
     /// when that is more than the cells chosen.
     static func moveToTrashTitle(of items: [Item], in history: History) -> String {
         let fileCount = history.removableItems(for: items).count
-        return fileCount > items.count ? "Move \(fileCount) Files to Trash" : "Move to Trash"
+        return fileCount > items.count ? String(localized: "Move \(fileCount) Files to Trash", bundle: .module) : String(localized: "Move to Trash", bundle: .module)
     }
 
     static func moveToTrash(_ items: [Item], in history: History) {
@@ -146,39 +146,39 @@ struct ItemInteraction: ViewModifier {
 
     @ViewBuilder private var menu: some View {
         let targets = history.targets(of: item)
-        Button("Open") { HistoryActions.open(targets, in: history) }
-        Button("Quick Look") {
+        Button(String(localized: "Open", bundle: .module)) { HistoryActions.open(targets, in: history) }
+        Button(String(localized: "Quick Look", bundle: .module)) {
             if !history.selection.contains(item.id) { history.select(item.id) }
             history.desktop.toggleQuickLook()
         }
-        Button("Show in Finder") { HistoryActions.showInFinder(targets, in: history) }
-        Button("Review from Here") { history.beginReview(at: item) }
+        Button(String(localized: "Show in Finder", bundle: .module)) { HistoryActions.showInFinder(targets, in: history) }
+        Button(String(localized: "Review from Here", bundle: .module)) { history.beginReview(at: item) }
         if targets.count == 1 {
-            Button("Inspect") {
+            Button(String(localized: "Inspect", bundle: .module)) {
                 if !history.selection.contains(item.id) { history.select(item.id) }
                 history.inspectorScrollTarget = nil
                 history.isInspecting = true
             }
             if history.features.isSemanticSearchAvailable {
-                Button("Find Related") {
+                Button(String(localized: "Find Related", bundle: .module)) {
                     if !history.selection.contains(item.id) { history.select(item.id) }
                     history.inspectorScrollTarget = ItemInspectorView.relatedSectionID
                     history.isInspecting = true
                 }
             }
             if !history.nearDuplicateItemIDs(for: item.id).isEmpty {
-                Button("Compare Near Duplicates…") {
+                Button(String(localized: "Compare Near Duplicates…", bundle: .module)) {
                     history.beginDuplicateComparison(for: item)
                 }
             }
             if let source = item.provenance.sourceURL {
-                Button("Open Source Address") { history.desktop.openURL(source) }
+                Button(String(localized: "Open Source Address", bundle: .module)) { history.desktop.openURL(source) }
             }
             if let page = item.provenance.pageURL {
-                Button("Open Page") { history.desktop.openURL(page) }
+                Button(String(localized: "Open Page", bundle: .module)) { history.desktop.openURL(page) }
             }
             if let ocrText = history.enrichment.ocrText(for: item.id), !ocrText.isEmpty {
-                Button("Copy Text in Image") {
+                Button(String(localized: "Copy Text in Image", bundle: .module)) {
                     HistoryActions.copyText(ocrText)
                 }
             }
@@ -190,17 +190,17 @@ struct ItemInteraction: ViewModifier {
                    store: history.store,
                    enrichment: history.enrichment
                ) {
-                Button("Copy as Markdown") {
+                Button(String(localized: "Copy as Markdown", bundle: .module)) {
                     HistoryActions.copyText(markdown)
                 }
             }
             if case .link = item.payload, history.features.isLinkSnapshottingAvailable {
                 if let snapshot = history.offlineSnapshot(for: item) {
-                    Button("Show Offline Snapshot") {
+                    Button(String(localized: "Show Offline Snapshot", bundle: .module)) {
                         history.revealItem(snapshot.id)
                     }
                 } else {
-                    Button("Save Offline Snapshot") {
+                    Button(String(localized: "Save Offline Snapshot", bundle: .module)) {
                         Task { @MainActor in
                             await history.saveOfflineSnapshotPresentingErrors(of: item)
                         }
@@ -209,20 +209,20 @@ struct ItemInteraction: ViewModifier {
             }
         }
         if targets.count == 1 {
-            Button("Copy for Discord") {
+            Button(String(localized: "Copy for Discord", bundle: .module)) {
                 let digest = HistoryActions.discordDigest(for: targets, in: history)
                 HistoryActions.copyDiscordDigestPart(digest)
             }
         } else {
             let discordDigest = HistoryActions.discordDigest(for: targets, in: history)
             if discordDigest.parts.count == 1 {
-                Button("Copy Selection for Discord") {
+                Button(String(localized: "Copy Selection for Discord", bundle: .module)) {
                     HistoryActions.copyDiscordDigestPart(discordDigest)
                 }
             } else if discordDigest.parts.count > 1 {
-                Menu("Copy Selection for Discord") {
+                Menu(String(localized: "Copy Selection for Discord", bundle: .module)) {
                     ForEach(Array(discordDigest.parts.enumerated()), id: \.offset) { index, _ in
-                        Button("Copy Part \(index + 1) of \(discordDigest.parts.count)") {
+                        Button(String(localized: "Copy Part \(index + 1) of \(discordDigest.parts.count)", bundle: .module)) {
                             HistoryActions.copyDiscordDigestPart(discordDigest, partIndex: index)
                         }
                     }
@@ -230,11 +230,11 @@ struct ItemInteraction: ViewModifier {
             }
         }
         if history.webhooks != nil {
-            Button("Send to Discord…") {
+            Button(String(localized: "Send to Discord…", bundle: .module)) {
                 history.beginDiscordSend(for: targets)
             }
             if targets.count > 1 {
-                Button("Send Selection as Discord Digest…") {
+                Button(String(localized: "Send Selection as Discord Digest…", bundle: .module)) {
                     history.beginDiscordDigestSend(for: targets)
                 }
             }
@@ -242,7 +242,7 @@ struct ItemInteraction: ViewModifier {
         Divider()
         // External reaction records and read-only library items are copied, leaving originals untouched.
         let copyOnly = targets.allSatisfy { history.isRecord($0) || !history.canDelete($0) }
-        Menu(copyOnly ? "Copy To" : "Move To") {
+        Menu(copyOnly ? String(localized: "Copy To", bundle: .module) : String(localized: "Move To", bundle: .module)) {
             ForEach(history.reactions) { reaction in
                 Button {
                     HistoryActions.move(targets, to: reaction, in: history)

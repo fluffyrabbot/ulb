@@ -111,21 +111,21 @@ extension History {
             } else if let entityVal = activeEntityFilter?.value {
                 suggestedName = String(entityVal.prefix(40))
             } else if let entityKind = activeEntityFilter?.kind {
-                suggestedName = "\(entityKind.title) Items"
+                suggestedName = String(localized: "\(entityKind.localizedTitle) Items", bundle: .module)
             } else if let scene = activeVisualFilter?.sceneLabel {
                 suggestedName = scene.capitalized
             } else if let aspect = activeVisualFilter?.aspectRatio {
-                suggestedName = "\(aspect.title) Images"
+                suggestedName = String(localized: "\(aspect.localizedTitle) Images", bundle: .module)
             } else if let hex = activeVisualFilter?.targetColorHex {
-                suggestedName = "Color \(hex)"
+                suggestedName = String(localized: "Color \(hex)", bundle: .module)
             } else if let site {
                 suggestedName = site
             } else if let kind {
                 suggestedName = kind.title
             } else if productsOnly {
-                suggestedName = "Products"
+                suggestedName = String(localized: "Products", bundle: .module)
             } else {
-                suggestedName = "Saved Search"
+                suggestedName = String(localized: "Saved Search", bundle: .module)
             }
             draft = SavedSmartSearch(
                 name: suggestedName,

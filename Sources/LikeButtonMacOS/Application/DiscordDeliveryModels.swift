@@ -13,11 +13,11 @@ enum DiscordWebhookControllerError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .emptyName:
-            "Enter a name for the Discord destination."
+            String(localized: "Enter a name for the Discord destination.", bundle: .module)
         case .invalidWebhookURL:
-            "Enter a valid Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>, with optional ?thread_id=<id>)."
+            String(localized: "Enter a valid Discord webhook URL (https://discord.com/api/webhooks/<id>/<token>, with optional ?thread_id=<id>).", bundle: .module)
         case .destinationNotFound:
-            "The selected Discord destination no longer exists."
+            String(localized: "The selected Discord destination no longer exists.", bundle: .module)
         }
     }
 }
@@ -30,20 +30,20 @@ enum DiscordSendItemStatus: Equatable, Sendable {
 
     var badgeTitle: String {
         switch self {
-        case .confirmed: "Confirmed"
-        case .unsent: "Unsent"
-        case .deliveryUnknown: "Delivery Unknown"
+        case .confirmed: String(localized: "Confirmed", bundle: .module)
+        case .unsent: String(localized: "Unsent", bundle: .module)
+        case .deliveryUnknown: String(localized: "Delivery Unknown", bundle: .module)
         }
     }
 
     var detailText: String {
         switch self {
         case .confirmed(let messageID):
-            "Message \(messageID)"
+            String(localized: "Message \(messageID)", bundle: .module)
         case .unsent(let reason):
             reason
         case .deliveryUnknown(let reason):
-            "\(reason) Check the Discord channel before resending."
+            String(localized: "\(reason) Check the Discord channel before resending.", bundle: .module)
         }
     }
 }
@@ -113,7 +113,7 @@ final class DiscordDeliveryOperation {
             case .items(let items, _):
                 items.map { .init(id: $0.id.rawValue, label: History.title(of: $0), status: status) }
             case .digest(_, let number, let total):
-                [.init(id: "part-\(number)", label: total == 1 ? "Sitting Digest" : "Part \(number) of \(total)", status: status)]
+                [.init(id: "part-\(number)", label: total == 1 ? String(localized: "Sitting Digest", bundle: .module) : String(localized: "Part \(number) of \(total)", bundle: .module), status: status)]
             }
         }
     }

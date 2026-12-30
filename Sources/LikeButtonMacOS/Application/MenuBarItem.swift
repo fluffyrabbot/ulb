@@ -5,15 +5,16 @@ import LikeButtonCore
 
 /// Local saving uses the same commands with or without an extension.
 enum LocalSave {
-    static let historyTitle = "Show History"
-    static let clipboardTitle = "Save Clipboard As"
-    static let showButtonTitle = "Show Button"
+    static let historyTitle = String(localized: "Show History", bundle: .module)
+    static let clipboardTitle = String(localized: "Save Clipboard As", bundle: .module)
+    static let showButtonTitle = String(localized: "Show Button", bundle: .module)
 
     static func instruction(buttonVisible: Bool, reaction: String? = nil) -> String {
+        let reaction = reaction ?? String(localized: "a reaction", bundle: .module, comment: "Stands in a sentence for the name of a reaction")
         if buttonVisible {
-            return "Drop a file onto \(reaction ?? "a reaction") on the floating button. In History, right-click the item and choose Show in Finder."
+            return String(localized: "Drop a file onto \(reaction) on the floating button. In History, right-click the item and choose Show in Finder.", bundle: .module)
         }
-        return "Copy text. Click the thumbs-up in the menu bar and choose \(clipboardTitle), then \(reaction ?? "a reaction")."
+        return String(localized: "Copy text. Click the thumbs-up in the menu bar and choose \(clipboardTitle), then \(reaction).", bundle: .module)
     }
 }
 
@@ -61,13 +62,13 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.delegate = self
         menu.addItem(withTitle: LocalSave.historyTitle, action: #selector(showHistory), keyEquivalent: "").target = self
 
-        let activityItem = NSMenuItem(title: "Capture Activity…", action: #selector(showIncompleteSaves), keyEquivalent: "")
+        let activityItem = NSMenuItem(title: String(localized: "Capture Activity…", bundle: .module), action: #selector(showIncompleteSaves), keyEquivalent: "")
         activityItem.target = self
         activityItem.isHidden = true
         menu.addItem(activityItem)
         captureActivityItem = activityItem
 
-        let vaultsItem = NSMenuItem(title: "Switch Vault", action: nil, keyEquivalent: "")
+        let vaultsItem = NSMenuItem(title: String(localized: "Switch Vault", bundle: .module), action: nil, keyEquivalent: "")
         vaultsItem.submenu = vaultsMenu
         vaultsItem.isHidden = !parts.features.isContextPacksAvailable
         menu.addItem(vaultsItem)
@@ -79,7 +80,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(clipboardItem)
         fillClipboardMenu()
 
-        let visibilityItem = NSMenuItem(title: "Hide Button", action: #selector(togglePanel), keyEquivalent: "")
+        let visibilityItem = NSMenuItem(title: String(localized: "Hide Button", bundle: .module), action: #selector(togglePanel), keyEquivalent: "")
         visibilityItem.target = self
         menu.addItem(visibilityItem)
         buttonVisibilityItem = visibilityItem
@@ -89,17 +90,17 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(recordingItem)
         self.recordingItem = recordingItem
 
-        menu.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        menu.addItem(withTitle: String(localized: "Settings…", bundle: .module), action: #selector(showSettings), keyEquivalent: ",").target = self
         menu.addItem(withTitle: GettingStartedWindow.menuTitle, action: #selector(showGettingStarted), keyEquivalent: "").target = self
 
-        let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        let updateItem = NSMenuItem(title: String(localized: "Check for Updates…", bundle: .module), action: #selector(checkForUpdates), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
         checkForUpdatesItem = updateItem
 
-        menu.addItem(withTitle: "About Universal Like Button", action: #selector(showAbout), keyEquivalent: "").target = self
+        menu.addItem(withTitle: String(localized: "About Universal Like Button", bundle: .module), action: #selector(showAbout), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Universal Like Button", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: String(localized: "Quit Universal Like Button", bundle: .module), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         item.menu = menu
         statusItem = item
@@ -127,7 +128,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let currentPath = StoreLocation.comparablePath(of: parts.store.rootDirectory)
         let vaults = parts.features.capabilities.contextPacks.namedVaults()
         if vaults.isEmpty {
-            let emptyItem = NSMenuItem(title: "No Named Vaults Yet", action: nil, keyEquivalent: "")
+            let emptyItem = NSMenuItem(title: String(localized: "No Named Vaults Yet", bundle: .module), action: nil, keyEquivalent: "")
             emptyItem.isEnabled = false
             vaultsMenu.addItem(emptyItem)
         } else {
@@ -156,9 +157,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     static func captureActivityMenuState(retryingCount: Int) -> (isHidden: Bool, title: String) {
         if retryingCount > 0 {
-            return (false, "Capture Activity (\(retryingCount) retrying)…")
+            return (false, String(localized: "Capture Activity (\(retryingCount) retrying)…", bundle: .module))
         }
-        return (true, "Capture Activity…")
+        return (true, String(localized: "Capture Activity…", bundle: .module))
     }
 
     /// The menu says what its command would do to the button now, and whether
@@ -169,7 +170,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let activity = Self.captureActivityMenuState(retryingCount: parts.history.pendingMediaItemIDs.count)
         captureActivityItem?.isHidden = activity.isHidden
         captureActivityItem?.title = activity.title
-        buttonVisibilityItem?.title = windows?.isButtonVisible == true ? "Hide Button" : LocalSave.showButtonTitle
+        buttonVisibilityItem?.title = windows?.isButtonVisible == true ? String(localized: "Hide Button", bundle: .module) : LocalSave.showButtonTitle
         recordingItem?.showSetting()
         checkForUpdatesItem?.title = parts.updateController.menuItemTitle
     }

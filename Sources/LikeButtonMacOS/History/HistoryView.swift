@@ -36,24 +36,24 @@ private struct HistoryLayoutMenu: View {
     /// The layout in words, with what orders it: the grid's grouping or the list's column.
     private var layoutTitle: String {
         switch history.layout {
-        case .grid: "Grid, grouped by \(history.grouping.title)"
-        case .list: "List, sorted by \(history.sort.column.title)"
+        case .grid: String(localized: "Grid, grouped by \(history.grouping.title)", bundle: .module)
+        case .list: String(localized: "List, sorted by \(history.sort.column.title)", bundle: .module)
         }
     }
 
     var body: some View {
         Menu {
-            Picker("View", selection: $history.layout) {
+            Picker(String(localized: "View", bundle: .module, comment: "Noun: how the items are laid out"), selection: $history.layout) {
                 ForEach(HistoryLayout.allCases, id: \.self) { Label($0.title, systemImage: $0.symbolName).tag($0) }
             }
             .pickerStyle(.inline)
             // The list has no headings to gather under: it is in the order of a column.
-            Picker("Group By", selection: $history.grouping) {
+            Picker(String(localized: "Group By", bundle: .module), selection: $history.grouping) {
                 ForEach(HistoryGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
             .disabled(history.layout == .list)
-            Picker("Search Order", selection: Binding(
+            Picker(String(localized: "Search Order", bundle: .module), selection: Binding(
                 get: {
                     if history.hasActiveSearchWords {
                         return history.isOrderedByRelevance ? .relevance : .newestFirst
@@ -62,24 +62,24 @@ private struct HistoryLayoutMenu: View {
                 },
                 set: { history.chooseSearchRanking($0) }
             )) {
-                Text("Newest First").tag(QueryRanking.newestFirst)
-                Text("Best Matches").tag(QueryRanking.relevance)
+                Text(String(localized: "Newest First", bundle: .module)).tag(QueryRanking.newestFirst)
+                Text(String(localized: "Best Matches", bundle: .module)).tag(QueryRanking.relevance)
             }
             .pickerStyle(.inline)
             // The window answers the keys, wherever the keyboard is; the menu shows them.
-            Section("Item Size") {
-                Button("Larger") { history.itemSize = history.itemSize.larger }
+            Section(String(localized: "Item Size", bundle: .module)) {
+                Button(String(localized: "Larger", bundle: .module)) { history.itemSize = history.itemSize.larger }
                     .keyboardShortcut("+", modifiers: .command)
                     .disabled(history.layout == .list || history.itemSize.isLargest)
-                Button("Smaller") { history.itemSize = history.itemSize.smaller }
+                Button(String(localized: "Smaller", bundle: .module)) { history.itemSize = history.itemSize.smaller }
                     .keyboardShortcut("-", modifiers: .command)
                     .disabled(history.layout == .list || history.itemSize.isSmallest)
             }
         } label: {
-            Label("View", systemImage: history.layout.symbolName)
+            Label(String(localized: "View", bundle: .module), systemImage: history.layout.symbolName)
         }
-        .help("View: \(layoutTitle)")
-        .accessibilityLabel("View")
+        .help(String(localized: "View: \(layoutTitle)", bundle: .module))
+        .accessibilityLabel(String(localized: "View", bundle: .module))
         .accessibilityValue(layoutTitle)
     }
 }
@@ -149,7 +149,7 @@ struct HistoryContent: View {
         .navigationTitle(sectionTitle)
         .navigationSubtitle(countTitle)
         .toolbar { toolbar }
-        .searchable(text: searchBinding, placement: .toolbar, prompt: "Search")
+        .searchable(text: searchBinding, placement: .toolbar, prompt: String(localized: "Search", bundle: .module))
         // Return in the search field gives the keyboard back to the items it found.
         .onSubmit(of: .search) {
             history.submitSearch()
@@ -183,23 +183,23 @@ struct HistoryContent: View {
 
     private var sectionTitle: String {
         switch history.section {
-        case .all: "All Items"
-        case .products: "Products"
-        case .incomplete: "Incomplete Saves"
+        case .all: String(localized: "All Items", bundle: .module)
+        case .products: String(localized: "Products", bundle: .module)
+        case .incomplete: String(localized: "Incomplete Saves", bundle: .module)
         case .reaction(let identifier):
-            history.catalog.reaction(identifier).map { history.catalog.menuTitle(of: $0) } ?? "Reaction"
-        case .group(let identifier): history.entry(ofGroup: identifier)?.title ?? "Group"
+            history.catalog.reaction(identifier).map { history.catalog.menuTitle(of: $0) } ?? String(localized: "Reaction", bundle: .module)
+        case .group(let identifier): history.entry(ofGroup: identifier)?.title ?? String(localized: "Group", bundle: .module, comment: "Noun: several reactions shown as one")
         case .kind(let kind): kind.title
         case .site(let site): site
-        case .smartSearch(let id): history.smartSearch(id: id)?.name ?? "Smart Search"
-        case .rediscover: "Rediscover"
+        case .smartSearch(let id): history.smartSearch(id: id)?.name ?? String(localized: "Smart Search", bundle: .module)
+        case .rediscover: String(localized: "Rediscover", bundle: .module)
         }
     }
 
     /// How many items are shown, or in a review which of them this is.
     private var countTitle: String {
-        if history.isReviewing, let position = history.reviewPosition { return "\(position.place) of \(position.count)" }
-        return history.visibleItems.count == 1 ? "1 item" : "\(history.visibleItems.count) items"
+        if history.isReviewing, let position = history.reviewPosition { return String(localized: "\(position.place) of \(position.count)", bundle: .module, comment: "Position in a review, for example “3 of 12”") }
+        return LocalizedCount.items(history.visibleItems.count)
     }
 
     func toggleReview() {
@@ -221,10 +221,10 @@ struct HistoryContent: View {
                 Button {
                     isShowingFilePopover.toggle()
                 } label: {
-                    Label("File…", systemImage: "folder.badge.plus")
+                    Label(String(localized: "File…", bundle: .module, comment: "Verb: put the selected items into a reaction’s folder"), systemImage: "folder.badge.plus")
                 }
                 .disabled(targets.isEmpty)
-                .help("Move selected items to any reaction or archive bucket (Command-Shift-M)")
+                .help(String(localized: "Move selected items to any reaction or archive bucket (Command-Shift-M)", bundle: .module))
                 .accessibilityIdentifier("history-file-to-bucket-button")
                 .popover(isPresented: $isShowingFilePopover, arrowEdge: .bottom) {
                     FileToBucketPopover(
@@ -244,15 +244,15 @@ struct HistoryContent: View {
                     isShowingVisualFilters.toggle()
                 } label: {
                     Label(
-                        "Visual Filters",
+                        String(localized: "Visual Filters", bundle: .module),
                         systemImage: history.hasActiveVisualFilter
                             ? "line.3.horizontal.decrease.circle.fill"
                             : "paintpalette"
                     )
                 }
-                .help("Filter images by color, scene, aspect ratio, or size")
-                .accessibilityLabel("Visual Filters")
-                .accessibilityValue(history.hasActiveVisualFilter ? "Active" : "None")
+                .help(String(localized: "Filter images by color, scene, aspect ratio, or size", bundle: .module))
+                .accessibilityLabel(String(localized: "Visual Filters", bundle: .module))
+                .accessibilityValue(history.hasActiveVisualFilter ? String(localized: "Active", bundle: .module) : String(localized: "None", bundle: .module))
                 .accessibilityIdentifier("history-visual-filters-button")
                 .popover(isPresented: $isShowingVisualFilters, arrowEdge: .bottom) {
                     VisualFilterPopover(history: history)
@@ -265,9 +265,9 @@ struct HistoryContent: View {
                     let initialReaction: ReactionID? = if case .reaction(let id) = history.section { id } else { nil }
                     history.beginProductComparison(initialReactionID: initialReaction)
                 } label: {
-                    Label("Compare Products", systemImage: "chart.bar.doc.horizontal")
+                    Label(String(localized: "Compare Products", bundle: .module), systemImage: "chart.bar.doc.horizontal")
                 }
-                .help("Compare saved products, folder totals, and refreshed prices")
+                .help(String(localized: "Compare saved products, folder totals, and refreshed prices", bundle: .module))
                 .accessibilityIdentifier("history-compare-products-button")
             }
         }
@@ -287,7 +287,7 @@ struct HistoryContent: View {
             let reviewCommands = history.commands(at: .reviewMenu)
             if !reviewCommands.isEmpty && !history.isReviewing {
                 Menu {
-                    Button("Review Current View") {
+                    Button(String(localized: "Review Current View", bundle: .module)) {
                         toggleReview()
                     }
                     .disabled(history.visibleItems.isEmpty)
@@ -302,19 +302,19 @@ struct HistoryContent: View {
                         .accessibilityIdentifier(command.id)
                     }
                 } label: {
-                    Text("Review")
+                    Text(String(localized: "Review", bundle: .module))
                 } primaryAction: {
                     if !history.visibleItems.isEmpty {
                         toggleReview()
                     }
                 }
                 .keyboardShortcut("r")
-                .help("Go through the items one at a time (Command-R), or choose another review from the menu")
+                .help(String(localized: "Go through the items one at a time (Command-R), or choose another review from the menu", bundle: .module))
             } else {
-                Button(history.isReviewing ? "Done" : "Review") { toggleReview() }
+                Button(history.isReviewing ? String(localized: "Done", bundle: .module) : String(localized: "Review", bundle: .module)) { toggleReview() }
                     .keyboardShortcut("r")
                     .disabled(!history.isReviewing && history.visibleItems.isEmpty)
-                    .help(history.isReviewing ? "Go back to all the items (Escape)" : "Go through the items one at a time (Command-R)")
+                    .help(history.isReviewing ? String(localized: "Go back to all the items (Escape)", bundle: .module) : String(localized: "Go through the items one at a time (Command-R)", bundle: .module))
             }
         }
         ToolbarItem(placement: .primaryAction) {
@@ -323,17 +323,17 @@ struct HistoryContent: View {
                 isShowingActivityPopover.toggle()
             } label: {
                 Label(
-                    "Activity",
+                    String(localized: "Activity", bundle: .module),
                     systemImage: retryingCount > 0 ? "arrow.triangle.2.circlepath.circle.fill" : "clock.arrow.circlepath"
                 )
             }
             .help(
                 retryingCount > 0
-                    ? "Show Capture Activity (\(retryingCount) retrying)"
-                    : "Show Capture Activity"
+                    ? String(localized: "Show Capture Activity (\(retryingCount) retrying)", bundle: .module)
+                    : String(localized: "Show Capture Activity", bundle: .module)
             )
-            .accessibilityLabel("Capture Activity")
-            .accessibilityValue(retryingCount > 0 ? "\(retryingCount) retrying" : "Idle")
+            .accessibilityLabel(String(localized: "Capture Activity", bundle: .module))
+            .accessibilityValue(retryingCount > 0 ? String(localized: "\(retryingCount) retrying", bundle: .module) : String(localized: "Idle", bundle: .module, comment: "State read aloud: nothing is being retried"))
             .accessibilityIdentifier("history-activity-button")
             .popover(isPresented: $isShowingActivityPopover, arrowEdge: .bottom) {
                 CaptureActivityView(
@@ -356,15 +356,15 @@ struct HistoryContent: View {
                 history.isInspecting.toggle()
                 focus = .grid
             } label: {
-                Label("Inspector", systemImage: "info.circle")
+                Label(String(localized: "Inspector", bundle: .module), systemImage: "info.circle")
             }
-            .help(history.isInspecting ? "Hide Inspector (Command-I)" : "Show Inspector (Command-I)")
-            .accessibilityLabel("Inspector")
-            .accessibilityValue(history.isInspecting ? "Shown" : "Hidden")
+            .help(history.isInspecting ? String(localized: "Hide Inspector (Command-I)", bundle: .module) : String(localized: "Show Inspector (Command-I)", bundle: .module))
+            .accessibilityLabel(String(localized: "Inspector", bundle: .module))
+            .accessibilityValue(history.isInspecting ? String(localized: "Shown", bundle: .module, comment: "State of the inspector, read aloud") : String(localized: "Hidden", bundle: .module, comment: "State"))
         }
     }
 
-    static let unlicensedSearchNote = "Text inside saved images, PDFs, and links is searchable with Pro."
+    static let unlicensedSearchNote = String(localized: "Text inside saved images, PDFs, and links is searchable with Pro.", bundle: .module)
 
     /// Whether a search says that Pro would find words inside the store's media: while the
     /// build has Pro and no license unlocks it, and the store holds such media.
@@ -377,9 +377,9 @@ struct HistoryContent: View {
         let completed = status.ocrIndexedCount + status.linkIndexedCount + status.transcriptIndexedCount
         let total = completed + status.pendingOCRCount + status.pendingLinkCount + status.pendingTranscriptCount
         if total > 0 {
-            return "Indexing \(completed)/\(total)…"
+            return String(localized: "Indexing \(completed)/\(total)…", bundle: .module)
         }
-        return "Indexing…"
+        return String(localized: "Indexing…", bundle: .module)
     }
 
     static func searchCoverageNote(
@@ -392,29 +392,29 @@ struct HistoryContent: View {
         if incompleteExternalRootCount > 0 {
             gaps.append(
                 incompleteExternalRootCount == 1
-                    ? "1 external library is offline or incomplete"
-                    : "\(incompleteExternalRootCount) external libraries are offline or incomplete"
+                    ? String(localized: "1 external library is offline or incomplete", bundle: .module)
+                    : String(localized: "\(incompleteExternalRootCount) external libraries are offline or incomplete", bundle: .module)
             )
         }
         if cloudOnlyItemCount > 0 {
             gaps.append(
                 cloudOnlyItemCount == 1
-                    ? "1 cloud-only item isn’t downloaded locally"
-                    : "\(cloudOnlyItemCount) cloud-only items aren’t downloaded locally"
+                    ? String(localized: "1 cloud-only item isn’t downloaded locally", bundle: .module)
+                    : String(localized: "\(cloudOnlyItemCount) cloud-only items aren’t downloaded locally", bundle: .module)
             )
         }
         if truncatedPDFItemCount > 0 {
             gaps.append(
                 truncatedPDFItemCount == 1
-                    ? "1 PDF was only partially indexed"
-                    : "\(truncatedPDFItemCount) PDFs were only partially indexed"
+                    ? String(localized: "1 PDF was only partially indexed", bundle: .module)
+                    : String(localized: "\(truncatedPDFItemCount) PDFs were only partially indexed", bundle: .module)
             )
         }
         if isIndexing {
-            gaps.append("indexing is still in progress")
+            gaps.append(String(localized: "indexing is still in progress", bundle: .module))
         }
         guard !gaps.isEmpty else { return nil }
-        return "Search may be incomplete — \(gaps.formatted(.list(type: .and)))."
+        return String(localized: "Search may be incomplete — \(gaps.formatted(.list(type: .and))).", bundle: .module)
     }
 
     static func searchCoverageNote(for summary: SearchCoverageSummary) -> String? {
@@ -500,32 +500,32 @@ struct HistoryContent: View {
             Group {
                 switch empty {
                 case .loading:
-                    ProgressView(history.searchDraft.isEmpty ? "Loading History…" : "Searching…")
+                    ProgressView(history.searchDraft.isEmpty ? String(localized: "Loading History…", bundle: .module) : String(localized: "Searching…", bundle: .module))
                 case .search(let query):
                     ContentUnavailableView {
-                        Label("No Search Results", systemImage: "magnifyingglass")
+                        Label(String(localized: "No Search Results", bundle: .module), systemImage: "magnifyingglass")
                     } description: {
-                        Text("No items in this section match “\(query)”.")
+                        Text(String(localized: "No items in this section match “\(query)”.", bundle: .module))
                     } actions: {
-                        Button("Clear Search") { searchBinding.wrappedValue = "" }
+                        Button(String(localized: "Clear Search", bundle: .module)) { searchBinding.wrappedValue = "" }
                     }
                 case .visualFilter:
                     ContentUnavailableView {
-                        Label("No Matching Images", systemImage: "paintpalette")
+                        Label(String(localized: "No Matching Images", bundle: .module), systemImage: "paintpalette")
                     } description: {
-                        Text("No indexed images match the active visual filters.")
+                        Text(String(localized: "No indexed images match the active visual filters.", bundle: .module))
                     } actions: {
-                        Button("Clear Visual Filters") {
+                        Button(String(localized: "Clear Visual Filters", bundle: .module)) {
                             history.visualFilter = VisualFilter()
                         }
                     }
                 case .entityFilter:
                     ContentUnavailableView {
-                        Label("No Matching Items", systemImage: "tag")
+                        Label(String(localized: "No Matching Items", bundle: .module), systemImage: "tag")
                     } description: {
-                        Text("No indexed items match the active entity filter.")
+                        Text(String(localized: "No indexed items match the active entity filter.", bundle: .module))
                     } actions: {
-                        Button("Clear Entity Filter") {
+                        Button(String(localized: "Clear Entity Filter", bundle: .module)) {
                             history.entityFilter = EntityFilter()
                         }
                     }
@@ -549,7 +549,7 @@ struct HistoryContent: View {
                             }
                         }
                         if history.section != .all {
-                            Button("Show All Items") { history.section = .all }
+                            Button(String(localized: "Show All Items", bundle: .module)) { history.section = .all }
                         }
                     }
                 }
@@ -581,8 +581,8 @@ struct HistoryContent: View {
 
     private func pendingRetriesBar(count: Int) -> some View {
         let label = count == 1
-            ? "1 save is retrying missing media."
-            : "\(count) saves are retrying missing media."
+            ? String(localized: "1 save is retrying missing media.", bundle: .module)
+            : String(localized: "\(count) saves are retrying missing media.", bundle: .module)
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .foregroundStyle(.orange)
@@ -591,11 +591,11 @@ struct HistoryContent: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Retry Now") {
+            Button(String(localized: "Retry Now", bundle: .module)) {
                 history.onRetryPendingMedia?(nil)
             }
             .controlSize(.small)
-            Button("Activity…") {
+            Button(String(localized: "Activity…", bundle: .module)) {
                 isShowingActivityPopover = true
             }
             .controlSize(.small)
@@ -617,7 +617,7 @@ struct HistoryContent: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Refresh") {
+            Button(String(localized: "Refresh", bundle: .module)) {
                 history.reload()
             }
             .controlSize(.small)
@@ -633,18 +633,18 @@ struct HistoryContent: View {
     ) -> String {
         let descriptions = incomplete.map { root -> String in
             let name = root.bindingID.flatMap { bindingsByID[$0]?.rootDirectory.lastPathComponent }
-                ?? (root.bindingID?.rawValue ?? "Archive")
+                ?? (root.bindingID?.rawValue ?? String(localized: "Archive", bundle: .module))
             switch root.status {
-            case .unavailable: return "\(name) is offline or disconnected"
-            case .denied: return "\(name) cannot be read (permission denied)"
-            case .replaced: return "\(name) is on a different volume than when adopted"
-            case .truncated: return "\(name) reached maximum folder depth (\(root.truncatedEntryCount) deeper folders not scanned)"
-            case .failed: return "\(name) failed to scan"
-            case .stale, .scanning: return "\(name) is still updating"
+            case .unavailable: return String(localized: "\(name) is offline or disconnected", bundle: .module)
+            case .denied: return String(localized: "\(name) cannot be read (permission denied)", bundle: .module)
+            case .replaced: return String(localized: "\(name) is on a different volume than when adopted", bundle: .module)
+            case .truncated: return String(localized: "\(name) reached maximum folder depth (\(root.truncatedEntryCount) deeper folders not scanned)", bundle: .module)
+            case .failed: return String(localized: "\(name) failed to scan", bundle: .module)
+            case .stale, .scanning: return String(localized: "\(name) is still updating", bundle: .module)
             case .current: return name
             }
         }
-        return "Some items are not shown: \(descriptions.joined(separator: "; "))."
+        return String(localized: "Some items are not shown: \(descriptions.joined(separator: "; ")).", bundle: .module)
     }
 
     /// Over the items shown, which folders' items are not, because they could not be read.

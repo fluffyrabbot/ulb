@@ -27,12 +27,12 @@ struct ReviewControls: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             Button { history.reviewFile(by: -1) } label: { Image(systemName: "chevron.up") }
-                                .help("The file before (Up Arrow)")
-                                .accessibilityLabel("Previous File")
+                                .help(String(localized: "The file before (Up Arrow)", bundle: .module))
+                                .accessibilityLabel(String(localized: "Previous File", bundle: .module))
                                 .disabled(position.place == 1)
                             Button { history.reviewFile(by: 1) } label: { Image(systemName: "chevron.down") }
-                                .help("The file after (Down Arrow)")
-                                .accessibilityLabel("Next File")
+                                .help(String(localized: "The file after (Down Arrow)", bundle: .module))
+                                .accessibilityLabel(String(localized: "Next File", bundle: .module))
                                 .disabled(position.place == position.count)
                         }
                         .font(.caption)
@@ -46,7 +46,7 @@ struct ReviewControls: View {
                             history.beginDuplicateComparison(for: item)
                         } label: {
                             Label(
-                                duplicateCount == 1 ? "1 near duplicate…" : "\(duplicateCount) near duplicates…",
+                                duplicateCount == 1 ? String(localized: "1 near duplicate…", bundle: .module) : String(localized: "\(duplicateCount) near duplicates…", bundle: .module),
                                 systemImage: "square.on.square"
                             )
                         }
@@ -54,7 +54,7 @@ struct ReviewControls: View {
                         .foregroundStyle(.secondary)
                         .buttonStyle(.borderless)
                         .controlSize(.small)
-                        .help("Compare near duplicates")
+                        .help(String(localized: "Compare near duplicates", bundle: .module))
                         .accessibilityIdentifier("review-compare-duplicates")
                     }
                 }
@@ -65,12 +65,12 @@ struct ReviewControls: View {
                     } label: {
                         Image(systemName: "paperplane")
                     }
-                    .help("Send to Discord… (Shift-Command-D)")
-                    .accessibilityLabel("Send to Discord")
+                    .help(String(localized: "Send to Discord… (Shift-Command-D)", bundle: .module))
+                    .accessibilityLabel(String(localized: "Send to Discord", bundle: .module))
                 }
                 Button { HistoryActions.undo(in: history) } label: { Image(systemName: "arrow.uturn.backward") }
                     .help(history.undoHelpText)
-                    .accessibilityLabel(history.undoTitle ?? "Undo")
+                    .accessibilityLabel(history.undoTitle ?? String(localized: "Undo", bundle: .module))
                     .disabled(history.undoTitle == nil)
                 let deleteTarget = history.reviewedFile ?? item
                 let canDeleteReviewed = history.canDelete(deleteTarget)
@@ -79,17 +79,17 @@ struct ReviewControls: View {
                 } label: {
                     Image(systemName: "trash")
                 }
-                .help(canDeleteReviewed ? "Move to Trash (Delete)" : "Read-only library item cannot be moved to Trash")
-                .accessibilityLabel("Move to Trash")
+                .help(canDeleteReviewed ? String(localized: "Move to Trash (Delete)", bundle: .module) : String(localized: "Read-only library item cannot be moved to Trash", bundle: .module))
+                .accessibilityLabel(String(localized: "Move to Trash", bundle: .module))
                 .disabled(!canDeleteReviewed)
                 .padding(.trailing, 12)
                 Button { history.review(by: -1) } label: { Image(systemName: "chevron.left") }
-                    .help("The item before (Left Arrow)")
-                    .accessibilityLabel("Previous Item")
+                    .help(String(localized: "The item before (Left Arrow)", bundle: .module))
+                    .accessibilityLabel(String(localized: "Previous Item", bundle: .module))
                     .disabled(history.reviewPosition?.place == 1)
                 Button { history.review(by: 1) } label: { Image(systemName: "chevron.right") }
-                    .help("Keep this item and go on (Right Arrow)")
-                    .accessibilityLabel("Next Item")
+                    .help(String(localized: "Keep this item and go on (Right Arrow)", bundle: .module))
+                    .accessibilityLabel(String(localized: "Next Item", bundle: .module))
                     .disabled(history.reviewPosition.map { $0.place == $0.count } ?? true)
             }
             let productFields = ItemFormatter.productMetadataItems(of: item)
@@ -148,7 +148,7 @@ struct ReviewControls: View {
         of file: Item, place: Int, count: Int, reactionTitle: String?, now: Date = Date(), calendar: Calendar = .current
     ) -> String {
         let saved = History.savedText(of: file.captureDate, now: now, calendar: calendar)
-        return ["File \(place) of \(count)", reactionTitle, saved].compactMap { $0 }.joined(separator: " · ")
+        return [String(localized: "File \(place) of \(count)", bundle: .module, comment: "Noun: position within the files of one save"), reactionTitle, saved].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -164,16 +164,16 @@ struct ReviewKey: Equatable, Identifiable {
 
     var id: String { symbol }
 
-    static let keep = ReviewKey(symbol: "→", name: "Right Arrow", title: "Keep")
-    static let back = ReviewKey(symbol: "←", name: "Left Arrow", title: "Back")
-    static let remove = ReviewKey(symbol: "⌫", name: "Delete", title: "Trash")
-    static let files = ReviewKey(symbol: "↑↓", name: "Up and Down Arrows", title: "Files")
-    static let quickLook = ReviewKey(symbol: "space", name: "Space", title: "Quick Look")
-    static let open = ReviewKey(symbol: "↩", name: "Return", title: "Open")
-    static let done = ReviewKey(symbol: "esc", name: "Escape", title: "Done")
+    static let keep = ReviewKey(symbol: "→", name: String(localized: "Right Arrow", bundle: .module), title: String(localized: "Keep", bundle: .module, comment: "Verb: what the right arrow key does in a review"))
+    static let back = ReviewKey(symbol: "←", name: String(localized: "Left Arrow", bundle: .module), title: String(localized: "Back", bundle: .module))
+    static let remove = ReviewKey(symbol: "⌫", name: String(localized: "Delete", bundle: .module), title: String(localized: "Trash", bundle: .module))
+    static let files = ReviewKey(symbol: "↑↓", name: String(localized: "Up and Down Arrows", bundle: .module), title: String(localized: "Files", bundle: .module, comment: "Noun: what the up and down arrow keys go through"))
+    static let quickLook = ReviewKey(symbol: String(localized: "space", bundle: .module, comment: "The space bar, as a key cap"), name: String(localized: "Space", bundle: .module, comment: "The space bar, read aloud"), title: String(localized: "Quick Look", bundle: .module))
+    static let open = ReviewKey(symbol: "↩", name: String(localized: "Return", bundle: .module), title: String(localized: "Open", bundle: .module))
+    static let done = ReviewKey(symbol: "esc", name: String(localized: "Escape", bundle: .module), title: String(localized: "Done", bundle: .module))
 
     static func undo(titled title: String) -> ReviewKey {
-        ReviewKey(symbol: "⌘Z", name: "Command-Z", title: title)
+        ReviewKey(symbol: "⌘Z", name: String(localized: "Command-Z", bundle: .module), title: title)
     }
 
     /// The keys the legend shows: those that answer an item, the pair that goes through
@@ -207,13 +207,13 @@ struct ReviewKeyLegend: View {
                 }
                 .fixedSize()
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(key.name): \(key.title)")
+                .accessibilityLabel(Text(verbatim: "\(key.name): \(key.title)"))
             }
         }
         .foregroundStyle(.secondary)
         .lineLimit(1)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Keys")
+        .accessibilityLabel(String(localized: "Keys", bundle: .module, comment: "Keyboard keys, read aloud before their list"))
     }
 }
 
@@ -232,7 +232,7 @@ struct ReviewReactionButton: View {
             HistoryActions.moveReviewedItem(to: reaction, in: history)
         } label: {
             HStack(spacing: isTitled ? 5 : 4) {
-                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+                Text(number, format: .number).font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                 ReactionFaceView(catalog: history.catalog, reaction: reaction, side: 16)
                 if isTitled { Text(reaction.title).lineLimit(1).fixedSize() }
             }
@@ -243,8 +243,8 @@ struct ReviewReactionButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
-        .help(isCurrent ? "Keep under \(reaction.title) and go on (\(number))" : "Move to \(reaction.title) and go on (\(number))")
-        .accessibilityLabel(isCurrent ? "Keep under \(reaction.title)" : "Move to \(reaction.title)")
+        .help(isCurrent ? String(localized: "Keep under \(reaction.title) and go on (\(number))", bundle: .module) : String(localized: "Move to \(reaction.title) and go on (\(number))", bundle: .module))
+        .accessibilityLabel(isCurrent ? String(localized: "Keep under \(reaction.title)", bundle: .module) : String(localized: "Move to \(reaction.title)", bundle: .module))
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 }
@@ -269,7 +269,7 @@ private struct ReviewArchiveBucketsButton: View {
                 Image(systemName: "archivebox")
                     .font(.caption)
                 if isTitled {
-                    Text("More…")
+                    Text(String(localized: "More…", bundle: .module))
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -281,8 +281,8 @@ private struct ReviewArchiveBucketsButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
-        .help("File into an Archive-Only bucket (Command-Shift-M)")
-        .accessibilityLabel("File into Archive-Only bucket")
+        .help(String(localized: "File into an Archive-Only bucket (Command-Shift-M)", bundle: .module))
+        .accessibilityLabel(String(localized: "File into Archive-Only bucket", bundle: .module))
         .popover(isPresented: $isPresented, arrowEdge: .top) {
             FileToBucketPopover(
                 history: history,
@@ -314,7 +314,7 @@ private struct ProductMetadataStrip: View {
                     .padding(.vertical, 3)
                     .background(Color.secondary.opacity(0.1), in: Capsule())
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(field.label): \(field.value)")
+                    .accessibilityLabel(Text(verbatim: "\(field.label): \(field.value)"))
                 }
             }
         }

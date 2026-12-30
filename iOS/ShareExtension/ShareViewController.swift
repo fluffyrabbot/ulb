@@ -110,7 +110,7 @@ private struct ShareSheetView: View {
                                     save(to: reaction)
                                 } label: {
                                     VStack(spacing: 6) {
-                                        Text(reaction.emoji ?? "★")
+                                        Text(verbatim: reaction.emoji ?? "★")
                                             .font(.title2)
                                         Text(reaction.title)
                                             .font(.caption)
@@ -204,13 +204,13 @@ private struct ShareSheetView: View {
         if let text = payload.text, !text.isEmpty { return text }
         if let url = payload.urls.first { return url.host() ?? url.absoluteString }
         if let file = payload.fileURL { return file.lastPathComponent }
-        return "Shared image"
+        return String(localized: "Shared image")
     }
 
     private func previewDetail(for payload: SharePayload) -> String? {
         let count = batch?.payloads.count ?? 0
         if count > 1 {
-            return "\(count) items"
+            return String(localized: "\(count) items")
         }
         return payload.urls.first?.absoluteString
     }
@@ -262,7 +262,7 @@ private struct ShareSheetView: View {
             errorMessage = error.localizedDescription
         }
         if resolvedBatch.payloads.isEmpty {
-            errorMessage = resolvedBatch.firstRejection?.localizedDescription ?? "No supported content was found in this share."
+            errorMessage = resolvedBatch.firstRejection?.localizedDescription ?? String(localized: "No supported content was found in this share.")
         }
         isLoading = false
     }
@@ -282,16 +282,19 @@ private struct ShareSheetView: View {
             isSaving = false
             batch = nil
             if saved.savedItems.isEmpty {
-                errorMessage = saved.firstError?.localizedDescription ?? "Could not save the shared item."
+                errorMessage = saved.firstError?.localizedDescription ?? String(localized: "Could not save the shared item.")
             } else if saved.failedCount > 0 {
                 let total = saved.savedItems.count + saved.failedCount
-                let detail = saved.firstError.map { " (\($0.localizedDescription))" } ?? ""
-                partialFailureMessage = "Saved \(saved.savedItems.count) of \(total) items to \(reaction.title). \(saved.failedCount) could not be saved\(detail)."
+                partialFailureMessage = if let error = saved.firstError {
+                    String(localized: "Saved \(saved.savedItems.count) of \(total) items to \(reaction.title). \(saved.failedCount) could not be saved (\(error.localizedDescription)).")
+                } else {
+                    String(localized: "Saved \(saved.savedItems.count) of \(total) items to \(reaction.title). \(saved.failedCount) could not be saved.")
+                }
                 releaseLease()
             } else {
                 confirmationMessage = saved.savedItems.count == 1
-                    ? "Saved to \(reaction.title)"
-                    : "Saved \(saved.savedItems.count) items to \(reaction.title)"
+                    ? String(localized: "Saved to \(reaction.title)")
+                    : String(localized: "Saved \(saved.savedItems.count) items to \(reaction.title)")
                 releaseLease()
                 try? await Task.sleep(for: .milliseconds(450))
                 onComplete()

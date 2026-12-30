@@ -54,7 +54,7 @@ struct HistoryGrid: View {
                                         .lineLimit(1)
                                         .truncationMode(.middle)
                                     if history.displayedGrouping.headingStatesItemCount {
-                                        Text("\(group.items.count)").font(.subheadline).foregroundStyle(.tertiary)
+                                        Text(group.items.count, format: .number).font(.subheadline).foregroundStyle(.tertiary)
                                     }
                                     Spacer(minLength: 8)
                                     Button {
@@ -71,8 +71,8 @@ struct HistoryGrid: View {
                                     }
                                     .buttonStyle(.plain)
                                     .focusable(false)
-                                    .help("Copy for Discord")
-                                    .accessibilityLabel("Copy \(group.title) for Discord")
+                                    .help(String(localized: "Copy for Discord", bundle: .module))
+                                    .accessibilityLabel(String(localized: "Copy \(group.title) for Discord", bundle: .module))
                                     if history.webhooks != nil, !group.items.isEmpty {
                                         Button {
                                             history.beginDiscordDigestSend(for: group.items, heading: group.title)
@@ -83,8 +83,8 @@ struct HistoryGrid: View {
                                         }
                                         .buttonStyle(.plain)
                                         .focusable(false)
-                                        .help("Send sitting digest to Discord…")
-                                        .accessibilityLabel("Send \(group.title) to Discord")
+                                        .help(String(localized: "Send sitting digest to Discord…", bundle: .module))
+                                        .accessibilityLabel(String(localized: "Send \(group.title) to Discord", bundle: .module))
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,13 +118,13 @@ struct HistoryGrid: View {
                 }
             }
         }
-        .confirmationDialog("Copy for Discord", isPresented: Binding(
+        .confirmationDialog(String(localized: "Copy for Discord", bundle: .module), isPresented: Binding(
             get: { digestToCopy != nil },
             set: { if !$0 { digestToCopy = nil } }
         )) {
             if let digest = digestToCopy {
                 ForEach(digest.parts.indices, id: \.self) { index in
-                    Button("Copy Part \(index + 1) of \(digest.parts.count)") {
+                    Button(String(localized: "Copy Part \(index + 1) of \(digest.parts.count)", bundle: .module)) {
                         HistoryActions.copyDiscordDigestPart(digest, partIndex: index)
                     }
                 }
@@ -162,8 +162,8 @@ struct HistoryGridBar: View {
                 .frame(width: 110)
                 // The grid keeps the keyboard: its arrow keys are the selection's.
                 .focusable(false)
-                .accessibilityLabel("Item Size")
-                .help("Item Size (Command-Plus, Command-Minus)")
+                .accessibilityLabel(String(localized: "Item Size", bundle: .module))
+                .help(String(localized: "Item Size (Command-Plus, Command-Minus)", bundle: .module))
             Image(systemName: "square.grid.2x2").imageScale(.large).foregroundStyle(.secondary).accessibilityHidden(true)
         }
         .padding(.horizontal, 12)
@@ -244,7 +244,7 @@ struct ItemCell: View {
                         let patch = Capsule()
                         HStack(spacing: 3) {
                             Image(systemName: "square.stack").imageScale(.small)
-                            Text("\(stack.items.count)")
+                            Text(stack.items.count, format: .number)
                         }
                         .font(.caption2.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.primary)
@@ -288,7 +288,7 @@ struct ItemCell: View {
                             .overlay(patch.strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
                             .shadow(color: .black.opacity(0.25), radius: 1.5, y: 0.5)
                             .padding(4)
-                            .accessibilityLabel("Price \(price)")
+                            .accessibilityLabel(String(localized: "Price \(price)", bundle: .module))
                     }
                 }
                 .overlay {

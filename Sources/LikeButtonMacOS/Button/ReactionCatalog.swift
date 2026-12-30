@@ -178,7 +178,7 @@ final class ReactionCatalog {
     @discardableResult
     func addReaction(archiveOnly: Bool = false) -> Reaction? {
         let titles = Set((reactions + externalReactions).map { $0.title.lowercased() })
-        let baseTitle = archiveOnly ? "Archive Bucket" : "New Reaction"
+        let baseTitle = archiveOnly ? String(localized: "Archive Bucket", bundle: .module) : String(localized: "New Reaction", bundle: .module)
         var title = baseTitle
         var number = 2
         while titles.contains(title.lowercased()) {
@@ -249,7 +249,7 @@ final class ReactionCatalog {
         guard case .success(let change) = edit.result else {
             guard session === target else { return .archiveChanged }
             _ = finish(edit, in: target)
-            return .folderFailure(lastProblem ?? "The reactions could not be made.")
+            return .folderFailure(lastProblem ?? String(localized: "The reactions could not be made.", bundle: .module))
         }
         let removed = change.removed.map(\.id)
         if !removed.isEmpty { forgetFromPacks(removed, in: target.store) }
@@ -341,7 +341,7 @@ final class ReactionCatalog {
     func setPicture(of reaction: Reaction, from file: URL) {
         edit(refreshesArtwork: true) {
             guard let data = ReactionArtwork.pictureData(from: file) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "That file is not an image."])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: String(localized: "That file is not an image.", bundle: .module)])
             }
             try setPicture(of: reaction, data: data)
         }
@@ -350,7 +350,7 @@ final class ReactionCatalog {
     func setPicture(of reaction: Reaction, imageData: Data) {
         edit(refreshesArtwork: true) {
             guard let data = ReactionArtwork.pictureData(from: imageData) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "That is not an image."])
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: String(localized: "That is not an image.", bundle: .module)])
             }
             try setPicture(of: reaction, data: data)
         }
@@ -413,7 +413,7 @@ final class ReactionCatalog {
         do {
             try contextPacks.saveContextPacks(kept)
         } catch {
-            lastProblem = "The reaction was removed, but the Context Packs that shared it could not be changed: \(error.localizedDescription)"
+            lastProblem = String(localized: "The reaction was removed, but the Context Packs that shared it could not be changed: \(error.localizedDescription)", bundle: .module)
         }
     }
 }

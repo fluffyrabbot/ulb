@@ -14,13 +14,13 @@ enum DiscordEmojiArtworkError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidEmojiURL:
-            "Enter a Discord custom emoji URL (https://cdn.discordapp.com/emojis/<id>.png, .webp, or .gif)."
+            String(localized: "Enter a Discord custom emoji URL (https://cdn.discordapp.com/emojis/<id>.png, .webp, or .gif).", bundle: .module)
         case .fileTooLarge:
-            "The Discord custom emoji exceeds the 5 MiB size limit."
+            String(localized: "The Discord custom emoji exceeds the 5 MiB size limit.", bundle: .module)
         case .invalidImageOrDimensions:
-            "The downloaded Discord emoji is not a valid image within 4096×4096 pixels."
+            String(localized: "The downloaded Discord emoji is not a valid image within 4096×4096 pixels.", bundle: .module)
         case .downloadFailed:
-            "The Discord custom emoji could not be downloaded."
+            String(localized: "The Discord custom emoji could not be downloaded.", bundle: .module)
         }
     }
 }

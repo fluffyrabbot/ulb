@@ -163,7 +163,7 @@ final class ReactionDropView: NSView {
         super.init(frame: NSRect(origin: .zero, size: Self.expandedSize(reactionCount: reactions.count)))
         rebuildCells()
         registerForDraggedTypes(PasteboardReader.acceptedTypes)
-        toolTip = "Drop content on a reaction to save it."
+        toolTip = String(localized: "Drop content on a reaction to save it.", bundle: .module)
     }
 
     @available(*, unavailable)
@@ -534,11 +534,11 @@ final class ReactionDropView: NSView {
             element.setAccessibilityParent(self)
             element.setAccessibilityTitle(reaction.title)
             if let destinationName = outboundDestinationName(reaction) {
-                element.setAccessibilityLabel("\(reaction.title), sends to \(destinationName)")
+                element.setAccessibilityLabel(String(localized: "\(reaction.title), sends to \(destinationName)", bundle: .module))
             } else {
                 element.setAccessibilityLabel(reaction.title)
             }
-            element.setAccessibilityHelp("Drag content here to save under \(reaction.title), or press to activate.")
+            element.setAccessibilityHelp(String(localized: "Drag content here to save under \(reaction.title), or press to activate.", bundle: .module))
             let rect = cellRect(at: index)
             let screenRect = window.map { $0.convertToScreen(convert(rect, to: nil)) } ?? rect
             element.setAccessibilityFrame(screenRect)

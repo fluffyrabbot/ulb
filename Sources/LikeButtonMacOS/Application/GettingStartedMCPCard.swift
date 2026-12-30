@@ -29,11 +29,11 @@ struct GettingStartedMCPCard: View {
         let jsonConfig = GettingStartedView.mcpServersJSON(
             executablePath: GettingStartedView.executablePath(from: mcpCommand)
         )
-        SetupCard(title: "Connect your AI assistant", systemImage: "terminal") {
-            Text("Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.")
+        SetupCard(title: String(localized: "Connect your AI assistant", bundle: .module), systemImage: "terminal") {
+            Text("Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.", bundle: .module)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Picker("Client", selection: $mcpFormat) {
+            Picker(String(localized: "Client", bundle: .module), selection: $mcpFormat) {
                 ForEach(MCPSnippetFormat.allCases) { format in
                     Text(format.title).tag(format)
                 }
@@ -54,7 +54,7 @@ struct GettingStartedMCPCard: View {
                         .padding(.vertical, 5)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                    Button(copiedMCPCommand ? "Copied" : "Copy Command") {
+                    Button(copiedMCPCommand ? String(localized: "Copied", bundle: .module) : String(localized: "Copy Command", bundle: .module)) {
                         HistoryActions.copyText(command)
                         copiedMCPCommand = true
                     }
@@ -74,7 +74,7 @@ struct GettingStartedMCPCard: View {
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                    Button(copiedMCPJSON ? "Copied" : "Copy JSON") {
+                    Button(copiedMCPJSON ? String(localized: "Copied", bundle: .module) : String(localized: "Copy JSON", bundle: .module)) {
                         HistoryActions.copyText(jsonConfig)
                         copiedMCPJSON = true
                     }

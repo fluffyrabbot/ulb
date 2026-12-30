@@ -19,9 +19,9 @@ struct GettingStartedProfileSection: View {
         }
 
         VStack(alignment: .leading, spacing: 5) {
-            Text("Choose a starting setup (optional)")
+            Text(String(localized: "Choose a starting setup (optional)", bundle: .module))
                 .font(.headline)
-            Text("Click a card to update your button, site recording and History right away. Your files and custom folders stay in place.")
+            Text(String(localized: "Click a card to update your button, site recording and History right away. Your files and custom folders stay in place.", bundle: .module))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -32,9 +32,9 @@ struct GettingStartedProfileSection: View {
 
     private func offeredBanner(for profile: ArchiveProfile) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Setup offered from a link: \(profile.title)")
+            Text(String(localized: "Setup offered from a link: \(profile.localizedTitle)", bundle: .module))
                 .font(.headline)
-            Text(profile.summary)
+            Text(profile.localizedSummary)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -45,12 +45,12 @@ struct GettingStartedProfileSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button("Apply \(profile.title)") {
+                Button(String(localized: "Apply \(profile.localizedTitle)", bundle: .module)) {
                     if let profileController { state.select(profile, using: profileController) }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(profileController == nil)
-                Button("Dismiss") {
+                Button(String(localized: "Dismiss", bundle: .module)) {
                     state.offeredProfile = nil
                 }
             }
@@ -76,9 +76,9 @@ struct GettingStartedProfileSection: View {
                 .help(message)
                 .accessibilityLabel(message)
             if state.pendingProfile == nil, let profileController, let retry = profileController.retryProfile {
-                Button("Retry") { state.select(retry, using: profileController) }
+                Button(String(localized: "Retry", bundle: .module)) { state.select(retry, using: profileController) }
                     .controlSize(.small)
-                    .accessibilityLabel("Retry " + retry.title)
+                    .accessibilityLabel(String(localized: "Retry \(retry.localizedTitle)", bundle: .module))
             }
         }
         .task(id: state.pendingProfile?.id) {
@@ -93,11 +93,11 @@ struct GettingStartedProfileSection: View {
 
     private var statusMessage: String {
         if let pending = state.pendingProfile, slowProfileID == pending.id {
-            return "Applying \(pending.title)…"
+            return String(localized: "Applying \(pending.localizedTitle)…", bundle: .module)
         }
         if let outcome = profileController?.lastOutcome { return outcome }
-        if let profile = profileController?.activeProfile { return "Last applied setup · \(profile.title)" }
-        return "You can change any individual setting later in Settings."
+        if let profile = profileController?.activeProfile { return String(localized: "Last applied setup · \(profile.localizedTitle)", bundle: .module) }
+        return String(localized: "You can change any individual setting later in Settings.", bundle: .module)
     }
 
     private var profileGrid: some View {
@@ -138,12 +138,12 @@ struct GettingStartedProfileSection: View {
                     Image(systemName: "slider.horizontal.3")
                         .font(.subheadline)
                         .foregroundStyle(Color.accentColor)
-                    Text("Edit Reactions…")
+                    Text(String(localized: "Edit Reactions…", bundle: .module))
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                Text("Change individual reactions in Settings without applying a preset.")
+                Text(String(localized: "Change individual reactions in Settings without applying a preset.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2, reservesSpace: true)
@@ -165,7 +165,7 @@ struct GettingStartedProfileSection: View {
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             handleProfileGridKey(press, at: GettingStartedView.customReactionsFocusID)
         }
-        .help("Change individual reactions without applying a setup.")
+        .help(String(localized: "Change individual reactions without applying a setup.", bundle: .module))
     }
 
     private func profileCard(_ profile: ArchiveProfile) -> some View {
@@ -176,7 +176,7 @@ struct GettingStartedProfileSection: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(profile.title)
+                    Text(profile.localizedTitle)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -193,7 +193,7 @@ struct GettingStartedProfileSection: View {
                             .accessibilityHidden(true)
                     }
                 }
-                Text(profile.behaviorSummary)
+                Text(profile.localizedBehaviorSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2, reservesSpace: true)
@@ -217,9 +217,9 @@ struct GettingStartedProfileSection: View {
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             handleProfileGridKey(press, at: profile.id)
         }
-        .accessibilityLabel(profile.title)
-        .accessibilityValue(isSelected ? (state.pendingProfile == nil ? "Last applied setup" : "Applying") : "")
-        .accessibilityHint("\(profile.behaviorSummary). Applies these settings immediately.")
+        .accessibilityLabel(profile.localizedTitle)
+        .accessibilityValue(isSelected ? (state.pendingProfile == nil ? String(localized: "Last applied setup", bundle: .module) : String(localized: "Applying", bundle: .module)) : "")
+        .accessibilityHint(String(localized: "\(profile.localizedBehaviorSummary). Applies these settings immediately.", bundle: .module))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

@@ -33,11 +33,11 @@ enum AboutPanel {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         return NSAttributedString(
-            string: """
+            string: String(localized: """
             A floating reaction button and local archive in ordinary files.
             Icons from Tabler Icons and animals from Fluent UI Emoji (MIT license).
             Updates via Sparkle (MIT and 2-clause BSD licenses).
-            """,
+            """, bundle: .module),
             attributes: [
                 .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
                 .foregroundColor: NSColor.secondaryLabelColor,

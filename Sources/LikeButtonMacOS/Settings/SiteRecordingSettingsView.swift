@@ -18,10 +18,10 @@ struct SiteRecordingSettingsView: View {
 
     private func rowCaption(for site: ExternalReaction.Site) -> String {
         let policy = SitePreservationPolicy.policy(for: site)
-        var parts = [policy.summary]
+        var parts = [policy.localizedSummary]
         if site == .discord {
-            let dmState = recording.discordIncludeDirectMessages ? "DMs included" : "DMs excluded"
-            parts.append("Trigger emoji: \(recording.discordSaveEmoji) · \(dmState)")
+            let dmState = recording.discordIncludeDirectMessages ? String(localized: "DMs included", bundle: .module) : String(localized: "DMs excluded", bundle: .module)
+            parts.append(String(localized: "Trigger emoji: \(recording.discordSaveEmoji) · \(dmState)", bundle: .module))
         } else if let siteNote = BrowserSettingsView.siteCaption(for: site) {
             parts.append(siteNote)
         }
@@ -51,7 +51,7 @@ struct SiteRecordingSettingsView: View {
         case .localImage: .indigo
         case .linkOnly: .secondary
         }
-        return Text(tier.title)
+        return Text(tier.localizedTitle)
             .font(.caption2.weight(.medium))
             .foregroundStyle(tint)
             .padding(.horizontal, 6)
@@ -86,7 +86,7 @@ struct SiteRecordingSettingsView: View {
                                         Text(folders.map(\.lastPathComponent).joined(separator: ", "))
                                             .font(.caption2)
                                             .foregroundStyle(.tertiary)
-                                        Button("Show in Finder") {
+                                        Button(String(localized: "Show in Finder", bundle: .module)) {
                                             desktop.revealInFinder(folders)
                                         }
                                         .buttonStyle(.link)
@@ -107,15 +107,15 @@ struct SiteRecordingSettingsView: View {
                             Spacer(minLength: 8)
                             HStack(spacing: 12) {
                                 if site == .discord {
-                                    Button("Options…") { isShowingDiscordOptionsSheet = true }
+                                    Button(String(localized: "Options…", bundle: .module)) { isShowingDiscordOptionsSheet = true }
                                         .controlSize(.small)
                                         .disabled(!recording.includes(.saveOnDiscord))
                                 }
                                 ForEach(ExternalReaction.reactions(on: site), id: \.self) { external in
-                                    Toggle(external.gesture.recordTitle, isOn: includes(external))
+                                    Toggle(external.gesture.localizedRecordTitle, isOn: includes(external))
                                         .toggleStyle(.checkbox)
-                                        .accessibilityLabel(external.recordTitle)
-                                        .accessibilityHint(external == .saveOnReddit ? "Records post saves on both www.reddit.com and old.reddit.com." : "")
+                                        .accessibilityLabel(external.localizedRecordTitle)
+                                        .accessibilityHint(external == .saveOnReddit ? String(localized: "Records post saves on both www.reddit.com and old.reddit.com.", bundle: .module) : "")
                                 }
                             }
                         }
@@ -155,19 +155,19 @@ struct DiscordRecordingOptionsSheet: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Picker("Trigger emoji", selection: $recording.discordSaveEmoji) {
+                    Picker(String(localized: "Trigger emoji", bundle: .module), selection: $recording.discordSaveEmoji) {
                         ForEach(emojiChoices, id: \.self) { emoji in
                             Text(emoji).tag(emoji)
                         }
                     }
                     Toggle(isOn: $recording.discordIncludeDirectMessages) {
-                        Text("Include Discord direct messages")
-                        Text("Excluded by default so private DMs are not captured automatically or noted in clipboard origin.")
+                        Text(String(localized: "Include Discord direct messages", bundle: .module))
+                        Text(String(localized: "Excluded by default so private DMs are not captured automatically or noted in clipboard origin.", bundle: .module))
                     }
                 } header: {
-                    Text("Discord Web")
+                    Text(verbatim: "Discord Web")
                 } footer: {
-                    Text("Clicking the trigger emoji adds a visible reaction on Discord. Changing the trigger emoji affects future clicks only.")
+                    Text(String(localized: "Clicking the trigger emoji adds a visible reaction on Discord. Changing the trigger emoji affects future clicks only.", bundle: .module))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -175,7 +175,7 @@ struct DiscordRecordingOptionsSheet: View {
 
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }
+                Button(String(localized: "Done", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20)

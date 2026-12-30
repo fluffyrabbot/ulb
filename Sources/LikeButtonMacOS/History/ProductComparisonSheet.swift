@@ -24,10 +24,10 @@ struct ProductComparisonSheet: View {
 
         var title: String {
             switch self {
-            case .lowestPrice: "Lowest Price"
-            case .highestPrice: "Highest Price"
-            case .newest: "Newest"
-            case .biggestDrop: "Biggest Drop"
+            case .lowestPrice: String(localized: "Lowest Price", bundle: .module)
+            case .highestPrice: String(localized: "Highest Price", bundle: .module)
+            case .newest: String(localized: "Newest", bundle: .module)
+            case .biggestDrop: String(localized: "Biggest Drop", bundle: .module)
             }
         }
     }
@@ -123,9 +123,9 @@ struct ProductComparisonSheet: View {
             Divider()
             if products.isEmpty {
                 ContentUnavailableView {
-                    Label("No Saved Products", systemImage: "bag")
+                    Label(String(localized: "No Saved Products", bundle: .module), systemImage: "bag")
                 } description: {
-                    Text("Products saved with price metadata appear here for comparison and wishlist totals.")
+                    Text(String(localized: "Products saved with price metadata appear here for comparison and wishlist totals.", bundle: .module))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -166,9 +166,9 @@ struct ProductComparisonSheet: View {
     private func headerBar(refreshable: [Item], allProducts: [Item]) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Product Comparison")
+                Text(String(localized: "Product Comparison", bundle: .module))
                     .font(.headline)
-                Text("Compare saved products, per-folder totals, and manually checked prices.")
+                Text(String(localized: "Compare saved products, per-folder totals, and manually checked prices.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -177,15 +177,15 @@ struct ProductComparisonSheet: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
                     if let progress = refreshProgress {
-                        Text("Checking \(progress.completed)/\(progress.total)…")
+                        Text(String(localized: "Checking \(progress.completed)/\(progress.total)…", bundle: .module))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Checking prices…")
+                        Text(String(localized: "Checking prices…", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Button("Stop") {
+                    Button(String(localized: "Stop", bundle: .module)) {
                         refreshTask?.cancel()
                         refreshTask = nil
                         isRefreshing = false
@@ -196,13 +196,13 @@ struct ProductComparisonSheet: View {
                 Button {
                     startManualRefresh(targets: refreshable, allProducts: allProducts)
                 } label: {
-                    Label("Refresh Prices Now", systemImage: "arrow.clockwise")
+                    Label(String(localized: "Refresh Prices Now", bundle: .module), systemImage: "arrow.clockwise")
                 }
                 .disabled(refreshable.isEmpty)
-                .help("Fetch current prices from saved product pages over HTTPS")
+                .help(String(localized: "Fetch current prices from saved product pages over HTTPS", bundle: .module))
                 .accessibilityIdentifier("product-comparison-refresh-button")
             }
-            Button("Done") {
+            Button(String(localized: "Done", bundle: .module)) {
                 dismiss()
             }
             .keyboardShortcut(.cancelAction)
@@ -213,7 +213,7 @@ struct ProductComparisonSheet: View {
 
     private func wishlistTotalsStrip(totals: [WishlistFolderTotal], reactionsByID: [ReactionID: Reaction]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Folder Totals")
+            Text(String(localized: "Folder Totals", bundle: .module))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
@@ -235,7 +235,7 @@ struct ProductComparisonSheet: View {
                                 }
                                 Text(total.formattedTotal)
                                     .font(.title3.weight(.semibold).monospacedDigit())
-                                Text("\(total.itemCount) \(total.itemCount == 1 ? "item" : "items") · \(total.currency)")
+                                Text(verbatim: "\(LocalizedCount.items(total.itemCount)) · \(total.currency)")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -265,8 +265,8 @@ struct ProductComparisonSheet: View {
 
     private func controlsBar(allCount: Int, availableReactions: [Reaction]) -> some View {
         HStack(spacing: 12) {
-            Picker("Folder", selection: $selectedReactionID) {
-                Text("All Folders (\(allCount))").tag(Optional<ReactionID>.none)
+            Picker(String(localized: "Folder", bundle: .module), selection: $selectedReactionID) {
+                Text(String(localized: "All Folders (\(allCount))", bundle: .module)).tag(Optional<ReactionID>.none)
                 ForEach(availableReactions) { reaction in
                     Text(reaction.title).tag(Optional(reaction.id))
                 }
@@ -276,7 +276,7 @@ struct ProductComparisonSheet: View {
 
             Spacer()
 
-            Picker("Sort", selection: $sortOrder) {
+            Picker(String(localized: "Sort", bundle: .module), selection: $sortOrder) {
                 ForEach(SortOrder.allCases) { order in
                     Text(order.title).tag(order)
                 }
@@ -293,11 +293,11 @@ struct ProductComparisonSheet: View {
             Image(systemName: summary.failedCount == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(summary.failedCount == 0 ? Color.green : Color.orange)
             Text(
-                "Checked \(summary.checkedCount): \(summary.updatedCount) updated · \(summary.unchangedCount) unchanged · \(summary.failedCount) unavailable"
+                String(localized: "Checked \(summary.checkedCount): \(summary.updatedCount) updated · \(summary.unchangedCount) unchanged · \(summary.failedCount) unavailable", bundle: .module)
             )
             .font(.caption)
             Spacer()
-            Button("Dismiss") {
+            Button(String(localized: "Dismiss", bundle: .module)) {
                 refreshSummary = nil
             }
             .buttonStyle(.borderless)
@@ -316,7 +316,7 @@ struct ProductComparisonSheet: View {
             Text(message)
                 .font(.caption)
             Spacer()
-            Button("Dismiss") {
+            Button(String(localized: "Dismiss", bundle: .module)) {
                 refreshError = nil
             }
             .buttonStyle(.borderless)
@@ -364,11 +364,11 @@ struct ProductComparisonSheet: View {
                         Text(reaction.title)
                     }
                     if !brandOrMerchant.isEmpty {
-                        Text("·")
+                        Text(verbatim: "·")
                         Text(brandOrMerchant)
                     }
                     if let availability, !availability.isEmpty {
-                        Text("·")
+                        Text(verbatim: "·")
                         Text(availability)
                     }
                 }
@@ -382,7 +382,7 @@ struct ProductComparisonSheet: View {
                 Text(savedProduct?.price ?? "—")
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
-                Text("Saved")
+                Text(String(localized: "Saved", bundle: .module))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -402,7 +402,7 @@ struct ProductComparisonSheet: View {
                             .foregroundStyle(.tertiary)
                     }
                 } else {
-                    Text("Not checked")
+                    Text(String(localized: "Not checked", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -411,12 +411,12 @@ struct ProductComparisonSheet: View {
 
             HStack(spacing: 6) {
                 if let url = ProductPriceHistory.productURL(for: item) {
-                    Button("Open") {
+                    Button(String(localized: "Open", bundle: .module)) {
                         history.desktop.openURL(url)
                     }
                     .controlSize(.small)
                 }
-                Button("Reveal") {
+                Button(String(localized: "Reveal", bundle: .module)) {
                     dismiss()
                     history.revealItem(item.id)
                 }
@@ -482,7 +482,7 @@ struct ProductComparisonSheet: View {
     }()
 
     static func formattedDelta(_ delta: Decimal, currency: String) -> String {
-        if delta == 0 { return "Unchanged" }
+        if delta == 0 { return String(localized: "Unchanged", bundle: .module) }
         let sign = delta < 0 ? "−" : "+"
         let absolute = delta < 0 ? -delta : delta
         let formatter = (currency == "JPY") ? zeroDecimalFormatter : twoDecimalFormatter

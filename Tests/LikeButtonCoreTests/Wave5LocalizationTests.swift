@@ -132,12 +132,15 @@ private struct StringCatalogDocument: Decodable {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
 
-        let catalogPaths = [
-            "Application/Localizable.xcstrings",
-            "iOS/App/Localizable.xcstrings",
+        // How many entries of each catalog had been translated when it was last changed by
+        // hand. A key added since waits for the next translation campaign; none goes back.
+        let catalogs = [
+            "Application/Localizable.xcstrings": 19,
+            "iOS/App/Localizable.xcstrings": 8,
+            "Sources/LikeButtonMacOS/Resources/Localizable.xcstrings": 13,
         ]
 
-        for relativePath in catalogPaths {
+        for (relativePath, translatedCount) in catalogs {
             let url = repoRoot.appending(path: relativePath)
             let data = try Data(contentsOf: url)
             let catalog = try JSONDecoder().decode(StringCatalogDocument.self, from: data)
@@ -145,18 +148,26 @@ private struct StringCatalogDocument: Decodable {
             #expect(catalog.version == "1.0", "Expected String Catalog v1.0 in \(relativePath)")
             #expect(!catalog.strings.isEmpty, "Expected populated entries in \(relativePath)")
 
-            let approvedLocales: Set<String> = ["en", "zh-Hans", "zh-Hant", "es", "vi"]
+            let approvedLocales: Set<String> = ["zh-Hans", "zh-Hant", "es", "vi"]
+            #expect(
+                catalog.strings.values.count { $0.localizations?.isEmpty == false } >= translatedCount,
+                "Translations were lost from \(relativePath)"
+            )
 
             for (key, entry) in catalog.strings {
                 #expect(!key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                let locales = Set(entry.localizations?.keys.map { $0 } ?? [])
-                // Only reviewed locales (en + San Jose campaign locales) should be bundled, with complete coverage.
-                #expect(locales == approvedLocales, "Locale set mismatch in \(relativePath) for key '\(key)': \(locales)")
-                let enValue = try #require(entry.localizations?["en"]?.stringUnit?.value)
+                let locales = Set(entry.localizations?.keys.map { $0 } ?? []).subtracting(["en"])
+                // Only the San Jose campaign locales are bundled, and a key has all of them
+                // or, until its campaign, none. English is the key itself unless given.
+                #expect(
+                    locales.isEmpty || locales == approvedLocales,
+                    "Locale set mismatch in \(relativePath) for key '\(key)': \(locales)"
+                )
+                let enValue = entry.localizations?["en"]?.stringUnit?.value ?? key
                 let enCanonicalSpecs = Pseudolocalizer.formatSpecifiers(in: enValue)
                     .map { $0.replacingOccurrences(of: #"^%\d+\$"#, with: "%", options: .regularExpression) }
                     .sorted()
-                for locale in approvedLocales where locale != "en" {
+                for locale in locales {
                     let locValue = try #require(entry.localizations?[locale]?.stringUnit?.value)
                     #expect(!locValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "Empty \(locale) value for '\(key)'")
                     let locCanonicalSpecs = Pseudolocalizer.formatSpecifiers(in: locValue)

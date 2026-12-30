@@ -12,16 +12,16 @@ enum ClickAction: String, CaseIterable {
     /// The action's name in the settings, completing "Clicking the button".
     var title: String {
         switch self {
-        case .showHistory: "Opens History"
-        case .saveClipboard: "Saves the clipboard"
+        case .showHistory: String(localized: "Opens History", bundle: .module)
+        case .saveClipboard: String(localized: "Saves the clipboard", bundle: .module)
         }
     }
 
     /// The button's tool tip while this action is chosen.
     var buttonToolTip: String {
         switch self {
-        case .showHistory: "Drop content on a reaction to save it. Click a reaction to open its history."
-        case .saveClipboard: "Drop content on a reaction to save it. Click a reaction to save the clipboard."
+        case .showHistory: String(localized: "Drop content on a reaction to save it. Click a reaction to open its history.", bundle: .module)
+        case .saveClipboard: String(localized: "Drop content on a reaction to save it. Click a reaction to save the clipboard.", bundle: .module)
         }
     }
 }

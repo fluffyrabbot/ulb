@@ -45,8 +45,8 @@ enum StoreLocationChange: Equatable {
 @MainActor
 @Observable
 final class StoreLocationController {
-    static let folderTitle = "Archive folder"
-    static let finderTitle = "Show in Finder"
+    static let folderTitle = String(localized: "Archive folder", bundle: .module)
+    static let finderTitle = String(localized: "Show in Finder", bundle: .module)
 
     /// The folder the running application keeps its items in.
     private(set) var directory: URL
@@ -103,26 +103,26 @@ final class StoreLocationController {
     private func apply(_ chosen: URL) {
         switch StoreLocationChange.of(chosen: chosen, current: directory) {
         case .unsafeDirectory:
-            StoreFolderPanel.tell("That folder cannot hold the store.", "Choose a writable folder outside system directories and symbolic links.")
+            StoreFolderPanel.tell(String(localized: "That folder cannot hold the store.", bundle: .module), String(localized: "Choose a writable folder outside system directories and symbolic links.", bundle: .module))
         case .unchanged:
             return
         case .insideStore:
             StoreFolderPanel.tell(
-                "That folder is inside the folder your items are kept in.",
-                "Choose a folder outside \(displayedPath)."
+                String(localized: "That folder is inside the folder your items are kept in.", bundle: .module),
+                String(localized: "Choose a folder outside \(displayedPath).", bundle: .module)
             )
         case .holdsOtherFiles(let proposed):
             guard StoreFolderPanel.confirmsFolderInside(chosen, proposed: proposed) else { return }
             do {
                 try StoreLocation.createStoreDirectory(proposed)
             } catch {
-                StoreFolderPanel.tell("The folder could not be made.", error.localizedDescription)
+                StoreFolderPanel.tell(String(localized: "The folder could not be made.", bundle: .module), error.localizedDescription)
                 return
             }
             if case .holdsOtherFiles = StoreLocationChange.of(chosen: proposed, current: directory) {
                 StoreFolderPanel.tell(
-                    "“\(proposed.lastPathComponent)” in that folder holds other files too.",
-                    "Choose an empty folder, or one that already holds your items."
+                    String(localized: "“\(proposed.lastPathComponent)” in that folder holds other files too.", bundle: .module),
+                    String(localized: "Choose an empty folder, or one that already holds your items.", bundle: .module)
                 )
                 return
             }
@@ -145,13 +145,13 @@ final class StoreLocationController {
     /// Notes `destination` as the store's folder and switches the running application to it.
     private func keepAndSwitch(_ destination: URL, expecting contents: StoreFolderContents) {
         guard StoreLocation.isSelectableDirectory(destination), StoreFolderContents.of(destination) == contents else {
-            StoreFolderPanel.tell("That folder changed while it was being selected.", "Choose the folder again.")
+            StoreFolderPanel.tell(String(localized: "That folder changed while it was being selected.", bundle: .module), String(localized: "Choose the folder again.", bundle: .module))
             return
         }
         do {
             try setting.keep(destination)
         } catch {
-            StoreFolderPanel.tell("That folder could not be noted in the settings.", error.localizedDescription)
+            StoreFolderPanel.tell(String(localized: "That folder could not be noted in the settings.", bundle: .module), error.localizedDescription)
             return
         }
         directory = destination
@@ -177,14 +177,14 @@ final class StoreLocationController {
                     directory = destination
                     switchStore(destination)
                     StoreFolderPanel.tell(
-                        "Your items were moved to “\(destination.lastPathComponent)”, but that folder could not be noted in the settings.",
-                        "\(error.localizedDescription) It is used until the application quits; when it next opens, choose that folder."
+                        String(localized: "Your items were moved to “\(destination.lastPathComponent)”, but that folder could not be noted in the settings.", bundle: .module),
+                        String(localized: "\(error.localizedDescription) It is used until the application quits; when it next opens, choose that folder.", bundle: .module)
                     )
                 }
             case .failure(let error):
                 Self.logger.error("The store could not be moved: \(String(describing: error), privacy: .public)")
                 StoreFolderPanel.tell(
-                    "Your items could not be moved.",
+                    String(localized: "Your items could not be moved.", bundle: .module),
                     "\(error.localizedDescription)"
                 )
             }
@@ -204,37 +204,37 @@ enum StoreFolderPanel {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = "Choose the folder to keep your items in."
+        panel.prompt = String(localized: "Choose", bundle: .module)
+        panel.message = String(localized: "Choose the folder to keep your items in.", bundle: .module)
         panel.directoryURL = directory
         return panel.runModal() == .OK ? panel.url : nil
     }
 
     static func confirmsFolderInside(_ chosen: URL, proposed: URL) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "“\(chosen.lastPathComponent)” holds other files."
-        alert.informativeText = "Every file and folder in it would be read as an item or a reaction. Keep your items in a folder named “\(proposed.lastPathComponent)” inside it?"
-        alert.addButton(withTitle: "Use a Folder Inside It")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "“\(chosen.lastPathComponent)” holds other files.", bundle: .module)
+        alert.informativeText = String(localized: "Every file and folder in it would be read as an item or a reaction. Keep your items in a folder named “\(proposed.lastPathComponent)” inside it?", bundle: .module)
+        alert.addButton(withTitle: String(localized: "Use a Folder Inside It", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func confirmsExistingStore(_ store: URL, current: String) -> Bool {
         let alert = NSAlert()
-        alert.messageText = "“\(store.lastPathComponent)” already holds reactions and items."
-        alert.informativeText = "Use them in place of those in \(current)? The items in each folder stay where they are."
-        alert.addButton(withTitle: "Use This Folder")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "“\(store.lastPathComponent)” already holds reactions and items.", bundle: .module)
+        alert.informativeText = String(localized: "Use them in place of those in \(current)? The items in each folder stay where they are.", bundle: .module)
+        alert.addButton(withTitle: String(localized: "Use This Folder", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func choiceForEmptyFolder(_ destination: URL, current: String) -> EmptyFolderChoice {
         let alert = NSAlert()
-        alert.messageText = "Move your items to “\(destination.lastPathComponent)”?"
-        alert.informativeText = "Every reaction and item in \(current) is moved there. To leave them where they are, start with no items in the new folder."
-        alert.addButton(withTitle: "Move Items")
-        alert.addButton(withTitle: "Start with No Items")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = String(localized: "Move your items to “\(destination.lastPathComponent)”?", bundle: .module)
+        alert.informativeText = String(localized: "Every reaction and item in \(current) is moved there. To leave them where they are, start with no items in the new folder.", bundle: .module)
+        alert.addButton(withTitle: String(localized: "Move Items", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Start with No Items", bundle: .module))
+        alert.addButton(withTitle: String(localized: "Cancel", bundle: .module))
         switch alert.runModal() {
         case .alertFirstButtonReturn: return .move
         case .alertSecondButtonReturn: return .startEmpty
@@ -255,22 +255,22 @@ enum StoreFolderPanel {
         NSApplication.shared.activateRegardless()
         while true {
             let alert = NSAlert()
-            alert.messageText = "The folder your items are kept in cannot be found."
-            alert.informativeText = "\((StoreLocation.comparablePath(of: missing) as NSString).abbreviatingWithTildeInPath) is not there. If it is on a disk that is not connected, connect the disk and try again."
-            alert.addButton(withTitle: "Try Again")
-            alert.addButton(withTitle: "Choose Folder…")
-            alert.addButton(withTitle: "Quit")
+            alert.messageText = String(localized: "The folder your items are kept in cannot be found.", bundle: .module)
+            alert.informativeText = String(localized: "\((StoreLocation.comparablePath(of: missing) as NSString).abbreviatingWithTildeInPath) is not there. If it is on a disk that is not connected, connect the disk and try again.", bundle: .module)
+            alert.addButton(withTitle: String(localized: "Try Again", bundle: .module))
+            alert.addButton(withTitle: String(localized: "Choose Folder…", bundle: .module))
+            alert.addButton(withTitle: String(localized: "Quit", bundle: .module))
             switch alert.runModal() {
             case .alertFirstButtonReturn:
                 if case .found(let directory) = setting.resolve() { return directory }
             case .alertSecondButtonReturn:
                 guard let chosen = chosenFolder(startingAt: nil) else { continue }
-                guard StoreLocation.isSelectableDirectory(chosen) else { tell("Choose another folder.", "This location cannot hold the store."); continue }
+                guard StoreLocation.isSelectableDirectory(chosen) else { tell(String(localized: "Choose another folder.", bundle: .module), String(localized: "This location cannot hold the store.", bundle: .module)); continue }
                 var directory = chosen
                 if case .holdsOtherFiles(let proposed) = StoreLocationChange.of(chosen: chosen, current: missing) {
                     guard confirmsFolderInside(chosen, proposed: proposed) else { continue }
                     do { try StoreLocation.createStoreDirectory(proposed) }
-                    catch { tell("The folder could not be made.", error.localizedDescription); continue }
+                    catch { tell(String(localized: "The folder could not be made.", bundle: .module), error.localizedDescription); continue }
                     guard StoreLocation.isSelectableDirectory(proposed), StoreFolderContents.of(proposed) != .other else { continue }
                     directory = proposed
                 }
@@ -278,8 +278,8 @@ enum StoreFolderPanel {
                     try setting.keep(directory)
                 } catch {
                     tell(
-                        "That folder could not be noted in the settings.",
-                        "\(error.localizedDescription) It is used until the application quits, and asked for again when it next opens."
+                        String(localized: "That folder could not be noted in the settings.", bundle: .module),
+                        String(localized: "\(error.localizedDescription) It is used until the application quits, and asked for again when it next opens.", bundle: .module)
                     )
                 }
                 return directory

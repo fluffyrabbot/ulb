@@ -36,12 +36,12 @@ struct FileToBucketPopover: View {
                 Text(headerTitle)
                     .font(.headline)
                 Spacer()
-                Text("⌘⇧M")
+                Text(verbatim: "⌘⇧M")
                     .font(.caption2.monospaced())
                     .foregroundStyle(.secondary)
             }
 
-            TextField("Filter reactions & archive buckets…", text: $query)
+            TextField(String(localized: "Filter reactions & archive buckets…", bundle: .module), text: $query)
                 .textFieldStyle(.roundedBorder)
                 .focused($searchFocused)
                 .onSubmit {
@@ -54,7 +54,7 @@ struct FileToBucketPopover: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     if !archiveMatches.isEmpty {
-                        Text("Archive-Only Buckets")
+                        Text(String(localized: "Archive-Only Buckets", bundle: .module))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.top, 2)
@@ -64,7 +64,7 @@ struct FileToBucketPopover: View {
                     }
 
                     if !pinnedMatches.isEmpty {
-                        Text("Pinned Button Reactions (1–9)")
+                        Text(String(localized: "Pinned Button Reactions (1–9)", bundle: .module))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.top, archiveMatches.isEmpty ? 2 : 6)
@@ -74,7 +74,7 @@ struct FileToBucketPopover: View {
                     }
 
                     if archiveMatches.isEmpty && pinnedMatches.isEmpty {
-                        Text("No matching reactions or archive buckets.")
+                        Text(String(localized: "No matching reactions or archive buckets.", bundle: .module))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
@@ -92,8 +92,8 @@ struct FileToBucketPopover: View {
     }
 
     private var headerTitle: String {
-        if isReviewMode { return "File Reviewed Item" }
-        return targetItems.count == 1 ? "File Item" : "File \(targetItems.count) Items"
+        if isReviewMode { return String(localized: "File Reviewed Item", bundle: .module, comment: "Verb: title of the popover that puts the item under review into a folder") }
+        return targetItems.count == 1 ? String(localized: "File Item", bundle: .module, comment: "Verb: title of the popover that puts one item into a folder") : String(localized: "File \(targetItems.count) Items", bundle: .module, comment: "Verb: title of the popover that puts items into a folder")
     }
 
     private func bucketRow(reaction: Reaction, number: Int?) -> some View {
@@ -107,14 +107,14 @@ struct FileToBucketPopover: View {
                     .lineLimit(1)
                 Spacer()
                 if let number {
-                    Text("\(number)")
+                    Text(number, format: .number)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                 } else {
-                    Text("Archive")
+                    Text(String(localized: "Archive", bundle: .module, comment: "Noun: the folder everything is saved in"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -131,18 +131,19 @@ struct FileToBucketPopover: View {
             .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Move to \(reaction.title)\(number.map { ", shortcut \($0)" } ?? ", archive-only bucket")")
+        .accessibilityLabel(number.map { String(localized: "Move to \(reaction.title), shortcut \($0)", bundle: .module) }
+            ?? String(localized: "Move to \(reaction.title), archive-only bucket", bundle: .module))
     }
 
     private func move(to reaction: Reaction) {
         if isReviewMode {
             HistoryActions.moveReviewedItem(to: reaction, in: history)
-            CaptureAccessibilityAnnouncer.post("Moved reviewed item to \(reaction.title).", priority: .medium)
+            CaptureAccessibilityAnnouncer.post(String(localized: "Moved reviewed item to \(reaction.title).", bundle: .module), priority: .medium)
         } else {
             let count = targetItems.count
             HistoryActions.move(targetItems, to: reaction, in: history)
-            let noun = count == 1 ? "1 item" : "\(count) items"
-            CaptureAccessibilityAnnouncer.post("Moved \(noun) to \(reaction.title).", priority: .medium)
+            let noun = LocalizedCount.items(count)
+            CaptureAccessibilityAnnouncer.post(String(localized: "Moved \(noun) to \(reaction.title).", bundle: .module), priority: .medium)
         }
         onDismiss()
     }

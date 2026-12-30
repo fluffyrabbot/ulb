@@ -16,9 +16,9 @@ enum GettingStartedPage: Int, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .setup: "Setup"
-        case .browser: "Browser"
-        case .finish: "Start Saving"
+        case .setup: String(localized: "Setup", bundle: .module, comment: "Noun: first step of Getting Started")
+        case .browser: String(localized: "Browser", bundle: .module)
+        case .finish: String(localized: "Start Saving", bundle: .module)
         }
     }
 
@@ -69,7 +69,7 @@ final class GettingStartedState {
             savedSample = confirmation
             return confirmation
         } catch {
-            sampleSaveError = "Couldn’t save a sample item. \(error.localizedDescription)"
+            sampleSaveError = String(localized: "Couldn’t save a sample item. \(error.localizedDescription)", bundle: .module)
             return nil
         }
     }

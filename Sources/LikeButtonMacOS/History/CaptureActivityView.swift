@@ -30,29 +30,29 @@ struct CaptureActivityView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Capture Activity")
+                    Text(String(localized: "Capture Activity", bundle: .module))
                         .font(.headline)
-                    Text("This Mac only — historical activity. Archive folders remain the sole source of truth.")
+                    Text(String(localized: "This Mac only — historical activity. Archive folders remain the sole source of truth.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 if history.section != .incomplete && history.count(in: .incomplete) > 0 {
-                    Button("Incomplete (\(history.count(in: .incomplete)))") {
+                    Button(String(localized: "Incomplete (\(history.count(in: .incomplete)))", bundle: .module)) {
                         onOpenIncompleteSaves()
                     }
                     .controlSize(.small)
-                    .accessibilityLabel("Open Incomplete Saves (\(history.count(in: .incomplete)))")
+                    .accessibilityLabel(String(localized: "Open Incomplete Saves (\(history.count(in: .incomplete)))", bundle: .module))
                 }
                 Button {
                     refresh()
                 } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                    Label(String(localized: "Refresh", bundle: .module), systemImage: "arrow.clockwise")
                 }
                 .controlSize(.small)
                 .disabled(isLoading)
-                .accessibilityLabel("Refresh capture activity")
+                .accessibilityLabel(String(localized: "Refresh capture activity", bundle: .module))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -67,9 +67,9 @@ struct CaptureActivityView: View {
                         }
                     } header: {
                         HStack {
-                            Text("Pending Media Retries (\(pendingJobs.count))")
+                            Text(String(localized: "Pending Media Retries (\(pendingJobs.count))", bundle: .module))
                             Spacer()
-                            Button("Retry Now") {
+                            Button(String(localized: "Retry Now", bundle: .module)) {
                                 onRetryNow(nil)
                                 refresh()
                             }
@@ -82,10 +82,10 @@ struct CaptureActivityView: View {
                 Section {
                     if receipts.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("No recent capture activity recorded on this Mac.")
+                            Text(String(localized: "No recent capture activity recorded on this Mac.", bundle: .module))
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
-                            Text("Saves from the browser extension, floating button, clipboard, Services, and imports appear here.")
+                            Text(String(localized: "Saves from the browser extension, floating button, clipboard, Services, and imports appear here.", bundle: .module))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -97,10 +97,10 @@ struct CaptureActivityView: View {
                     }
                 } header: {
                     HStack {
-                        Text("Recent Activity")
+                        Text(String(localized: "Recent Activity", bundle: .module))
                         Spacer()
                         if !receipts.isEmpty {
-                            Button("Clear Activity") {
+                            Button(String(localized: "Clear Activity", bundle: .module)) {
                                 clearReceipts()
                             }
                             .buttonStyle(.borderless)
@@ -122,30 +122,30 @@ struct CaptureActivityView: View {
     private func pendingJobRow(_ job: PendingMediaJob) -> some View {
         let reactionTitle = history.catalog.reaction(job.reactionIdentifier)?.title ?? job.reactionIdentifier.rawValue
         let nextTry = Date.fromUnixMilliseconds(job.nextAttemptMilliseconds)
-        let countLabel = job.downloads.count == 1 ? "1 attachment" : "\(job.downloads.count) attachments"
+        let countLabel = job.downloads.count == 1 ? String(localized: "1 attachment", bundle: .module) : String(localized: "\(job.downloads.count) attachments", bundle: .module)
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(reactionTitle) · \(countLabel)")
+                Text(verbatim: "\(reactionTitle) · \(countLabel)")
                     .font(.callout.weight(.medium))
-                Text("Attempt \(min(job.attempts + 1, PendingMediaQueue.maximumAttempts)) of \(PendingMediaQueue.maximumAttempts) · Next try \(nextTry.formatted(.relative(presentation: .named)))")
+                Text(String(localized: "Attempt \(min(job.attempts + 1, PendingMediaQueue.maximumAttempts)) of \(PendingMediaQueue.maximumAttempts) · Next try \(nextTry.formatted(.relative(presentation: .named)))", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Retry") {
+            Button(String(localized: "Retry", bundle: .module)) {
                 onRetryNow(job.id)
                 refresh()
             }
             .controlSize(.small)
-            .accessibilityLabel("Retry \(countLabel) for \(reactionTitle) now")
-            Button("Dismiss") {
+            .accessibilityLabel(String(localized: "Retry \(countLabel) for \(reactionTitle) now", bundle: .module))
+            Button(String(localized: "Dismiss", bundle: .module)) {
                 dismissPendingJob(job)
             }
             .controlSize(.small)
-            .accessibilityLabel("Dismiss pending retry for \(reactionTitle)")
+            .accessibilityLabel(String(localized: "Dismiss pending retry for \(reactionTitle)", bundle: .module))
         }
         .padding(.vertical, 2)
     }
@@ -170,23 +170,23 @@ struct CaptureActivityView: View {
             switch resolution {
             case .matched(let item):
                 HStack(spacing: 6) {
-                    Button("Show") {
+                    Button(String(localized: "Show", bundle: .module, comment: "Verb")) {
                         onRevealInHistory(item.id)
                     }
                     .controlSize(.small)
-                    .accessibilityLabel("Show \(primaryTitle) in History")
-                    Button("Reveal") {
+                    .accessibilityLabel(String(localized: "Show \(primaryTitle) in History", bundle: .module))
+                    Button(String(localized: "Reveal", bundle: .module)) {
                         history.desktop.revealInFinder([history.fileURL(of: item)])
                     }
                     .controlSize(.small)
-                    .accessibilityLabel("Reveal \(primaryTitle) in Finder")
+                    .accessibilityLabel(String(localized: "Reveal \(primaryTitle) in Finder", bundle: .module))
                 }
             case .ambiguous(_, let first):
-                Button("Show") {
+                Button(String(localized: "Show", bundle: .module)) {
                     onRevealInHistory(first.id)
                 }
                 .controlSize(.small)
-                .accessibilityLabel("Show \(primaryTitle) in History")
+                .accessibilityLabel(String(localized: "Show \(primaryTitle) in History", bundle: .module))
             case .movedOrRemoved, .none:
                 EmptyView()
             }
@@ -196,15 +196,15 @@ struct CaptureActivityView: View {
 
     private func outcomeBadge(_ outcome: CaptureReceipt.Outcome) -> some View {
         let (label, color): (String, Color) = switch outcome {
-        case .saved: ("Saved", .green)
-        case .upgradedFromQueue: ("Upgraded", .teal)
-        case .queuedMedia: ("Retrying", .orange)
-        case .partialFailure: ("Partial", .orange)
-        case .linkFallback: ("Link Fallback", .blue)
-        case .duplicateSkipped: ("Duplicate", .secondary)
-        case .superseded: ("Superseded", .secondary)
-        case .importedSummary: ("Imported", .indigo)
-        case .failed: ("Failed", .red)
+        case .saved: (String(localized: "Saved", bundle: .module, comment: "State or date: when something was saved"), .green)
+        case .upgradedFromQueue: (String(localized: "Upgraded", bundle: .module), .teal)
+        case .queuedMedia: (String(localized: "Retrying", bundle: .module), .orange)
+        case .partialFailure: (String(localized: "Partial", bundle: .module, comment: "Status: only part of a save arrived"), .orange)
+        case .linkFallback: (String(localized: "Link Fallback", bundle: .module), .blue)
+        case .duplicateSkipped: (String(localized: "Duplicate", bundle: .module), .secondary)
+        case .superseded: (String(localized: "Superseded", bundle: .module), .secondary)
+        case .importedSummary: (String(localized: "Imported", bundle: .module), .indigo)
+        case .failed: (String(localized: "Failed", bundle: .module), .red)
         }
         return Text(label)
             .font(.caption2.weight(.semibold))
@@ -293,24 +293,24 @@ struct CaptureActivityView: View {
         case .matched(let item):
             return History.title(of: item)
         case .ambiguous(let count, _):
-            return "Multiple matching copies (\(count))"
+            return String(localized: "Multiple matching copies (\(count))", bundle: .module)
         case .movedOrRemoved:
-            return "Moved or removed"
+            return String(localized: "Moved or removed", bundle: .module)
         case .none:
             switch receipt.outcome {
             case .importedSummary:
-                let imported = "\(receipt.itemCount) \(receipt.itemCount == 1 ? "item" : "items")"
+                let imported = LocalizedCount.items(receipt.itemCount)
                 return receipt.skippedCount > 0
-                    ? "Imported \(imported) (\(receipt.skippedCount) already saved)"
-                    : "Imported \(imported)"
+                    ? String(localized: "Imported \(imported) (\(receipt.skippedCount) already saved)", bundle: .module)
+                    : String(localized: "Imported \(imported)", bundle: .module)
             case .duplicateSkipped:
-                return "Already saved under \(reactionTitle)"
+                return String(localized: "Already saved under \(reactionTitle)", bundle: .module)
             case .superseded:
-                return "Superseded before saving"
+                return String(localized: "Superseded before saving", bundle: .module)
             case .failed:
-                return receipt.errorCode?.summary ?? "Capture failed"
+                return receipt.errorCode?.localizedSummary ?? String(localized: "Capture failed", bundle: .module)
             default:
-                return "\(reactionTitle) · \(receipt.itemCount) \(receipt.itemKind)"
+                return "\(reactionTitle) · \(LocalizedCount.saved(receipt.itemCount, kind: receipt.itemKind))"
             }
         }
     }
@@ -321,8 +321,9 @@ struct CaptureActivityView: View {
             parts.append(ItemFormatter.formatByteCount(receipt.byteCount))
         }
         if receipt.omittedMediaCount > 0 {
-            let word = receipt.omittedMediaCount == 1 ? "attachment" : "attachments"
-            parts.append("\(receipt.omittedMediaCount) \(word) missing or retrying")
+            parts.append(receipt.omittedMediaCount == 1
+                ? String(localized: "1 attachment missing or retrying", bundle: .module)
+                : String(localized: "\(receipt.omittedMediaCount) attachments missing or retrying", bundle: .module))
         }
         parts.append(receipt.timestamp.formatted(.relative(presentation: .named)))
         return parts.joined(separator: " · ")
@@ -330,13 +331,13 @@ struct CaptureActivityView: View {
 
     private static func methodLabel(_ method: Provenance.Method) -> String {
         switch method {
-        case .drop: "Button drop"
-        case .clipboard: "Clipboard"
-        case .browserExtension: "Browser extension"
-        case .externalReaction: "Site reaction"
-        case .archiveImport: "Archive import"
-        case .shareSheet: "Services"
-        case .offlineSnapshot: "Offline snapshot"
+        case .drop: String(localized: "Button drop", bundle: .module)
+        case .clipboard: String(localized: "Clipboard", bundle: .module)
+        case .browserExtension: String(localized: "Browser extension", bundle: .module)
+        case .externalReaction: String(localized: "Site reaction", bundle: .module)
+        case .archiveImport: String(localized: "Archive import", bundle: .module)
+        case .shareSheet: String(localized: "Services", bundle: .module)
+        case .offlineSnapshot: String(localized: "Offline snapshot", bundle: .module)
         }
     }
 }

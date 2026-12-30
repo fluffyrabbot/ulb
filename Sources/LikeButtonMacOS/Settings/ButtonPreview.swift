@@ -16,6 +16,6 @@ struct ButtonPreview: View {
         }
         .floatingPill(cornerRadius: ReactionDropView.cellSize / 2)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Button preview")
+        .accessibilityLabel(String(localized: "Button preview", bundle: .module))
     }
 }

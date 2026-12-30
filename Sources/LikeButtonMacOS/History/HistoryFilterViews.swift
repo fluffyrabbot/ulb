@@ -15,34 +15,34 @@ struct SearchRankingBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else {
-                Text("Search order")
+                Text(String(localized: "Search order", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
             if history.hasActiveSearchWords || !(activeSmartSearch?.searchText.isEmpty ?? true) {
-                Picker("Search Order", selection: Binding(
+                Picker(String(localized: "Search Order", bundle: .module), selection: Binding(
                     get: { history.isOrderedByRelevance ? QueryRanking.relevance : QueryRanking.newestFirst },
                     set: { history.chooseSearchRanking($0) }
                 )) {
-                    Text("Newest").tag(QueryRanking.newestFirst)
-                    Text("Best Matches").tag(QueryRanking.relevance)
+                    Text(String(localized: "Newest", bundle: .module)).tag(QueryRanking.newestFirst)
+                    Text(String(localized: "Best Matches", bundle: .module)).tag(QueryRanking.relevance)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .controlSize(.small)
                 .fixedSize()
-                .accessibilityLabel("Search Order")
+                .accessibilityLabel(String(localized: "Search Order", bundle: .module))
             }
             if let activeSmartSearch {
-                Button("Edit…") {
+                Button(String(localized: "Edit…", bundle: .module)) {
                     history.beginEditSmartSearch(activeSmartSearch)
                 }
                 .controlSize(.small)
                 .accessibilityIdentifier("edit-smart-search-button")
             } else if history.hasActiveSearchWords {
-                Button("Save Search…") {
+                Button(String(localized: "Save Search…", bundle: .module)) {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
                 .controlSize(.small)
@@ -73,7 +73,7 @@ struct VisualFilterPopover: View {
     @State private var sceneLabels: [SceneOption] = []
 
     private static let widthOptions: [WidthOption] = [
-        WidthOption(label: "Any", pixels: nil),
+        WidthOption(label: String(localized: "Any", bundle: .module, comment: "No limit chosen"), pixels: nil),
         WidthOption(label: "1280 px (HD)", pixels: 1280),
         WidthOption(label: "2048 px (2K)", pixels: 2048),
         WidthOption(label: "3840 px (4K)", pixels: 3840),
@@ -82,10 +82,10 @@ struct VisualFilterPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Visual Filters")
+                Text(String(localized: "Visual Filters", bundle: .module))
                     .font(.headline)
                 Spacer()
-                Button("Reset") {
+                Button(String(localized: "Reset", bundle: .module)) {
                     history.visualFilter = VisualFilter()
                 }
                 .controlSize(.small)
@@ -93,7 +93,7 @@ struct VisualFilterPopover: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Color")
+                Text(String(localized: "Color", bundle: .module))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: 8), count: 5), spacing: 8) {
@@ -107,8 +107,8 @@ struct VisualFilterPopover: View {
                             blue: rgb.blue,
                             isSelected: isSelected,
                             diameter: 24,
-                            helpText: "\(preset.name) (\(preset.hex))",
-                            accessibilityLabelText: "Filter by \(preset.name)"
+                            helpText: "\(preset.localizedName) (\(preset.hex))",
+                            accessibilityLabelText: String(localized: "Filter by \(preset.localizedName)", bundle: .module)
                         ) {
                             history.visualFilter.targetColorHex = isSelected ? nil : preset.hex
                         }
@@ -117,13 +117,13 @@ struct VisualFilterPopover: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Aspect Ratio")
+                Text(String(localized: "Aspect Ratio", bundle: .module))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Picker("Aspect Ratio", selection: $history.visualFilter.aspectRatio) {
-                    Text("Any").tag(Optional<AspectRatioCategory>.none)
+                Picker(String(localized: "Aspect Ratio", bundle: .module), selection: $history.visualFilter.aspectRatio) {
+                    Text(String(localized: "Any", bundle: .module)).tag(Optional<AspectRatioCategory>.none)
                     ForEach(AspectRatioCategory.allCases, id: \.self) { category in
-                        Text(category.title).tag(Optional(category))
+                        Text(category.localizedTitle).tag(Optional(category))
                     }
                 }
                 .pickerStyle(.segmented)
@@ -132,10 +132,10 @@ struct VisualFilterPopover: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Minimum Width")
+                Text(String(localized: "Minimum Width", bundle: .module))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Picker("Minimum Width", selection: $history.visualFilter.minimumPixelWidth) {
+                Picker(String(localized: "Minimum Width", bundle: .module), selection: $history.visualFilter.minimumPixelWidth) {
                     ForEach(Self.widthOptions) { option in
                         Text(option.label).tag(option.pixels)
                     }
@@ -145,11 +145,11 @@ struct VisualFilterPopover: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Scene")
+                Text(String(localized: "Scene", bundle: .module, comment: "What a picture shows, as recognised on this Mac"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 if sceneLabels.isEmpty {
-                    Text("Scene labels appear as images finish indexing.")
+                    Text(String(localized: "Scene labels appear as images finish indexing.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 } else {
@@ -160,7 +160,7 @@ struct VisualFilterPopover: View {
                                 Button {
                                     history.visualFilter.sceneLabel = isSelected ? nil : entry.label
                                 } label: {
-                                    Text("\(entry.label) (\(entry.count))")
+                                    Text(verbatim: "\(entry.label) (\(entry.count))")
                                         .font(.caption2)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 4)
@@ -205,34 +205,34 @@ struct VisualFilterActiveBar: View {
                         }
                     }
                     if let scene = history.visualFilter.sceneLabel {
-                        filterChip(label: "Scene: \(scene)") {
+                        filterChip(label: String(localized: "Scene: \(scene)", bundle: .module)) {
                             history.visualFilter.sceneLabel = nil
                         }
                     }
                     if let aspect = history.visualFilter.aspectRatio {
-                        filterChip(label: aspect.title) {
+                        filterChip(label: aspect.localizedTitle) {
                             history.visualFilter.aspectRatio = nil
                         }
                     }
                     if let minWidth = history.visualFilter.minimumPixelWidth {
-                        filterChip(label: "Width ≥ \(minWidth) px") {
+                        filterChip(label: String(localized: "Width ≥ \(String(minWidth)) px", bundle: .module)) {
                             history.visualFilter.minimumPixelWidth = nil
                         }
                     }
                     if let minHeight = history.visualFilter.minimumPixelHeight {
-                        filterChip(label: "Height ≥ \(minHeight) px") {
+                        filterChip(label: String(localized: "Height ≥ \(String(minHeight)) px", bundle: .module)) {
                             history.visualFilter.minimumPixelHeight = nil
                         }
                     }
                 }
             }
             if !history.hasActiveSearchWords {
-                Button("Save Search…") {
+                Button(String(localized: "Save Search…", bundle: .module)) {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
                 .controlSize(.small)
             }
-            Button("Clear") {
+            Button(String(localized: "Clear", bundle: .module, comment: "Verb: remove the filters")) {
                 history.visualFilter = VisualFilter()
             }
             .controlSize(.small)
@@ -260,7 +260,7 @@ struct VisualFilterActiveBar: View {
                     .imageScale(.small)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(label) filter")
+            .accessibilityLabel(String(localized: "Remove \(label) filter", bundle: .module))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
@@ -278,7 +278,7 @@ struct EntityFilterActiveBar: View {
                 .foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 if let kind = history.entityFilter.kind {
-                    Text(kind.title)
+                    Text(kind.localizedTitle)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
@@ -294,12 +294,12 @@ struct EntityFilterActiveBar: View {
             .background(Color.secondary.opacity(0.14), in: Capsule())
             Spacer(minLength: 4)
             if !history.hasActiveSearchWords, !history.hasActiveVisualFilter {
-                Button("Save Search…") {
+                Button(String(localized: "Save Search…", bundle: .module)) {
                     history.beginNewSmartSearch(fromCurrentState: true)
                 }
                 .controlSize(.small)
             }
-            Button("Clear") {
+            Button(String(localized: "Clear", bundle: .module)) {
                 history.entityFilter = EntityFilter()
             }
             .controlSize(.small)

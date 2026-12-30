@@ -54,7 +54,7 @@ struct StoreBrowserView: View {
             .sheet(isPresented: $showingQuickSave) {
                 QuickSaveSheet(reactions: model.buttonReactions) { input, title, reaction in
                     let ok = await model.saveQuickCapture(input: input, title: title, to: reaction)
-                    return ok ? nil : (model.errorMessage ?? "Could not save item.")
+                    return ok ? nil : (model.errorMessage ?? String(localized: "Could not save item."))
                 }
             }
             .sheet(isPresented: $showingSetupSheet) {
@@ -147,9 +147,12 @@ struct StoreBrowserView: View {
 
     private var folderSubtitle: String {
         let location = model.isUbiquitous
-            ? "iCloud Drive folder"
-            : (model.isCustomFolder ? "Files folder" : "On this device")
-        return "\(location) · \(model.totalItemCount) items"
+            ? String(localized: "iCloud Drive folder")
+            : (model.isCustomFolder ? String(localized: "Files folder") : String(localized: "On this device"))
+        let items = model.totalItemCount == 1
+            ? String(localized: "1 item")
+            : String(localized: "\(model.totalItemCount) items")
+        return "\(location) · \(items)"
     }
 
     private var reactionStripSection: some View {
@@ -158,7 +161,7 @@ struct StoreBrowserView: View {
                 HStack(spacing: 8) {
                     ReactionChip(
                         emoji: nil,
-                        title: "All",
+                        title: String(localized: "All"),
                         count: model.totalItemCount,
                         isSelected: model.selectedReactionID == nil
                     ) {
@@ -235,7 +238,7 @@ private struct ReactionChip: View {
                 }
                 Text(title)
                     .lineLimit(1)
-                Text("\(count)")
+                Text(count, format: .number)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(isSelected ? .primary : .secondary)
             }

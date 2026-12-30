@@ -7,8 +7,8 @@ import LikeButtonCore
 extension HistoryLayout {
     var title: String {
         switch self {
-        case .grid: "Grid"
-        case .list: "List"
+        case .grid: String(localized: "Grid", bundle: .module)
+        case .list: String(localized: "List", bundle: .module)
         }
     }
 
@@ -73,14 +73,14 @@ enum HistoryColumn: String, CaseIterable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .title: "Name"
-        case .price: "Price"
-        case .reaction: "Reaction"
-        case .kind: "Kind"
-        case .site: "Site"
-        case .application: "Application"
-        case .date: "Saved"
-        case .size: "Size"
+        case .title: String(localized: "Name", bundle: .module)
+        case .price: String(localized: "Price", bundle: .module)
+        case .reaction: String(localized: "Reaction", bundle: .module)
+        case .kind: String(localized: "Kind", bundle: .module)
+        case .site: String(localized: "Site", bundle: .module)
+        case .application: String(localized: "Application", bundle: .module)
+        case .date: String(localized: "Saved", bundle: .module)
+        case .size: String(localized: "Size", bundle: .module)
         }
     }
 

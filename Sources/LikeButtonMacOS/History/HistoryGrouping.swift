@@ -16,12 +16,12 @@ struct HistoryGroup: Identifiable, Equatable, Sendable {
 extension HistoryGrouping {
     var title: String {
         switch self {
-        case .session: "Session"
-        case .day: "Day"
-        case .week: "Week"
-        case .month: "Month"
-        case .site: "Site"
-        case .application: "Application"
+        case .session: String(localized: "Session", bundle: .module)
+        case .day: String(localized: "Day", bundle: .module)
+        case .week: String(localized: "Week", bundle: .module)
+        case .month: String(localized: "Month", bundle: .module)
+        case .site: String(localized: "Site", bundle: .module)
+        case .application: String(localized: "Application", bundle: .module)
         }
     }
 
@@ -137,7 +137,7 @@ extension HistoryGrouping {
 
     /// The heading over the items that have no origin of this kind.
     private var titleWithoutOrigin: String {
-        self == .site ? "No Web Address" : "No Application Recorded"
+        self == .site ? String(localized: "No Web Address", bundle: .module) : String(localized: "No Application Recorded", bundle: .module)
     }
 
     /// The site an item came from: the host of the page it was on, else of its own
@@ -212,15 +212,15 @@ extension HistoryGrouping {
         let isThisYear = calendar.component(.year, from: start) == calendar.component(.year, from: now)
         let date = start.formatted(isThisYear ? style.month(.wide).day() : style.month(.wide).day().year())
         switch (self, spansAgo) {
-        case (.day, 0): return "Today"
-        case (.day, 1): return "Yesterday"
+        case (.day, 0): return String(localized: "Today", bundle: .module)
+        case (.day, 1): return String(localized: "Yesterday", bundle: .module)
         case (.day, 2..<7): return start.formatted(style.weekday(.wide))
         case (.day, _): return date
-        case (.week, 0): return "This Week"
-        case (.week, 1): return "Last Week"
-        case (.week, _): return "Week of \(date)"
-        case (.month, 0): return "This Month"
-        case (.month, 1): return "Last Month"
+        case (.week, 0): return String(localized: "This Week", bundle: .module)
+        case (.week, 1): return String(localized: "Last Week", bundle: .module)
+        case (.week, _): return String(localized: "Week of \(date)", bundle: .module)
+        case (.month, 0): return String(localized: "This Month", bundle: .module)
+        case (.month, 1): return String(localized: "Last Month", bundle: .module)
         case (.month, _): return start.formatted(isThisYear ? style.month(.wide) : style.month(.wide).year())
         default: return ""
         }

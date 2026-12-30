@@ -36,15 +36,15 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: "General"
-        case .button: "Button & Clipboard"
-        case .reactions: "Reactions"
-        case .browser: "Browser"
-        case .recording: "Site Recording"
-        case .rates: "Rates"
-        case .storage: "Storage & Custody"
-        case .archive: "Import & Export"
-        case .indexing: "Search & Indexing"
+        case .general: String(localized: "General", bundle: .module)
+        case .button: String(localized: "Button & Clipboard", bundle: .module)
+        case .reactions: String(localized: "Reactions", bundle: .module)
+        case .browser: String(localized: "Browser", bundle: .module)
+        case .recording: String(localized: "Site Recording", bundle: .module)
+        case .rates: String(localized: "Rates", bundle: .module, comment: "How often a reaction is given: a settings pane")
+        case .storage: String(localized: "Storage & Custody", bundle: .module)
+        case .archive: String(localized: "Import & Export", bundle: .module)
+        case .indexing: String(localized: "Search & Indexing", bundle: .module)
         }
     }
 
@@ -71,9 +71,9 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .application: "Application"
-        case .browser: "Browser"
-        case .archive: "Archive"
+        case .application: String(localized: "Application", bundle: .module)
+        case .browser: String(localized: "Browser", bundle: .module)
+        case .archive: String(localized: "Archive", bundle: .module)
         }
     }
 
@@ -318,7 +318,7 @@ private struct SettingsWindowView: View {
                     Circle()
                         .fill(isSelected ? Color.white : Color.accentColor)
                         .frame(width: 7, height: 7)
-                        .accessibilityLabel("Recording notice pending")
+                        .accessibilityLabel(String(localized: "Recording notice pending", bundle: .module))
                 }
             }
             .padding(.horizontal, 10)

@@ -14,9 +14,9 @@ struct ResolvedRelatedItem: Identifiable, Equatable, Sendable {
 
     var reasonTitle: String {
         switch reason {
-        case .semantic: "Similar"
-        case .visual: "Visual match"
-        case .nearDuplicate: "Near duplicate"
+        case .semantic: String(localized: "Similar", bundle: .module)
+        case .visual: String(localized: "Visual match", bundle: .module)
+        case .nearDuplicate: String(localized: "Near duplicate", bundle: .module)
         }
     }
 
@@ -78,9 +78,9 @@ struct ItemInspectorView: View {
     static func coverageNoticeText(for coverage: EnrichmentCoverage) -> String? {
         guard coverage.isTruncated else { return nil }
         if let inspected = coverage.pagesInspected, let total = coverage.pagesTotal, inspected < total {
-            return "Indexed first \(inspected) of \(total) pages — later pages weren’t searched."
+            return String(localized: "Indexed first \(inspected) of \(total) pages — later pages weren’t searched.", bundle: .module)
         }
-        return "Indexed up to the page limit — later pages weren’t searched."
+        return String(localized: "Indexed up to the page limit — later pages weren’t searched.", bundle: .module)
     }
 
     private func searchMatch(for item: Item) -> SearchMatchDetail? {
@@ -94,7 +94,7 @@ struct ItemInspectorView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("Inspector")
+                Text(String(localized: "Inspector", bundle: .module))
                     .font(.headline)
                 Spacer()
                 Button(action: onClose) {
@@ -103,8 +103,8 @@ struct ItemInspectorView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .help("Hide Inspector (Command-I)")
-                .accessibilityLabel("Hide Inspector")
+                .help(String(localized: "Hide Inspector (Command-I)", bundle: .module))
+                .accessibilityLabel(String(localized: "Hide Inspector", bundle: .module))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -153,17 +153,17 @@ struct ItemInspectorView: View {
                             }
                             if isCurrentItemLoaded, let ocrText = enrichment.ocrText {
                                 extractedTextSection(
-                                    title: "Text in Image",
+                                    title: String(localized: "Text in Image", bundle: .module),
                                     fullText: ocrText,
-                                    copyLabel: "Copy Image Text",
+                                    copyLabel: String(localized: "Copy Image Text", bundle: .module),
                                     accessibilityID: "inspector-ocr-text"
                                 )
                             }
                             if isCurrentItemLoaded, let linkText = enrichment.linkText {
                                 extractedTextSection(
-                                    title: "Linked Page Text",
+                                    title: String(localized: "Linked Page Text", bundle: .module),
                                     fullText: linkText,
-                                    copyLabel: "Copy Linked Page Text",
+                                    copyLabel: String(localized: "Copy Linked Page Text", bundle: .module),
                                     accessibilityID: "inspector-link-text"
                                 )
                             }
@@ -235,9 +235,9 @@ struct ItemInspectorView: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label("No Selection", systemImage: "info.circle")
+                    Label(String(localized: "No Selection", bundle: .module), systemImage: "info.circle")
                 } description: {
-                    Text("Select an item to inspect its details, extracted text, and related saves.")
+                    Text(String(localized: "Select an item to inspect its details, extracted text, and related saves.", bundle: .module))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -262,7 +262,7 @@ struct ItemInspectorView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Text("·")
+                Text(verbatim: "·")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                 Text(History.kind(of: item).singularTitle)
@@ -270,29 +270,29 @@ struct ItemInspectorView: View {
                     .foregroundStyle(.secondary)
             }
             if !history.capabilities(for: item.id).allowsWrite {
-                Label("Read-only external library (zero writes)", systemImage: "lock.doc")
+                Label(String(localized: "Read-only external library (zero writes)", bundle: .module), systemImage: "lock.doc")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("inspector-readonly-library-badge")
             }
             if history.isOfflineSnapshot(item) {
-                Label("Durable offline Markdown snapshot", systemImage: "doc.richtext")
+                Label(String(localized: "Durable offline Markdown snapshot", bundle: .module), systemImage: "doc.richtext")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("inspector-offline-snapshot-badge")
             }
             if history.isDataless(item) {
-                Label("Stored in cloud — not downloaded or searched locally", systemImage: "icloud")
+                Label(String(localized: "Stored in cloud — not downloaded or searched locally", bundle: .module), systemImage: "icloud")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("inspector-cloud-only-notice")
             }
             HStack(spacing: 6) {
-                Button("Open") { HistoryActions.open([item], in: history) }
-                Button("Finder") { HistoryActions.showInFinder([item], in: history) }
+                Button(String(localized: "Open", bundle: .module, comment: "Verb")) { HistoryActions.open([item], in: history) }
+                Button(String(localized: "Finder", bundle: .module)) { HistoryActions.showInFinder([item], in: history) }
                 if history.features.isMarkdownExportAvailable,
                    let reaction = history.reaction(of: item) {
-                    Button("Markdown") {
+                    Button(String(localized: "Markdown", bundle: .module)) {
                         let exporter = history.markdownExport
                         let store = history.store
                         let enrichmentReader = history.enrichment
@@ -308,18 +308,18 @@ struct ItemInspectorView: View {
                             }
                         }
                     }
-                    .help("Copy as Markdown")
+                    .help(String(localized: "Copy as Markdown", bundle: .module))
                 }
             }
             .controlSize(.small)
             if case .link = item.payload, history.features.isLinkSnapshottingAvailable {
                 if let snapshot = history.offlineSnapshot(for: item) {
                     HStack(spacing: 6) {
-                        Label("Offline copy saved", systemImage: "checkmark.circle.fill")
+                        Label(String(localized: "Offline copy saved", bundle: .module), systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Show") {
+                        Button(String(localized: "Show", bundle: .module)) {
                             history.revealItem(snapshot.id)
                         }
                         .controlSize(.small)
@@ -337,10 +337,10 @@ struct ItemInspectorView: View {
                         if isSavingSnapshot {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.mini)
-                                Text("Saving Offline Snapshot…")
+                                Text(String(localized: "Saving Offline Snapshot…", bundle: .module))
                             }
                         } else {
-                            Label("Save Offline Snapshot", systemImage: "arrow.down.doc")
+                            Label(String(localized: "Save Offline Snapshot", bundle: .module), systemImage: "arrow.down.doc")
                         }
                     }
                     .controlSize(.small)
@@ -357,9 +357,9 @@ struct ItemInspectorView: View {
                 if let badge = match.primaryBadge {
                     Image(systemName: badge.symbolName)
                         .imageScale(.small)
-                    Text("Matched in \(badge.label.lowercased())")
+                    Text(String(localized: "Matched in \(badge.label.lowercased())", bundle: .module))
                 } else {
-                    Text("Search Match")
+                    Text(String(localized: "Search Match", bundle: .module))
                 }
             }
             .font(.caption.weight(.semibold))
@@ -382,7 +382,7 @@ struct ItemInspectorView: View {
             HStack(spacing: 6) {
                 Image(systemName: "square.on.square")
                     .imageScale(.small)
-                Text(count == 1 ? "Compare 1 Near Duplicate…" : "Compare \(count) Near Duplicates…")
+                Text(count == 1 ? String(localized: "Compare 1 Near Duplicate…", bundle: .module) : String(localized: "Compare \(count) Near Duplicates…", bundle: .module))
                     .lineLimit(1)
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -400,36 +400,36 @@ struct ItemInspectorView: View {
 
     private func metadataSection(for item: Item) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Details")
+            Text(String(localized: "Details", bundle: .module))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            detailRow("Saved", History.savedText(of: item.captureDate))
+            detailRow(String(localized: "Saved", bundle: .module), History.savedText(of: item.captureDate))
             if let bytes = history.byteCount(of: item) {
-                detailRow("Size", ItemFormatter.formatByteCount(Int64(bytes)))
+                detailRow(String(localized: "Size", bundle: .module), ItemFormatter.formatByteCount(Int64(bytes)))
             }
             if let site = HistoryGrouping.site(of: item) {
-                detailRow("Site", site)
+                detailRow(String(localized: "Site", bundle: .module), site)
             }
             if let app = HistoryGrouping.application(of: item) {
-                detailRow("App", app)
+                detailRow(String(localized: "App", bundle: .module, comment: "The application an item came from"), app)
             }
             ForEach(ItemFormatter.productMetadataItems(of: item)) { productField in
                 detailRow(productField.label, productField.value)
             }
             if let pageURL = item.provenance.pageURL {
-                linkRow("Page", url: pageURL)
+                linkRow(String(localized: "Page", bundle: .module, comment: "The address of the page an item was on"), url: pageURL)
             }
             if let sourceURL = item.provenance.sourceURL, sourceURL != item.provenance.pageURL {
-                linkRow("Source", url: sourceURL)
+                linkRow(String(localized: "Source", bundle: .module, comment: "Where an item came from"), url: sourceURL)
             }
             if case .link(let targetURL) = item.payload,
                targetURL != item.provenance.pageURL,
                targetURL != item.provenance.sourceURL {
-                linkRow("Address", url: targetURL)
+                linkRow(String(localized: "Address", bundle: .module, comment: "A web address"), url: targetURL)
             }
             if !item.finderTags.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Finder Tags")
+                    Text(String(localized: "Finder Tags", bundle: .module))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)
@@ -442,19 +442,19 @@ struct ItemInspectorView: View {
             }
             if let sidecar = item.sidecar {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Sidecar (\(sidecar.format.displayName))")
+                    Text(String(localized: "Sidecar (\(sidecar.format.displayName))", bundle: .module))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 4)
-                    Text("Read-only overlay from \(sidecar.sidecarFileName)")
+                    Text(String(localized: "Read-only overlay from \(sidecar.sidecarFileName)", bundle: .module))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
-                    if let title = sidecar.title { detailRow("Title", title) }
-                    if let author = sidecar.author { detailRow("Author", author) }
-                    if let extractor = sidecar.extractor { detailRow("Source", extractor) }
-                    if let webpage = sidecar.webpageURL { linkRow("Webpage", url: webpage) }
+                    if let title = sidecar.title { detailRow(String(localized: "Title", bundle: .module), title) }
+                    if let author = sidecar.author { detailRow(String(localized: "Author", bundle: .module), author) }
+                    if let extractor = sidecar.extractor { detailRow(String(localized: "Source", bundle: .module), extractor) }
+                    if let webpage = sidecar.webpageURL { linkRow(String(localized: "Webpage", bundle: .module), url: webpage) }
                     if !sidecar.tags.isEmpty {
-                        detailRow("Tags", sidecar.tags.prefix(12).joined(separator: ", "))
+                        detailRow(String(localized: "Tags", bundle: .module), sidecar.tags.prefix(12).joined(separator: ", "))
                     }
                     if let summary = sidecar.summary, !summary.isEmpty {
                         Text(String(summary.prefix(400)))
@@ -473,7 +473,7 @@ struct ItemInspectorView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
                 ForEach(item.provenance.mediaNotFetched ?? [], id: \.self) { address in
-                    linkRow("Media", url: address)
+                    linkRow(String(localized: "Media", bundle: .module), url: address)
                 }
             }
         }

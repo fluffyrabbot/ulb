@@ -112,7 +112,7 @@ struct LoginItemControls: View {
     @Bindable var loginItem: LoginItemController
 
     var body: some View {
-        Toggle("Open Universal Like Button when you sign in", isOn: $loginItem.isEnabled)
+        Toggle(String(localized: "Open Universal Like Button when you sign in", bundle: .module), isOn: $loginItem.isEnabled)
         if let note = loginItem.statusNote {
             Text(note)
                 .font(.caption)
@@ -120,7 +120,7 @@ struct LoginItemControls: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if loginItem.needsSystemSettingsApproval {
-            Button("Open System Settings") { loginItem.openSystemSettings() }
+            Button(String(localized: "Open System Settings", bundle: .module)) { loginItem.openSystemSettings() }
         }
     }
 }

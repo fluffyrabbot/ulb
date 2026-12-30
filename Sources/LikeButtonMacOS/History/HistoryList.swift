@@ -101,9 +101,9 @@ struct HistoryListHeadings: View {
                 }
                 .buttonStyle(.plain)
                 .frame(of: column)
-                .help("Sort by \(column.title)")
+                .help(String(localized: "Sort by \(column.title)", bundle: .module))
                 .accessibilityLabel(column.title)
-                .accessibilityValue(isSortedBy ? (history.sort.isAscending ? "Sorted ascending" : "Sorted descending") : "")
+                .accessibilityValue(isSortedBy ? (history.sort.isAscending ? String(localized: "Sorted ascending", bundle: .module) : String(localized: "Sorted descending", bundle: .module)) : "")
             }
         }
         .padding(.horizontal, HistoryColumn.spacing)
@@ -171,7 +171,7 @@ struct ItemRow: View {
                     if let stack = history.stack(of: item) {
                         HStack(spacing: 3) {
                             Image(systemName: "square.stack").imageScale(.small)
-                            Text("\(stack.items.count)")
+                            Text(stack.items.count, format: .number)
                         }
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)

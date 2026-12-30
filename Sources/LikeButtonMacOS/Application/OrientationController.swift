@@ -9,8 +9,8 @@ extension Orientation {
     /// pointer capture bar's layout picker.
     var title: String {
         switch self {
-        case .horizontal: "In a Row"
-        case .vertical: "In a Column"
+        case .horizontal: String(localized: "In a Row", bundle: .module)
+        case .vertical: String(localized: "In a Column", bundle: .module)
         }
     }
 }

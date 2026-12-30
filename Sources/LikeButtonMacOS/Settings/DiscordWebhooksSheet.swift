@@ -32,22 +32,22 @@ struct DiscordWebhooksSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Discord Webhooks")
+                    Text(String(localized: "Discord Webhooks", bundle: .module))
                         .font(.headline)
-                    Text("Webhook URLs are stored only in your macOS login keychain and never written into your Universal Like Button folder.")
+                    Text(String(localized: "Webhook URLs are stored only in your macOS login keychain and never written into your Universal Like Button folder.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Done") { dismiss() }
+                Button(String(localized: "Done", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
 
             Divider()
 
             if controller.destinations.isEmpty {
-                Text("No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.")
+                Text(String(localized: "No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -66,25 +66,25 @@ struct DiscordWebhooksSheet: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Add Destination")
+                Text(String(localized: "Add Destination", bundle: .module))
                     .font(.subheadline.weight(.semibold))
                 HStack(spacing: 8) {
-                    TextField("Name (e.g. Design Inspo)", text: $nameInput)
+                    TextField(String(localized: "Name (e.g. Design Inspo)", bundle: .module), text: $nameInput)
                         .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Destination name")
-                    TextField("Channel (optional)", text: $channelLabelInput)
+                        .accessibilityLabel(String(localized: "Destination name", bundle: .module))
+                    TextField(String(localized: "Channel (optional)", bundle: .module), text: $channelLabelInput)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 150)
-                        .accessibilityLabel("Channel label (optional)")
+                        .accessibilityLabel(String(localized: "Channel label (optional)", bundle: .module))
                 }
                 HStack(spacing: 8) {
-                    SecureField("https://discord.com/api/webhooks/…", text: $urlInput)
+                    SecureField("https://discord.com/api/webhooks/…" as String, text: $urlInput)
                         .textFieldStyle(.roundedBorder)
-                        .accessibilityLabel("Discord webhook URL")
-                    TextField("Server (optional)", text: $guildLabelInput)
+                        .accessibilityLabel(String(localized: "Discord webhook URL", bundle: .module))
+                    TextField(String(localized: "Server (optional)", bundle: .module), text: $guildLabelInput)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 150)
-                        .accessibilityLabel("Server label (optional)")
+                        .accessibilityLabel(String(localized: "Server label (optional)", bundle: .module))
                 }
                 HStack {
                     if let formError {
@@ -93,12 +93,12 @@ struct DiscordWebhooksSheet: View {
                             .foregroundStyle(.red)
                             .lineLimit(2)
                     } else {
-                        Text("Supports channel webhooks and ?thread_id=<id> thread targets.")
+                        Text(String(localized: "Supports channel webhooks and ?thread_id=<id> thread targets.", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Add Webhook") { addDestination() }
+                    Button(String(localized: "Add Webhook", bundle: .module)) { addDestination() }
                         .disabled(isAddDisabled)
                 }
             }
@@ -122,14 +122,14 @@ struct DiscordWebhooksSheet: View {
                         Text(destination.name)
                             .font(.body.weight(.medium))
                         if destination.hasThreadTarget {
-                            Text("Thread")
+                            Text(String(localized: "Thread", bundle: .module))
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1)
                                 .background(Color.accentColor.opacity(0.15), in: Capsule())
                         }
                         if isRevoked {
-                            Label("Revoked", systemImage: "exclamationmark.triangle.fill")
+                            Label(String(localized: "Revoked", bundle: .module), systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.orange)
                         }
@@ -144,11 +144,11 @@ struct DiscordWebhooksSheet: View {
                     }
                 }
                 Spacer()
-                Button(isTesting ? "Testing…" : "Send Test") {
+                Button(isTesting ? String(localized: "Testing…", bundle: .module) : String(localized: "Send Test", bundle: .module)) {
                     runTest(for: destination.id)
                 }
                 .disabled(isTesting)
-                Button("Update URL") {
+                Button(String(localized: "Update URL", bundle: .module)) {
                     replacementURLInput = ""
                     replacementError = nil
                     editingURLDestination = destination
@@ -159,8 +159,8 @@ struct DiscordWebhooksSheet: View {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(.borderless)
-                .help("Delete \(destination.name)")
-                .accessibilityLabel("Delete \(destination.name)")
+                .help(String(localized: "Delete \(destination.name)", bundle: .module))
+                .accessibilityLabel(String(localized: "Delete \(destination.name)", bundle: .module))
             }
             if let testStatus {
                 HStack(spacing: 6) {
@@ -178,15 +178,15 @@ struct DiscordWebhooksSheet: View {
 
     private func updateURLSheet(for destination: DiscordWebhookDestination) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Update Webhook URL for \(destination.name)")
+            Text(String(localized: "Update Webhook URL for \(destination.name)", bundle: .module))
                 .font(.headline)
-            Text("Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).")
+            Text(String(localized: "Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).", bundle: .module))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            SecureField("https://discord.com/api/webhooks/…", text: $replacementURLInput)
+            SecureField("https://discord.com/api/webhooks/…" as String, text: $replacementURLInput)
                 .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("New Discord webhook URL")
+                .accessibilityLabel(String(localized: "New Discord webhook URL", bundle: .module))
             if let replacementError {
                 Label(replacementError, systemImage: "exclamationmark.triangle")
                     .font(.caption)
@@ -194,8 +194,8 @@ struct DiscordWebhooksSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { editingURLDestination = nil }
-                Button("Save URL") {
+                Button(String(localized: "Cancel", bundle: .module)) { editingURLDestination = nil }
+                Button(String(localized: "Save URL", bundle: .module)) {
                     do {
                         try controller.updateDestinationURL(replacementURLInput, for: destination.id)
                         testStatusByID.removeValue(forKey: destination.id)

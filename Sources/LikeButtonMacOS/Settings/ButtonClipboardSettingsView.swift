@@ -15,7 +15,7 @@ struct ButtonClipboardSettingsView: View {
     var isClipboardShortcutAvailable = true
 
     /// What the pane says of noting where the clipboard came from.
-    static let clipboardOriginNote = "Include the source app when you save from the clipboard. If the extension can read the page, include its address too. Nothing you copy is read or kept until you save it."
+    static let clipboardOriginNote = String(localized: "Include the source app when you save from the clipboard. If the extension can read the page, include its address too. Nothing you copy is read or kept until you save it.", bundle: .module)
 
     /// The keys that save the clipboard under the first reaction, as a menu writes them.
     static let clipboardShortcutTitle = "⌃⌥⌘L"
@@ -26,39 +26,39 @@ struct ButtonClipboardSettingsView: View {
     /// the same keys is not one, since a press then reaches both.
     static func clipboardShortcutNote(isAvailable: Bool) -> String {
         isAvailable
-            ? "Under the first reaction, from any application."
-            : "The system refused these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same."
+            ? String(localized: "Under the first reaction, from any application.", bundle: .module)
+            : String(localized: "The system refused these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same.", bundle: .module)
     }
 
     var body: some View {
         Form {
-            Section("Floating button") {
-                Picker("Clicking the button", selection: $clickController.clickAction) {
+            Section(String(localized: "Floating button", bundle: .module)) {
+                Picker(String(localized: "Clicking the button", bundle: .module), selection: $clickController.clickAction) {
                     ForEach(ClickAction.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Picker("The button opens", selection: $buttonOrientation.orientation) {
+                Picker(String(localized: "The button opens", bundle: .module), selection: $buttonOrientation.orientation) {
                     ForEach(Orientation.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 Picker(selection: $catalog.symbolStyle) {
-                    ForEach(SymbolStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(SymbolStyle.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
                 } label: {
-                    Text("Show reactions as")
-                    Text("On the button, in menus, in History and in the browser.")
+                    Text(String(localized: "Show reactions as", bundle: .module))
+                    Text(String(localized: "On the button, in menus, in History and in the browser.", bundle: .module))
                 }
                 .pickerStyle(.segmented)
             }
-            Section("Clipboard") {
+            Section(String(localized: "Clipboard", bundle: .module)) {
                 LabeledContent {
                     Text(Self.clipboardShortcutTitle)
-                        .accessibilityLabel("Control-Option-Command-L")
+                        .accessibilityLabel(String(localized: "Control-Option-Command-L", bundle: .module))
                         .foregroundStyle(isClipboardShortcutAvailable ? .primary : .secondary)
                 } label: {
-                    Text("Save the clipboard")
+                    Text(String(localized: "Save the clipboard", bundle: .module))
                     Text(Self.clipboardShortcutNote(isAvailable: isClipboardShortcutAvailable))
                 }
                 Toggle(isOn: $clipboardOrigin.isNoting) {
-                    Text("Note where copies come from")
+                    Text(String(localized: "Note where copies come from", bundle: .module))
                     Text(Self.clipboardOriginNote)
                 }
             }

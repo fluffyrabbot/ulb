@@ -18,7 +18,7 @@ final class ReactionPickerWindow: NSWindow {
             backing: .buffered,
             defer: false
         )
-        title = "Choose Reactions"
+        title = String(localized: "Choose Reactions", bundle: .module)
         isReleasedWhenClosed = false
         contentViewController = NSHostingController(rootView: ReactionPickerView(picker: picker) { [weak self] in
             self?.close()
@@ -72,7 +72,7 @@ struct ReactionPickerView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(picker.stage == .card ? "Your Button" : "Choose Your Reactions").font(.title2.weight(.semibold))
+                Text(picker.stage == .card ? String(localized: "Your Button", bundle: .module) : String(localized: "Choose Your Reactions", bundle: .module)).font(.title2.weight(.semibold))
                 Text(picker.prompt)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -80,7 +80,7 @@ struct ReactionPickerView: View {
             if picker.stage != .card, !picker.isLoadingCounts {
                 HStack(spacing: 12) {
                     ChosenButtonView(picker: picker)
-                    Text(picker.cells.isEmpty ? "Nothing chosen yet" : "\(picker.cells.count) of \(Reaction.maximumCount)")
+                    Text(picker.cells.isEmpty ? String(localized: "Nothing chosen yet", bundle: .module) : String(localized: "\(picker.cells.count) of \(Reaction.maximumCount)", bundle: .module))
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
@@ -93,14 +93,14 @@ struct ReactionPickerView: View {
     private var templates: some View {
         ScrollView {
             VStack(spacing: 8) {
-                row(title: "Choose My Own", detail: "Start with nothing and pick each reaction.") {
+                row(title: String(localized: "Choose My Own", bundle: .module), detail: String(localized: "Start with nothing and pick each reaction.", bundle: .module)) {
                     Image(systemName: "plus.circle")
                         .font(.title2)
                         .foregroundStyle(Color.accentColor)
                 } action: {
                     picker.chooseFreely()
                 }
-                row(title: Self.sharedButtonTitle, detail: "Take the button of a link you copied.") {
+                row(title: Self.sharedButtonTitle, detail: String(localized: "Take the button of a link you copied.", bundle: .module)) {
                     Image(systemName: "link.circle")
                         .font(.title2)
                         .foregroundStyle(Color.accentColor)
@@ -108,7 +108,7 @@ struct ReactionPickerView: View {
                     problem = picker.offerSet() ? nil : Self.noSharedButtonText
                 }
                 ForEach(ReactionTemplate.all) { template in
-                    row(title: template.title, detail: nil) {
+                    row(title: template.localizedTitle, detail: nil) {
                         HStack(spacing: 6) {
                             ForEach(template.set.entries) { entry in
                                 Image(nsImage: picker.catalog.image(of: entry.reaction, side: 22))
@@ -150,19 +150,19 @@ struct ReactionPickerView: View {
         .accessibilityLabel(title)
     }
 
-    static let sharedButtonTitle = "A Shared Button"
+    static let sharedButtonTitle = String(localized: "A Shared Button", bundle: .module)
     /// What is said when the clipboard tells no set.
-    static let noSharedButtonText = "The clipboard holds no link to a button. Copy the link, then try again."
+    static let noSharedButtonText = String(localized: "The clipboard holds no link to a button. Copy the link, then try again.", bundle: .module)
 
     // MARK: - Entries
 
     private var entries: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Search all \(ReactionRegistry.entries.count) reactions", text: $picker.searchText)
+                TextField(String(localized: "Search all \(ReactionRegistry.entries.count) reactions", bundle: .module), text: $picker.searchText)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { picker.chooseFirstFound() }
-                Button("Templates…") { picker.showTemplates() }
+                Button(String(localized: "Templates…", bundle: .module)) { picker.showTemplates() }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -175,7 +175,7 @@ struct ReactionPickerView: View {
                             Section {
                                 ForEach(section.entries) { cell($0) }
                             } header: {
-                                Text(section.meaning.title)
+                                Text(section.meaning.localizedTitle)
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,7 +187,7 @@ struct ReactionPickerView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 16)
                 if picker.found?.isEmpty == true {
-                    Text("No built-in reaction matches that search. You can create a custom reaction in Settings → Reactions.")
+                    Text(String(localized: "No built-in reaction matches that search. You can create a custom reaction in Settings → Reactions.", bundle: .module))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(40)
@@ -234,7 +234,7 @@ struct ReactionPickerView: View {
         }
         .buttonStyle(.plain)
         .disabled(!canChoose)
-        .help(canChoose ? entry.reaction.title : "The button has no room for \(entry.reaction.title).")
+        .help(canChoose ? entry.reaction.title : String(localized: "The button has no room for \(entry.reaction.title).", bundle: .module))
         .accessibilityLabel(entry.reaction.title)
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
@@ -248,15 +248,15 @@ struct ReactionPickerView: View {
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                 .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
-                Button("Copy Picture") {
-                    copied = picker.copyPicture() ? "The picture is copied." : "The picture could not be drawn."
+                Button(String(localized: "Copy Picture", bundle: .module)) {
+                    copied = picker.copyPicture() ? String(localized: "The picture is copied.", bundle: .module) : String(localized: "The picture could not be drawn.", bundle: .module)
                 }
-                Button("Copy Link") {
-                    copied = picker.copyAddress() ? "The link is copied." : nil
+                Button(String(localized: "Copy Link", bundle: .module)) {
+                    copied = picker.copyAddress() ? String(localized: "The link is copied.", bundle: .module) : nil
                 }
                 .disabled(picker.address == nil)
-                Button("Copy for Discord") {
-                    copied = picker.copyForDiscord() ? "The Discord summary is copied." : nil
+                Button(String(localized: "Copy for Discord", bundle: .module)) {
+                    copied = picker.copyForDiscord() ? String(localized: "The Discord summary is copied.", bundle: .module) : nil
                 }
             }
             if picker.address == nil {
@@ -273,7 +273,7 @@ struct ReactionPickerView: View {
     }
 
     /// What the card says of its link while no page is published.
-    static let unpublishedText = "A link to this button will be offered once the page that draws it is published."
+    static let unpublishedText = String(localized: "A link to this button will be offered once the page that draws it is published.", bundle: .module)
 
     // MARK: - Giving
 
@@ -284,11 +284,11 @@ struct ReactionPickerView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 12)
-                Button("Change…") {
+                Button(String(localized: "Change…", bundle: .module)) {
                     copied = nil
                     picker.showEntries()
                 }
-                Button("Done") { done() }
+                Button(String(localized: "Done", bundle: .module)) { done() }
                     .keyboardShortcut(.defaultAction)
             }
         } else {
@@ -309,15 +309,15 @@ struct ReactionPickerView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
-            Button("Not Now") { done() }
+            Button(String(localized: "Not Now", bundle: .module)) { done() }
                 .keyboardShortcut(.cancelAction)
             // Not the default button: Return in the search field chooses what was found.
             if picker.canShowCard {
-                Button("Show Card") { picker.showCard() }
+                Button(String(localized: "Show Card", bundle: .module)) { picker.showCard() }
                     .buttonStyle(.borderedProminent)
             } else {
-                Button("Use These Reactions") {
-                    problem = picker.apply() ? nil : picker.catalog.lastProblem ?? "The reactions could not be changed."
+                Button(String(localized: "Use These Reactions", bundle: .module)) {
+                    problem = picker.apply() ? nil : picker.catalog.lastProblem ?? String(localized: "The reactions could not be changed.", bundle: .module)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!picker.canApply)
@@ -348,8 +348,8 @@ private struct ChosenButtonView: View {
                 .buttonStyle(.plain)
                 .disabled(cell.entry == nil)
                 .help(cell.entry == nil
-                    ? "\(cell.reaction.title) stays: it holds items, or is your own."
-                    : "Take \(cell.reaction.title) off")
+                    ? String(localized: "\(cell.reaction.title) stays: it holds items, or is your own.", bundle: .module)
+                    : String(localized: "Take \(cell.reaction.title) off", bundle: .module))
                 .accessibilityLabel(cell.reaction.title)
             }
             ForEach(0..<max(0, Reaction.maximumCount - cells.count), id: \.self) { _ in

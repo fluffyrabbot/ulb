@@ -210,6 +210,6 @@ extension History {
     func selectionSummary(showingCaptions: Bool) -> String {
         let selected = selectedItems
         if selected.count == 1, !showingCaptions, let item = selected.first { return details(of: item) }
-        return selected.isEmpty ? "" : "\(selected.count) selected"
+        return selected.isEmpty ? "" : String(localized: "\(selected.count) selected", bundle: .module)
     }
 }

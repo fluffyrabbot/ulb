@@ -7,32 +7,34 @@ extension ItemInspectorView {
     func inertWebPreviewSection(_ extraction: InertWebExtraction) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Inert Text Preview")
+                Text(String(localized: "Inert Text Preview", bundle: .module))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !extraction.plainText.isEmpty {
-                    Button("Copy") {
+                    Button(String(localized: "Copy", bundle: .module, comment: "Verb")) {
                         HistoryActions.copyText(extraction.plainText)
                     }
                     .controlSize(.mini)
-                    .accessibilityLabel("Copy Inert Web Text")
+                    .accessibilityLabel(String(localized: "Copy Inert Web Text", bundle: .module))
                 }
             }
-            Label("Previewed as inert text — scripts and external assets blocked", systemImage: "shield.lefthalf.filled")
+            Label(String(localized: "Previewed as inert text — scripts and external assets blocked", bundle: .module), systemImage: "shield.lefthalf.filled")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if extraction.omittedResourceCount > 0 {
-                Text("\(extraction.omittedResourceCount) external or active \(extraction.omittedResourceCount == 1 ? "resource" : "resources") omitted")
+                Text(extraction.omittedResourceCount == 1
+                    ? String(localized: "1 external or active resource omitted", bundle: .module)
+                    : String(localized: "\(extraction.omittedResourceCount) external or active resources omitted", bundle: .module))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
             if let title = extraction.title, !title.isEmpty {
-                detailRow("Document", title)
+                detailRow(String(localized: "Document", bundle: .module), title)
             }
             if let sourceURL = extraction.sourceURL {
-                linkRow("Archived", url: sourceURL)
+                linkRow(String(localized: "Archived", bundle: .module), url: sourceURL)
             }
             if !extraction.plainText.isEmpty {
                 let sanitized = SearchMatchDetail.sanitizeDisplayText(extraction.plainText)
@@ -49,12 +51,12 @@ extension ItemInspectorView {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 if extraction.wasTruncated || isTrimmed {
-                    Text("Showing bounded inert preview · Copy copies extracted text")
+                    Text(String(localized: "Showing bounded inert preview · Copy copies extracted text", bundle: .module))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
             } else {
-                Text("No readable text content found after stripping active scripts and markup.")
+                Text(String(localized: "No readable text content found after stripping active scripts and markup.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -64,7 +66,7 @@ extension ItemInspectorView {
 
     func productPriceHistorySection(for item: Item, priceHistory: ProductPriceHistory?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Price Tracking")
+            Text(String(localized: "Price Tracking", bundle: .module))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if let latest = priceHistory?.latestObservation {
@@ -72,23 +74,23 @@ extension ItemInspectorView {
                     explicit: latest.currency ?? item.provenance.product?.currency,
                     displayPrice: latest.price
                 )
-                detailRow("Latest", latest.price)
+                detailRow(String(localized: "Latest", bundle: .module), latest.price)
                 if let delta = priceHistory?.priceDelta(from: item.provenance.product?.priceAmount) {
-                    detailRow("Change", ProductComparisonSheet.formattedDelta(delta, currency: currency))
+                    detailRow(String(localized: "Change", bundle: .module), ProductComparisonSheet.formattedDelta(delta, currency: currency))
                 }
                 if let availability = latest.availability {
-                    detailRow("Status", availability)
+                    detailRow(String(localized: "Status", bundle: .module), availability)
                 }
-                detailRow("Checked", History.savedText(of: latest.observedAt))
+                detailRow(String(localized: "Checked", bundle: .module), History.savedText(of: latest.observedAt))
             } else {
-                Text("Not manually refreshed yet.")
+                Text(String(localized: "Not manually refreshed yet.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
             Button {
                 history.beginProductComparison(initialReactionID: item.reactionIdentifier)
             } label: {
-                Label("Compare Products…", systemImage: "chart.bar.doc.horizontal")
+                Label(String(localized: "Compare Products…", bundle: .module), systemImage: "chart.bar.doc.horizontal")
             }
             .controlSize(.small)
             .accessibilityIdentifier("inspector-compare-products")
@@ -98,17 +100,17 @@ extension ItemInspectorView {
 
     func pdfBibliographySection(_ bibliography: PDFBibliography) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("PDF Bibliography")
+            Text(String(localized: "PDF Bibliography", bundle: .module))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if let title = bibliography.title {
-                detailRow("Title", title)
+                detailRow(String(localized: "Title", bundle: .module), title)
             }
             if !bibliography.authors.isEmpty {
-                detailRow("Authors", bibliography.authors.joined(separator: ", "))
+                detailRow(String(localized: "Authors", bundle: .module), bibliography.authors.joined(separator: ", "))
             }
             if bibliography.pageCount > 0 {
-                detailRow("Pages", "\(bibliography.pageCount)")
+                detailRow(String(localized: "Pages", bundle: .module), "\(bibliography.pageCount)")
             }
             if let doi = bibliography.doi {
                 if let url = EntityKind.doi.actionURL(normalizedValue: doi.lowercased(), displayValue: doi) {
@@ -134,7 +136,7 @@ extension ItemInspectorView {
 
     func extractedEntitiesSection(_ entities: [ExtractedEntity]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Extracted Entities")
+            Text(String(localized: "Extracted Entities", bundle: .module))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 5) {
@@ -163,7 +165,7 @@ extension ItemInspectorView {
                             )
                         }
                         .buttonStyle(.plain)
-                        .help("Filter by \(entity.kind.title): \(entity.value)")
+                        .help(String(localized: "Filter by \(entity.kind.localizedTitle): \(entity.value)", bundle: .module))
 
                         if let openableURL = entity.openableURL {
                             Button {
@@ -174,8 +176,8 @@ extension ItemInspectorView {
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.borderless)
-                            .help("Open \(openableURL.absoluteString)")
-                            .accessibilityLabel("Open \(entity.value)")
+                            .help(String(localized: "Open \(openableURL.absoluteString)", bundle: .module))
+                            .accessibilityLabel(String(localized: "Open \(entity.value)", bundle: .module))
                         }
                     }
                 }
@@ -186,18 +188,18 @@ extension ItemInspectorView {
 
     func visualDetailsSection(_ metadata: VisualMetadata) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Visual Details")
+            Text(String(localized: "Visual Details", bundle: .module))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             if metadata.pixelWidth > 0, metadata.pixelHeight > 0 {
                 detailRow(
-                    "Dimensions",
-                    "\(metadata.pixelWidth) × \(metadata.pixelHeight) · \(metadata.aspectRatioCategory.title)"
+                    String(localized: "Dimensions", bundle: .module),
+                    "\(metadata.pixelWidth) × \(metadata.pixelHeight) · \(metadata.aspectRatioCategory.localizedTitle)"
                 )
             }
             if !metadata.dominantColors.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Palette")
+                    Text(String(localized: "Palette", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
@@ -210,8 +212,8 @@ extension ItemInspectorView {
                                 blue: rgb.blue,
                                 isSelected: isSelected,
                                 diameter: 22,
-                                helpText: "Filter by \(swatch.hex) (\(Int((swatch.coverage * 100).rounded()))%)",
-                                accessibilityLabelText: "Filter by color \(swatch.hex)"
+                                helpText: String(localized: "Filter by \(swatch.hex) (\(Int((swatch.coverage * 100).rounded()))%)", bundle: .module),
+                                accessibilityLabelText: String(localized: "Filter by color \(swatch.hex)", bundle: .module)
                             ) {
                                 history.visualFilter.targetColorHex = isSelected ? nil : swatch.hex
                             }
@@ -221,7 +223,7 @@ extension ItemInspectorView {
             }
             if !metadata.sceneLabels.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Scenes")
+                    Text(String(localized: "Scenes", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -241,7 +243,7 @@ extension ItemInspectorView {
                                         )
                                 }
                                 .buttonStyle(.plain)
-                                .help("Filter by scene '\(label)'")
+                                .help(String(localized: "Filter by scene '\(label)'", bundle: .module))
                             }
                         }
                     }
@@ -259,24 +261,24 @@ extension ItemInspectorView {
     ) -> some View {
         if cues.isEmpty, let fullText {
             extractedTextSection(
-                title: "Transcript",
+                title: String(localized: "Transcript", bundle: .module),
                 fullText: fullText,
-                copyLabel: "Copy Transcript",
+                copyLabel: String(localized: "Copy Transcript", bundle: .module),
                 accessibilityID: "inspector-transcript-text"
             )
         } else {
             let copyPayload = fullText ?? cues.map { "[\($0.formattedTimestamp)] \($0.text)" }.joined(separator: "\n")
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("Transcript")
+                    Text(String(localized: "Transcript", bundle: .module))
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Copy") {
+                    Button(String(localized: "Copy", bundle: .module)) {
                         HistoryActions.copyText(copyPayload)
                     }
                     .controlSize(.mini)
-                    .accessibilityLabel("Copy Transcript")
+                    .accessibilityLabel(String(localized: "Copy Transcript", bundle: .module))
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(cues.prefix(40).enumerated()), id: \.offset) { _, cue in
@@ -286,7 +288,7 @@ extension ItemInspectorView {
                     }
                 }
                 if cues.count > 40 {
-                    Text("Showing first 40 of \(cues.count) cues · Copy copies full transcript")
+                    Text(String(localized: "Showing first 40 of \(cues.count) cues · Copy copies full transcript", bundle: .module))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -313,7 +315,7 @@ extension ItemInspectorView {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Copy") {
+                Button(String(localized: "Copy", bundle: .module)) {
                     HistoryActions.copyText(fullText)
                 }
                 .controlSize(.mini)
@@ -328,7 +330,7 @@ extension ItemInspectorView {
                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityIdentifier(accessibilityID)
             if isTruncated {
-                Text("Showing preview · Copy copies full text")
+                Text(String(localized: "Showing preview · Copy copies full text", bundle: .module))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -338,7 +340,7 @@ extension ItemInspectorView {
     func relatedItemsSection(isLoaded: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Related Items")
+                Text(String(localized: "Related Items", bundle: .module))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 if isLoading || !isLoaded {
@@ -347,8 +349,8 @@ extension ItemInspectorView {
             }
             if isLoaded, related.isEmpty {
                 Text(history.indexStatus.isIndexing
-                    ? "Indexing is still running — related items will appear once indexed."
-                    : "No related items found in this store.")
+                    ? String(localized: "Indexing is still running — related items will appear once indexed.", bundle: .module)
+                    : String(localized: "No related items found in this store.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             } else if isLoaded {
@@ -374,7 +376,7 @@ extension ItemInspectorView {
                                         .imageScale(.small)
                                     Text(match.reasonTitle)
                                     if let reaction = history.reaction(of: match.item) {
-                                        Text("·")
+                                        Text(verbatim: "·")
                                         Text(reaction.title)
                                             .lineLimit(1)
                                     }
@@ -388,7 +390,7 @@ extension ItemInspectorView {
                         .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(History.title(of: match.item)), \(match.reasonTitle)")
+                    .accessibilityLabel(Text(verbatim: "\(History.title(of: match.item)), \(match.reasonTitle)"))
                 }
             }
         }

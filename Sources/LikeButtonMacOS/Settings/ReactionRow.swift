@@ -156,8 +156,8 @@ struct ReactionRow<Handle: View>: View {
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.35)))
             }
             .buttonStyle(.plain)
-            .help("Choose the emoji, icon or picture")
-            .accessibilityLabel("Symbol of \(reaction.title)")
+            .help(String(localized: "Choose the emoji, icon or picture", bundle: .module))
+            .accessibilityLabel(String(localized: "Symbol of \(reaction.title)", bundle: .module))
             .popover(isPresented: $isPickingSymbol, arrowEdge: .bottom) {
                 SymbolPicker(catalog: catalog, reactionIdentifier: reaction.id)
             }
@@ -181,38 +181,42 @@ struct ReactionRow<Handle: View>: View {
                 return true
             }
             VStack(alignment: .leading, spacing: 2) {
-                TextField("Name", text: $title)
+                TextField(String(localized: "Name", bundle: .module), text: $title)
                     .textFieldStyle(.roundedBorder)
                     .focused($isEditingTitle)
                     .onSubmit(commitTitle)
                     .onChange(of: isEditingTitle) { _, editing in if !editing { commitTitle() } }
-                    .accessibilityLabel("Name")
+                    .accessibilityLabel(String(localized: "Name", bundle: .module))
                 if let problem, title != reaction.title {
                     Text(problem.message).font(.caption).foregroundStyle(.red)
                 } else if let boundDestination {
-                    Label("Drop sends to \(boundDestination.name)", systemImage: "paperplane.fill")
+                    Label(String(localized: "Drop sends to \(boundDestination.name)", bundle: .module), systemImage: "paperplane.fill")
                         .font(.caption)
                         .foregroundStyle(Color.accentColor)
                 } else if reaction.isArchiveOnly {
-                    let layoutSuffix = reaction.writeLayout != .flat ? " · \(reaction.writeLayout.shortLabel)" : ""
-                    Label("Archive-only bucket\(layoutSuffix)", systemImage: "archivebox")
+                    Label(
+                        reaction.writeLayout != .flat
+                            ? String(localized: "Archive-only bucket · \(reaction.writeLayout.localizedShortLabel)", bundle: .module)
+                            : String(localized: "Archive-only bucket", bundle: .module),
+                        systemImage: "archivebox"
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if reaction.writeLayout != .flat || reaction.namingPreset != .standard {
                     let parts = [
-                        reaction.writeLayout != .flat ? reaction.writeLayout.shortLabel : nil,
-                        reaction.namingPreset != .standard ? reaction.namingPreset.shortLabel : nil,
+                        reaction.writeLayout != .flat ? reaction.writeLayout.localizedShortLabel : nil,
+                        reaction.namingPreset != .standard ? reaction.namingPreset.localizedShortLabel : nil,
                     ].compactMap { $0 }.joined(separator: " · ")
-                    Label("New saves: \(parts)", systemImage: "folder.badge.gearshape")
+                    Label(String(localized: "New saves: \(parts)", bundle: .module), systemImage: "folder.badge.gearshape")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if isFirst {
-                    Label("Clipboard shortcut saves here", systemImage: "keyboard")
+                    Label(String(localized: "Clipboard shortcut saves here", bundle: .module), systemImage: "keyboard")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Text(catalog.countsLoaded ? (itemCount == 1 ? "1 item" : "\(itemCount) items") : "Loading…")
+            Text(catalog.countsLoaded ? LocalizedCount.items(itemCount) : String(localized: "Loading…", bundle: .module))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 60, alignment: .trailing)
@@ -221,7 +225,7 @@ struct ReactionRow<Handle: View>: View {
                     catalog.setArchiveOnly(!reaction.isArchiveOnly, of: reaction)
                 } label: {
                     Label(
-                        reaction.isArchiveOnly ? "Pin to Floating Button" : "Make Archive-Only Bucket",
+                        reaction.isArchiveOnly ? String(localized: "Pin to Floating Button", bundle: .module) : String(localized: "Make Archive-Only Bucket", bundle: .module),
                         systemImage: reaction.isArchiveOnly ? "pin" : "archivebox"
                     )
                 }
@@ -231,15 +235,15 @@ struct ReactionRow<Handle: View>: View {
                         : catalog.buttonReactions.count <= 1
                 )
                 Divider()
-                Menu("Folder Layout (New Saves)") {
+                Menu(String(localized: "Folder Layout (New Saves)", bundle: .module)) {
                     ForEach(BucketWriteLayout.allCases, id: \.self) { layout in
                         Button {
                             catalog.setWriteLayout(layout, of: reaction)
                         } label: {
                             if reaction.writeLayout == layout {
-                                Label(layout.displayName, systemImage: "checkmark")
+                                Label(layout.localizedDisplayName, systemImage: "checkmark")
                             } else {
-                                Text(layout.displayName)
+                                Text(layout.localizedDisplayName)
                             }
                         }
                     }
@@ -248,36 +252,36 @@ struct ReactionRow<Handle: View>: View {
                         Text(warning)
                     }
                 }
-                Menu("File Naming (New Saves)") {
+                Menu(String(localized: "File Naming (New Saves)", bundle: .module)) {
                     ForEach(BucketNamingPreset.allCases, id: \.self) { preset in
                         Button {
                             catalog.setNamingPreset(preset, of: reaction)
                         } label: {
                             if reaction.namingPreset == preset {
-                                Label(preset.displayName, systemImage: "checkmark")
+                                Label(preset.localizedDisplayName, systemImage: "checkmark")
                             } else {
-                                Text(preset.displayName)
+                                Text(preset.localizedDisplayName)
                             }
                         }
                     }
                 }
                 if let webhooks, !webhooks.destinations.isEmpty {
                     Divider()
-                    Section("Discord Webhook") {
+                    Section(String(localized: "Discord Webhook", bundle: .module)) {
                         Button {
                             webhooks.setBinding(nil, for: reaction, in: catalog.store)
                         } label: {
                             if boundDestination == nil {
-                                Label("Local Only", systemImage: "checkmark")
+                                Label(String(localized: "Local Only", bundle: .module), systemImage: "checkmark")
                             } else {
-                                Text("Local Only")
+                                Text(String(localized: "Local Only", bundle: .module))
                             }
                         }
                         ForEach(webhooks.destinations) { destination in
                             Button {
                                 webhooks.setBinding(destination.id, for: reaction, in: catalog.store)
                             } label: {
-                                let label = destination.hasThreadTarget ? "\(destination.name) (Thread)" : destination.name
+                                let label = destination.hasThreadTarget ? String(localized: "\(destination.name) (Thread)", bundle: .module) : destination.name
                                 if boundDestination?.id == destination.id {
                                     Label(label, systemImage: "checkmark")
                                 } else {
@@ -294,8 +298,8 @@ struct ReactionRow<Handle: View>: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("More options for \(reaction.title)")
-            .accessibilityLabel("More options for \(reaction.title)")
+            .help(String(localized: "More options for \(reaction.title)", bundle: .module))
+            .accessibilityLabel(String(localized: "More options for \(reaction.title)", bundle: .module))
             Button {
                 isConfirmingRemoval = true
             } label: {
@@ -303,31 +307,31 @@ struct ReactionRow<Handle: View>: View {
             }
             .buttonStyle(.borderless)
             .disabled(!catalog.countsLoaded || (reaction.isPinnedToButton && catalog.buttonReactions.count <= 1))
-            .help(reaction.isDetachOnly ? "Detach \(reaction.title)" : "Delete \(reaction.title)")
-            .accessibilityLabel(reaction.isDetachOnly ? "Detach \(reaction.title)" : "Delete \(reaction.title)")
+            .help(reaction.isDetachOnly ? String(localized: "Detach \(reaction.title)", bundle: .module) : String(localized: "Delete \(reaction.title)", bundle: .module))
+            .accessibilityLabel(reaction.isDetachOnly ? String(localized: "Detach \(reaction.title)", bundle: .module) : String(localized: "Delete \(reaction.title)", bundle: .module))
             .confirmationDialog(
-                reaction.isDetachOnly ? "Detach \(reaction.title)?" : "Delete \(reaction.title)?",
+                reaction.isDetachOnly ? String(localized: "Detach \(reaction.title)?", bundle: .module) : String(localized: "Delete \(reaction.title)?", bundle: .module),
                 isPresented: $isConfirmingRemoval
             ) {
                 if reaction.isDetachOnly {
-                    Button("Detach Folder", role: .destructive) { catalog.remove(reaction) }
+                    Button(String(localized: "Detach Folder", bundle: .module), role: .destructive) { catalog.remove(reaction) }
                 } else {
                     if itemCount > 0 {
                         ForEach(catalog.reactions.filter { $0.id != reaction.id }) { other in
-                            Button("Move \(itemCount == 1 ? "1 Item" : "\(itemCount) Items") to \(other.title)") {
+                            Button(itemCount == 1 ? String(localized: "Move 1 Item to \(other.title)", bundle: .module) : String(localized: "Move \(itemCount) Items to \(other.title)", bundle: .module)) {
                                 catalog.remove(reaction, movingItemsTo: other)
                             }
                         }
                     }
-                    Button("Move Folder to the Trash", role: .destructive) { catalog.remove(reaction) }
+                    Button(String(localized: "Move Folder to the Trash", bundle: .module), role: .destructive) { catalog.remove(reaction) }
                 }
             } message: {
                 if reaction.isDetachOnly {
-                    Text("This removes the folder from Universal Like Button without trashing or modifying its files.")
+                    Text(String(localized: "This removes the folder from Universal Like Button without trashing or modifying its files.", bundle: .module))
                 } else {
                     Text(itemCount == 0
-                        ? "Its empty folder goes to the Trash."
-                        : "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.")
+                        ? String(localized: "Its empty folder goes to the Trash.", bundle: .module)
+                        : String(localized: "Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.", bundle: .module))
                 }
             }
         }

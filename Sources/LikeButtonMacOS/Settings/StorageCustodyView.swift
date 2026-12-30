@@ -41,7 +41,7 @@ struct StorageCustodyView: View {
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("Inspecting archive folders and storage locations…")
+                    Text(String(localized: "Inspecting archive folders and storage locations…", bundle: .module))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -59,7 +59,7 @@ struct StorageCustodyView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
-                        Button("Dismiss") {
+                        Button(String(localized: "Dismiss", bundle: .module)) {
                             self.rebuildNotice = nil
                         }
                         .controlSize(.small)
@@ -74,7 +74,7 @@ struct StorageCustodyView: View {
         .task { refresh() }
         .sheet(isPresented: $isShowingAdoptSheet) {
             LibraryAdoptionSheet(store: storeProvider(), bindingStore: bindingStore) {
-                self.rebuildNotice = "Adopted read-only external library."
+                self.rebuildNotice = String(localized: "Adopted read-only external library.", bundle: .module)
                 self.onRebuildCatalogCache?()
                 self.refresh()
             }
@@ -92,11 +92,11 @@ struct StorageCustodyView: View {
         Section {
             if mountedLibraries.isEmpty {
                 LabeledContent {
-                    Button("Adopt Folder…") { isShowingAdoptSheet = true }
+                    Button(String(localized: "Adopt Folder…", bundle: .module)) { isShowingAdoptSheet = true }
                         .controlSize(.small)
                 } label: {
-                    Text("No external libraries mounted")
-                    Text("Adopt an existing folder tree read-only (zero bytes and zero dotfiles written) to browse and search it alongside your archive.")
+                    Text(String(localized: "No external libraries mounted", bundle: .module))
+                    Text(String(localized: "Adopt an existing folder tree read-only (zero bytes and zero dotfiles written) to browse and search it alongside your archive.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -107,31 +107,33 @@ struct StorageCustodyView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Label(library.rootDirectory.lastPathComponent, systemImage: "folder.badge.gearshape")
                                 .fontWeight(.medium)
-                            Text("Read-Only")
+                            Text(String(localized: "Read-Only", bundle: .module))
                                 .font(.caption2)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Color.secondary.opacity(0.15), in: Capsule())
                             Spacer()
                             if reachableLibraryIDs.contains(library.bindingID) {
-                                Button("Reveal") {
+                                Button(String(localized: "Reveal", bundle: .module)) {
                                     desktop.revealInFinder([library.rootDirectory])
                                 }
                                 .controlSize(.small)
-                                .accessibilityLabel("Reveal external library \(library.rootDirectory.lastPathComponent) in Finder")
+                                .accessibilityLabel(String(localized: "Reveal external library \(library.rootDirectory.lastPathComponent) in Finder", bundle: .module))
                             }
-                            Button("Detach", role: .destructive) {
+                            Button(String(localized: "Detach", bundle: .module), role: .destructive) {
                                 detachLibrary(library)
                             }
                             .controlSize(.small)
-                            .accessibilityLabel("Detach external library \(library.rootDirectory.lastPathComponent)")
+                            .accessibilityLabel(String(localized: "Detach external library \(library.rootDirectory.lastPathComponent)", bundle: .module))
                         }
                         Text(verbatim: library.rootPath)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                         let projectionSummary = library.projections.map(\.scope.displayPath).joined(separator: ", ")
-                        Text("Projections: \(projectionSummary) · Max depth \(library.maxDepth) · Unscoped MCP: \(library.allowUnscopedLocalMCP ? "On" : "Off")")
+                        Text(library.allowUnscopedLocalMCP
+                            ? String(localized: "Projections: \(projectionSummary) · Max depth \(library.maxDepth) · Unscoped MCP: On", bundle: .module)
+                            : String(localized: "Projections: \(projectionSummary) · Max depth \(library.maxDepth) · Unscoped MCP: Off", bundle: .module))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -140,12 +142,12 @@ struct StorageCustodyView: View {
                 }
                 HStack {
                     Spacer()
-                    Button("Adopt Another Folder…") { isShowingAdoptSheet = true }
+                    Button(String(localized: "Adopt Another Folder…", bundle: .module)) { isShowingAdoptSheet = true }
                         .controlSize(.small)
                 }
             }
         } header: {
-            Text("External Library Folders (Read-Only)")
+            Text(String(localized: "External Library Folders (Read-Only)", bundle: .module))
         }
     }
 
@@ -154,7 +156,7 @@ struct StorageCustodyView: View {
         do {
             _ = try bindingStore.detachLibrary(bindingID: library.bindingID)
             store.invalidateMountedRoot(bindingID: library.bindingID)
-            rebuildNotice = "Detached '\(library.rootDirectory.lastPathComponent)' without modifying any files."
+            rebuildNotice = String(localized: "Detached '\(library.rootDirectory.lastPathComponent)' without modifying any files.", bundle: .module)
             onRebuildCatalogCache?()
             refresh()
         } catch {
@@ -163,54 +165,54 @@ struct StorageCustodyView: View {
     }
 
     private func summarySection(_ report: StoreCustodyReport) -> some View {
-        Section("Archive Summary") {
+        Section(String(localized: "Archive Summary", bundle: .module)) {
             LabeledContent {
                 HStack(spacing: 8) {
                     Button {
                         isShowingDoctorSheet = true
                     } label: {
-                        Label("Diagnostics", systemImage: "stethoscope")
+                        Label(String(localized: "Diagnostics", bundle: .module), systemImage: "stethoscope")
                     }
                     .controlSize(.small)
-                    .accessibilityLabel("Run archive diagnostics")
+                    .accessibilityLabel(String(localized: "Run archive diagnostics", bundle: .module))
                     Button {
                         refresh()
                     } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
+                        Label(String(localized: "Refresh", bundle: .module), systemImage: "arrow.clockwise")
                     }
                     .controlSize(.small)
                     .disabled(isLoading)
-                    .accessibilityLabel("Refresh storage and custody report")
+                    .accessibilityLabel(String(localized: "Refresh storage and custody report", bundle: .module))
                 }
             } label: {
-                Text("Maintenance")
-                Text("What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.")
+                Text(String(localized: "Maintenance", bundle: .module))
+                Text(String(localized: "What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            LabeledContent("Saved items") {
-                Text("\(report.totalItems) total · \(report.localItems) local · \(report.datalessItems) cloud-evicted")
+            LabeledContent(String(localized: "Saved items", bundle: .module)) {
+                Text(String(localized: "\(report.totalItems) total · \(report.localItems) local · \(report.datalessItems) cloud-evicted", bundle: .module))
             }
-            LabeledContent("Archive size") {
+            LabeledContent(String(localized: "Archive size", bundle: .module)) {
                 Text(ItemFormatter.formatByteCount(report.totalBytes))
             }
-            LabeledContent("Incomplete & retrying") {
-                Text("\(report.incompleteItemCount) incomplete · \(report.pendingMediaJobCount) retrying")
+            LabeledContent(String(localized: "Incomplete & retrying", bundle: .module)) {
+                Text(String(localized: "\(report.incompleteItemCount) incomplete · \(report.pendingMediaJobCount) retrying", bundle: .module))
             }
-            LabeledContent("Image provenance") {
+            LabeledContent(String(localized: "Image provenance", bundle: .module)) {
                 if report.provenanceScannedImages == 0 {
-                    Text("No local images scanned")
+                    Text(String(localized: "No local images scanned", bundle: .module))
                         .foregroundStyle(.secondary)
                 } else if report.provenanceIssueCount == 0 {
-                    Text("\(report.provenanceHealthyImages) of \(report.provenanceScannedImages) healthy")
+                    Text(String(localized: "\(report.provenanceHealthyImages) of \(report.provenanceScannedImages) healthy", bundle: .module))
                 } else {
-                    Text("\(report.provenanceHealthyImages) healthy · \(report.provenanceIssueCount) with missing or mismatched metadata")
+                    Text(String(localized: "\(report.provenanceHealthyImages) healthy · \(report.provenanceIssueCount) with missing or mismatched metadata", bundle: .module))
                         .foregroundStyle(.orange)
                 }
             }
-            LabeledContent("Store identity") {
-                Text(report.storeIdentity ?? "Not established yet")
+            LabeledContent(String(localized: "Store identity", bundle: .module)) {
+                Text(report.storeIdentity ?? String(localized: "Not established yet", bundle: .module))
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
@@ -234,11 +236,11 @@ struct StorageCustodyView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if Self.canReveal(location) {
-                            Button("Reveal") {
+                            Button(String(localized: "Reveal", bundle: .module)) {
                                 desktop.revealInFinder([URL(fileURLWithPath: location.path)])
                             }
                             .controlSize(.small)
-                            .accessibilityLabel("Reveal \(location.label) in Finder")
+                            .accessibilityLabel(String(localized: "Reveal \(location.label) in Finder", bundle: .module))
                         }
                     }
                     Text(verbatim: location.path)
@@ -257,32 +259,32 @@ struct StorageCustodyView: View {
             }
             if custodyClass == .rebuildableDisposable {
                 LabeledContent {
-                    Button("Rebuild Catalog Cache") {
+                    Button(String(localized: "Rebuild Catalog Cache", bundle: .module)) {
                         rebuildCatalogCache()
                     }
                     .controlSize(.small)
                 } label: {
-                    Text("Catalog cache maintenance")
-                    Text("Deletes only the rebuildable catalog cache and rescans your archive folders. Zero saved items or pending retries are affected.")
+                    Text(String(localized: "Catalog cache maintenance", bundle: .module))
+                    Text(String(localized: "Deletes only the rebuildable catalog cache and rescans your archive folders. Zero saved items or pending retries are affected.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } header: {
-            Text(custodyClass.title)
+            Text(custodyClass.localizedTitle)
         }
     }
 
     private func reactionsSection(_ report: StoreCustodyReport) -> some View {
-        Section("Reaction Folders") {
+        Section(String(localized: "Reaction Folders", bundle: .module)) {
             ForEach(report.reactions) { reaction in
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(reaction.title)
                             if reaction.isDetachOnly {
-                                Text("Detach-only")
+                                Text(String(localized: "Detach-only", bundle: .module))
                                     .font(.caption2)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1)
@@ -290,23 +292,23 @@ struct StorageCustodyView: View {
                             }
                         }
                         if let reason = reaction.unreadableReason {
-                            Text("Unreadable: \(reason)")
+                            Text(String(localized: "Unreadable: \(reason)", bundle: .module))
                                 .font(.caption)
                                 .foregroundStyle(.orange)
                         }
                     }
                     Spacer()
                     if let count = reaction.itemCount {
-                        Text("\(count) \(count == 1 ? "item" : "items")")
+                        Text(LocalizedCount.items(count))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Unreadable")
+                        Text(String(localized: "Unreadable", bundle: .module))
                             .font(.callout)
                             .foregroundStyle(.orange)
                     }
                     if existingReactionFolderPaths.contains(reaction.folderPath) {
-                        Button("Reveal") {
+                        Button(String(localized: "Reveal", bundle: .module)) {
                             desktop.revealInFinder([URL(fileURLWithPath: reaction.folderPath, isDirectory: true)])
                         }
                         .controlSize(.small)
@@ -350,7 +352,7 @@ struct StorageCustodyView: View {
         Task.detached(priority: .userInitiated) {
             _ = StoreCatalogCache.clearCache(for: storeDirectory)
             await MainActor.run {
-                self.rebuildNotice = "Catalog cache cleared; rescanning archive folders."
+                self.rebuildNotice = String(localized: "Catalog cache cleared; rescanning archive folders.", bundle: .module)
                 self.onRebuildCatalogCache?()
                 self.refresh()
             }
@@ -364,14 +366,14 @@ struct StorageCustodyView: View {
     static func sizeDescription(for location: CustodyLocation) -> String {
         guard location.exists else {
             if location.id.hasPrefix("mounted-library-") {
-                return "Unavailable (disconnected)"
+                return String(localized: "Unavailable (disconnected)", bundle: .module)
             }
-            return "Not created yet"
+            return String(localized: "Not created yet", bundle: .module)
         }
-        if !location.path.hasPrefix("/") { return "macOS Keychain" }
+        if !location.path.hasPrefix("/") { return String(localized: "macOS Keychain", bundle: .module) }
         var parts = [ItemFormatter.formatByteCount(location.byteCount)]
         if let itemCount = location.itemCount {
-            parts.append("\(itemCount) \(itemCount == 1 ? "entry" : "entries")")
+            parts.append(itemCount == 1 ? String(localized: "1 entry", bundle: .module) : String(localized: "\(itemCount) entries", bundle: .module))
         }
         return parts.joined(separator: " · ")
     }

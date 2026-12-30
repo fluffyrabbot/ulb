@@ -111,7 +111,8 @@ targets += [
         dependencies: [
             "LikeButtonApplicationInterface", "LikeButtonCore", "LikeButtonHost", "LikeButtonShare", "SafariBridgeTransport",
             "SafeFetch", .product(name: "PermissionGuide", package: "permissionguide"),
-        ]
+        ],
+        resources: [.process("Resources")]
     ),
     .testTarget(
         name: "LikeButtonMacOSTests",
@@ -125,6 +126,7 @@ targets += [
 
 let package = Package(
     name: "UniversalLikeButton",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14),
         .iOS(.v17),

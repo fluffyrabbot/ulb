@@ -352,7 +352,7 @@ struct HistoryQuery {
         if case .rediscover = input.section {
             groups = (input.layout == .list || covers.isEmpty)
                 ? []
-                : [HistoryGroup(id: "rediscover", title: "Rediscover", items: covers)]
+                : [HistoryGroup(id: "rediscover", title: String(localized: "Rediscover", bundle: .module), items: covers)]
             items = covers
             isOrderedByRelevance = false
         } else if input.layout == .list {
@@ -365,7 +365,7 @@ struct HistoryQuery {
                 isOrderedByRelevance = false
             }
         } else if effectiveRanking == .relevance && hasEffectiveWords {
-            groups = covers.isEmpty ? [] : [HistoryGroup(id: "relevance", title: "Best Matches", items: covers)]
+            groups = covers.isEmpty ? [] : [HistoryGroup(id: "relevance", title: String(localized: "Best Matches", bundle: .module), items: covers)]
             items = covers
             isOrderedByRelevance = true
         } else {

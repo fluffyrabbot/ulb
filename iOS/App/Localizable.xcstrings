@@ -1,6 +1,24 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place." : {},
+    "%lld items" : {},
+    "1 item" : {},
+    "Active Folder" : {},
+    "All" : {},
+    "Cancel" : {},
+    "Choose archive folder, currently %@" : {},
+    "Choose iCloud Drive or Files Folder…" : {},
+    "Content" : {},
+    "Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder." : {},
+    "Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder." : {},
+    "Could not open folder: %@" : {},
+    "Could not save item." : {},
+    "Could not save the shared item." : {},
+    "Done" : {},
+    "Enter a link or text to save." : {},
+    "Extensions" : {},
+    "Files folder" : {},
     "Finished downloading %lld queued media items" : {
       "comment" : "Status message shown after draining multiple Safari-queued media items on iOS.",
       "extractionState" : "manual",
@@ -73,6 +91,9 @@
         }
       }
     },
+    "Folder" : {},
+    "Folder Store" : {},
+    "Folder permission expired or the folder is unavailable." : {},
     "Folder “%@” Needs Reconnection" : {
       "comment" : "Fail-loud warning banner title when a saved iOS archive folder bookmark can no longer be resolved.",
       "extractionState" : "manual",
@@ -145,6 +166,19 @@
         }
       }
     },
+    "Loading folder…" : {},
+    "Moved item to Trash" : {},
+    "No Matching Items" : {},
+    "No Saved Items" : {},
+    "No reaction folders were found in %@." : {},
+    "No supported content was found in this share." : {},
+    "Nothing could be saved from that input." : {},
+    "On this device" : {},
+    "Open" : {},
+    "Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari." : {},
+    "Preparing shared content…" : {},
+    "Reaction" : {},
+    "Reactions" : {},
     "Reconnect Folder…" : {
       "comment" : "Primary recovery button prompting the user to re-select their archive folder.",
       "extractionState" : "manual",
@@ -181,6 +215,10 @@
         }
       }
     },
+    "Reconnect saved archive folder" : {},
+    "Reconnect your folder in Universal Like Button to save." : {},
+    "Safari Web Extension" : {},
+    "Save" : {},
     "Save Item" : {
       "comment" : "Toolbar button opening the quick save sheet on iOS.",
       "extractionState" : "manual",
@@ -217,6 +255,15 @@
         }
       }
     },
+    "Save to %@" : {},
+    "Save to Like Button" : {},
+    "Saved %lld items to %@" : {},
+    "Saved %lld items to %@; %lld failed." : {},
+    "Saved %lld of %lld items to %@. %lld could not be saved (%@)." : {},
+    "Saved %lld of %lld items to %@. %lld could not be saved." : {},
+    "Saved 1 item to %@; %lld failed." : {},
+    "Saved Items" : {},
+    "Saved to %@" : {},
     "Search saved items" : {
       "comment" : "Search field prompt in the iOS store browser.",
       "extractionState" : "manual",
@@ -253,6 +300,17 @@
         }
       }
     },
+    "Setup" : {},
+    "Share" : {},
+    "Share Sheet" : {},
+    "Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders." : {},
+    "Shared image" : {},
+    "Switch to on-device archive folder" : {},
+    "Switched to on-device folder" : {},
+    "Title (optional)" : {},
+    "Trash" : {},
+    "Try a different search term or reaction filter." : {},
+    "URL or text" : {},
     "Use On-Device Folder" : {
       "comment" : "Destructive recovery button switching away from an unreachable bookmark to the local app container.",
       "extractionState" : "manual",
@@ -288,7 +346,10 @@
           }
         }
       }
-    }
+    },
+    "Use the Share Sheet, Safari Web Extension, or + to save into this folder." : {},
+    "Using %@" : {},
+    "iCloud Drive folder" : {}
   },
   "version" : "1.0"
 }

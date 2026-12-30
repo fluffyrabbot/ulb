@@ -209,7 +209,7 @@ final class DiscordWebhookController {
     func deliverDigest(_ digest: DiscordSittingDigest, to destinationID: UUID) async -> DiscordDeliveryOperation {
         let operation = makeOperation(to: destinationID)
         operation.groups = digest.parts.enumerated().map { index, part in
-            .init(content: .digest(part, number: index + 1, total: digest.parts.count), status: .unsent(reason: "Waiting to send."))
+            .init(content: .digest(part, number: index + 1, total: digest.parts.count), status: .unsent(reason: String(localized: "Waiting to send.", bundle: .module)))
         }
         await retry(operation)
         return operation
@@ -255,7 +255,7 @@ final class DiscordWebhookController {
             let captionLength = OutboundShareSanitizer.attachmentCaptionLength(for: item)
             if captionLength == nil { await flush() }
             if operation.revoked {
-                recordUnsent(item, reason: "The webhook was revoked.")
+                recordUnsent(item, reason: String(localized: "The webhook was revoked.", bundle: .module))
                 continue
             }
             do {
@@ -267,7 +267,7 @@ final class DiscordWebhookController {
                     } catch LocalFileReadError.fileTooLarge where limit < DiscordWebhookClient.maximumFileBytes {
                         await flush()
                         if operation.revoked {
-                            recordUnsent(item, reason: "The webhook was revoked.")
+                            recordUnsent(item, reason: String(localized: "The webhook was revoked.", bundle: .module))
                             continue
                         }
                         payload = try await Self.prepare(item, in: store)
@@ -275,7 +275,7 @@ final class DiscordWebhookController {
                 } else {
                     await flush()
                     if operation.revoked {
-                        recordUnsent(item, reason: "The webhook was revoked.")
+                        recordUnsent(item, reason: String(localized: "The webhook was revoked.", bundle: .module))
                         continue
                     }
                     payload = try await Self.prepare(item, in: store)
@@ -283,7 +283,7 @@ final class DiscordWebhookController {
                 if payload.attachments.isEmpty {
                     await flush()
                     if operation.revoked {
-                        recordUnsent(item, reason: "The webhook was revoked.")
+                        recordUnsent(item, reason: String(localized: "The webhook was revoked.", bundle: .module))
                     } else {
                         await sendGroup([(item, payload)])
                     }
@@ -347,7 +347,7 @@ final class DiscordWebhookController {
     private enum DeliveryPreparationError: LocalizedError {
         case groupTooLarge
 
-        var errorDescription: String? { "The files in this message no longer fit in one Discord upload." }
+        var errorDescription: String? { String(localized: "The files in this message no longer fit in one Discord upload.", bundle: .module) }
     }
 
     private nonisolated static func prepare(
@@ -431,13 +431,13 @@ final class DiscordWebhookController {
             return .confirmed(messageID: messageID)
         case .rateLimited(let retryAfterSeconds, let isGlobal):
             let wait = String(format: "%.1f", max(0.1, retryAfterSeconds))
-            let scope = isGlobal ? "Discord global rate limit" : "Discord rate limit"
-            return .unsent(reason: "\(scope): wait \(wait)s before retrying.")
+            let scope = isGlobal ? String(localized: "Discord global rate limit", bundle: .module) : String(localized: "Discord rate limit", bundle: .module)
+            return .unsent(reason: String(localized: "\(scope): wait \(wait)s before retrying.", bundle: .module))
         case .webhookRevoked(_, let message):
             revokedDestinationIDs.insert(destinationID)
-            return .unsent(reason: "Webhook revoked (\(message)). Re-save a valid webhook URL in Settings.")
+            return .unsent(reason: String(localized: "Webhook revoked (\(message)). Re-save a valid webhook URL in Settings.", bundle: .module))
         case .targetChannelUnavailable(_, let message):
-            return .unsent(reason: "Target channel or thread unavailable (\(message)).")
+            return .unsent(reason: String(localized: "Target channel or thread unavailable (\(message)).", bundle: .module))
         case .payloadTooLarge(let message):
             return .unsent(reason: message)
         case .unsent(let reason):

@@ -124,7 +124,7 @@ struct TranscriptCueRow: View {
                 if compact {
                     VStack(alignment: .leading, spacing: 1) {
                         if cue.source == .youtubeChapter || cue.source == .keyframeOCR {
-                            Text(cue.source.title)
+                            Text(cue.source.localizedTitle)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -136,7 +136,7 @@ struct TranscriptCueRow: View {
                     }
                 } else {
                     if cue.source == .youtubeChapter || cue.source == .keyframeOCR {
-                        Text(cue.source.title)
+                        Text(cue.source.localizedTitle)
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
@@ -153,6 +153,6 @@ struct TranscriptCueRow: View {
             .background(Color.secondary.opacity(compact ? 0.06 : 0.08), in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .help("Jump to \(cue.formattedTimestamp)")
+        .help(String(localized: "Jump to \(cue.formattedTimestamp)", bundle: .module))
     }
 }

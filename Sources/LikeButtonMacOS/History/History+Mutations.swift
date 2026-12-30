@@ -151,11 +151,11 @@ extension History {
 
     /// Tooltip clarifying local-only undo semantics when Discord webhooks are configured.
     var undoHelpText: String {
-        guard let title = undoTitle else { return "Nothing to undo" }
+        guard let title = undoTitle else { return String(localized: "Nothing to undo", bundle: .module) }
         if webhooks?.destinations.isEmpty == false {
-            return "\(title) (Command-Z) — Local only; Discord messages already sent are not deleted."
+            return String(localized: "\(title) (Command-Z) — Local only; Discord messages already sent are not deleted.", bundle: .module)
         }
-        return "\(title) (Command-Z)"
+        return String(localized: "\(title) (Command-Z)", bundle: .module)
     }
 
     func undo() async throws {
@@ -201,7 +201,7 @@ extension History {
     }
 
     struct MutationInProgress: LocalizedError {
-        var errorDescription: String? { "Wait for the current History change to finish." }
+        var errorDescription: String? { String(localized: "Wait for the current History change to finish.", bundle: .module) }
     }
 
     func performMutation(

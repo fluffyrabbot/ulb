@@ -236,7 +236,7 @@ struct ExternalReactionRows: View {
     private func groupingMenu(of identifiers: [ReactionID], among entries: [ExternalReactionEntry]) -> some View {
         let others = entries.filter { !Set(identifiers).isSubset(of: $0.reactionIdentifiers) }
         if !others.isEmpty {
-            Menu("Group With") {
+            Menu(String(localized: "Group With", bundle: .module)) {
                 ForEach(others) { other in
                     Button(other.title) {
                         HistoryActions.groupReactions(identifiers, with: other.reactionIdentifiers[0], in: history)
@@ -270,15 +270,15 @@ struct ExternalReactionRows: View {
             .listRowBackground(dropTarget == .reaction(reaction.id) ? HistorySidebar.dropHighlight : nil)
             .tag(HistorySection.reaction(reaction.id))
             .contextMenu {
-                Button("Review") { history.beginReview(of: .reaction(reaction.id)) }
+                Button(String(localized: "Review", bundle: .module)) { history.beginReview(of: .reaction(reaction.id)) }
                     .disabled(history.count(in: .reaction(reaction.id)) == 0)
                 Divider()
                 groupingMenu(of: [reaction.id], among: entries)
                 if group != nil {
-                    Button("Remove from Group") { HistoryActions.removeReactionFromGroup(reaction, in: history) }
+                    Button(String(localized: "Remove from Group", bundle: .module)) { HistoryActions.removeReactionFromGroup(reaction, in: history) }
                 }
                 Divider()
-                Button("Show in Finder") {
+                Button(String(localized: "Show in Finder", bundle: .module)) {
                     history.desktop.revealInFinder([history.store.folder(of: reaction)])
                 }
             }
@@ -298,11 +298,11 @@ struct ExternalReactionRows: View {
             .listRowBackground(dropTarget == .group(group.id) ? HistorySidebar.dropHighlight : nil)
             .tag(HistorySection.group(group.id))
             .contextMenu {
-                Button("Review") { history.beginReview(of: .group(group.id)) }
+                Button(String(localized: "Review", bundle: .module)) { history.beginReview(of: .group(group.id)) }
                     .disabled(history.count(in: .group(group.id)) == 0)
                 Divider()
                 groupingMenu(of: group.members, among: entries)
-                Button("Ungroup") { HistoryActions.removeReactionGroup(group, in: history) }
+                Button(String(localized: "Ungroup", bundle: .module)) { HistoryActions.removeReactionGroup(group, in: history) }
             }
     }
 }

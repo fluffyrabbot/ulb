@@ -148,8 +148,8 @@ final class StoreViewModel {
             if report.upgradedCount > 0 || report.givenUpCount > 0 {
                 if report.upgradedCount > 0 {
                     statusMessage = report.upgradedCount == 1
-                        ? "Finished downloading 1 queued media item"
-                        : "Finished downloading \(report.upgradedCount) queued media items"
+                        ? String(localized: "Finished downloading 1 queued media item")
+                        : String(localized: "Finished downloading \(report.upgradedCount) queued media items")
                 }
                 reload()
             }
@@ -161,12 +161,12 @@ final class StoreViewModel {
             try StoreBookmark.saveSelection(url)
             unavailableBookmarkName = nil
             unavailableBookmarkReason = nil
-            statusMessage = "Using \(url.lastPathComponent)"
+            statusMessage = String(localized: "Using \(url.lastPathComponent)")
             errorMessage = nil
             reload()
             drainPendingMedia()
         } catch {
-            errorMessage = "Could not open folder: \(error.localizedDescription)"
+            errorMessage = String(localized: "Could not open folder: \(error.localizedDescription)")
         }
     }
 
@@ -174,7 +174,7 @@ final class StoreViewModel {
         StoreBookmark.clearSelection()
         unavailableBookmarkName = nil
         unavailableBookmarkReason = nil
-        statusMessage = "Switched to on-device folder"
+        statusMessage = String(localized: "Switched to on-device folder")
         errorMessage = nil
         reload()
         drainPendingMedia()
@@ -183,7 +183,7 @@ final class StoreViewModel {
     func saveQuickCapture(input: String, title: String?, to reaction: Reaction) async -> Bool {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorMessage = "Enter a link or text to save."
+            errorMessage = String(localized: "Enter a link or text to save.")
             return false
         }
 
@@ -215,15 +215,17 @@ final class StoreViewModel {
         switch result {
         case .success(let outcome) where !outcome.savedItems.isEmpty:
             if outcome.failedCount > 0 {
-                statusMessage = "Saved \(outcome.savedItems.count) item(s) to \(reaction.title); \(outcome.failedCount) failed."
+                statusMessage = outcome.savedItems.count == 1
+                    ? String(localized: "Saved 1 item to \(reaction.title); \(outcome.failedCount) failed.")
+                    : String(localized: "Saved \(outcome.savedItems.count) items to \(reaction.title); \(outcome.failedCount) failed.")
             } else {
-                statusMessage = "Saved to \(reaction.title)"
+                statusMessage = String(localized: "Saved to \(reaction.title)")
             }
             errorMessage = nil
             reload()
             return true
         case .success(let outcome):
-            errorMessage = outcome.firstError?.localizedDescription ?? "Nothing could be saved from that input."
+            errorMessage = outcome.firstError?.localizedDescription ?? String(localized: "Nothing could be saved from that input.")
             return false
         case .failure(let error):
             errorMessage = error.localizedDescription
@@ -246,7 +248,7 @@ final class StoreViewModel {
 
             switch result {
             case .success:
-                statusMessage = "Moved item to Trash"
+                statusMessage = String(localized: "Moved item to Trash")
                 reload()
             case .failure(let error):
                 errorMessage = error.localizedDescription

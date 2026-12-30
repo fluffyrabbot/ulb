@@ -44,7 +44,7 @@ final class RecordingController {
                     preferences.hasAnsweredRecordingNotice = true
                     recordingError = nil
                 } catch {
-                    recordingError = "Couldn’t save your recording choice. Check the setting and try again."
+                    recordingError = String(localized: "Couldn’t save your recording choice. Check the setting and try again.", bundle: .module)
                 }
             }
             withMutation(keyPath: \.sitesNotFound) { cachedSitesNotFound = nil }

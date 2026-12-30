@@ -8,9 +8,9 @@ import Observation
 extension CaptureBarConfiguration.SiteScope {
     var title: String {
         switch self {
-        case .allSites: "All Sites"
-        case .integratedSitesOnly: "Supported Sites Only"
-        case .disabled: "Off"
+        case .allSites: String(localized: "All Sites", bundle: .module)
+        case .integratedSitesOnly: String(localized: "Supported Sites Only", bundle: .module)
+        case .disabled: String(localized: "Off", bundle: .module, comment: "The bar on pages is never shown")
         }
     }
 }
@@ -18,10 +18,10 @@ extension CaptureBarConfiguration.SiteScope {
 extension CaptureBarConfiguration.Availability {
     var title: String {
         switch self {
-        case .everywhere: "Everything"
-        case .contentOnly: "Content Only"
-        case .mediaAndSelections: "Media, Links & Selection"
-        case .custom: "Custom"
+        case .everywhere: String(localized: "Everything", bundle: .module)
+        case .contentOnly: String(localized: "Content Only", bundle: .module)
+        case .mediaAndSelections: String(localized: "Media, Links & Selection", bundle: .module)
+        case .custom: String(localized: "Custom", bundle: .module)
         }
     }
 }
@@ -29,12 +29,12 @@ extension CaptureBarConfiguration.Availability {
 extension CaptureBarConfiguration.TargetFamily {
     var title: String {
         switch self {
-        case .media: "Images, Video & Graphics"
-        case .selection: "Selected Text"
-        case .postsAndCards: "Posts & Article Cards"
-        case .links: "Links & Documents"
-        case .blocks: "Code Blocks, Quotes & Embeds"
-        case .page: "Bare Page Background"
+        case .media: String(localized: "Images, Video & Graphics", bundle: .module)
+        case .selection: String(localized: "Selected Text", bundle: .module)
+        case .postsAndCards: String(localized: "Posts & Article Cards", bundle: .module)
+        case .links: String(localized: "Links & Documents", bundle: .module)
+        case .blocks: String(localized: "Code Blocks, Quotes & Embeds", bundle: .module)
+        case .page: String(localized: "Bare Page Background", bundle: .module)
         }
     }
 }
@@ -42,9 +42,9 @@ extension CaptureBarConfiguration.TargetFamily {
 extension CaptureBarConfiguration.ModifierBehavior {
     var title: String {
         switch self {
-        case .suppressWithOption: "Option Hides Bar"
-        case .requireOption: "Require Option"
-        case .always: "Always Open"
+        case .suppressWithOption: String(localized: "Option Hides Bar", bundle: .module)
+        case .requireOption: String(localized: "Require Option", bundle: .module)
+        case .always: String(localized: "Always Open", bundle: .module)
         }
     }
 }

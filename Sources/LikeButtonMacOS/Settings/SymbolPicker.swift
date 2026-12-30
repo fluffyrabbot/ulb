@@ -6,7 +6,17 @@ import SwiftUI
 
 /// The popover choosing what a reaction is drawn as: its emoji, its icon and tint, or a picture.
 struct SymbolPicker: View {
-    private enum Page: String, CaseIterable { case emoji = "Emoji", icon = "Icon", picture = "Picture" }
+    private enum Page: CaseIterable {
+        case emoji, icon, picture
+
+        var title: String {
+            switch self {
+            case .emoji: String(localized: "Emoji", bundle: .module)
+            case .icon: String(localized: "Icon", bundle: .module)
+            case .picture: String(localized: "Picture", bundle: .module)
+            }
+        }
+    }
 
     let catalog: ReactionCatalog
     let reactionIdentifier: ReactionID
@@ -32,8 +42,8 @@ struct SymbolPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Kind", selection: $page) {
-                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker(String(localized: "Kind", bundle: .module), selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -52,14 +62,14 @@ struct SymbolPicker: View {
     private func emojiPage(_ reaction: Reaction) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                TextField("Type or pick an emoji", text: $emojiText)
+                TextField(String(localized: "Type or pick an emoji", bundle: .module), text: $emojiText)
                     .textFieldStyle(.roundedBorder)
                     .onChange(of: emojiText) { _, text in
                         guard let emoji = text.last(where: Reaction.isEmoji) else { return }
                         setEmoji(String(emoji), of: reaction)
                         emojiText = ""
                     }
-                Button("Character Viewer") { NSApplication.shared.orderFrontCharacterPalette(nil) }
+                Button(String(localized: "Character Viewer", bundle: .module)) { NSApplication.shared.orderFrontCharacterPalette(nil) }
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 28), spacing: 2), count: 10), spacing: 4) {
                 ForEach(Self.suggestedEmoji, id: \.self) { emoji in
@@ -72,12 +82,12 @@ struct SymbolPicker: View {
                 }
             }
             HStack {
-                Text(reaction.emoji.map { "The folder is named “\($0) \(reaction.title)”." } ?? "The folder is named “\(reaction.title)”.")
+                Text(reaction.emoji.map { String(localized: "The folder is named “\($0) \(reaction.title)”.", bundle: .module) } ?? String(localized: "The folder is named “\(reaction.title)”.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if reaction.emoji != nil {
-                    Button("No Emoji") { setEmoji(nil, of: reaction) }
+                    Button(String(localized: "No Emoji", bundle: .module)) { setEmoji(nil, of: reaction) }
                 }
             }
         }
@@ -103,11 +113,11 @@ struct SymbolPicker: View {
                             .overlay(Circle().strokeBorder(Color.primary, lineWidth: reaction.icon.tint == tint ? 2 : 0).padding(-3))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tint.rawValue.capitalized)
+                    .accessibilityLabel(tint.localizedTitle)
                     .accessibilityAddTraits(reaction.icon.tint == tint ? .isSelected : [])
                 }
             }
-            TextField("Search icons", text: $search)
+            TextField(String(localized: "Search icons", bundle: .module), text: $search)
                 .textFieldStyle(.roundedBorder)
             let icons = ReactionIconSet.search(search)
             ScrollView {
@@ -116,12 +126,12 @@ struct SymbolPicker: View {
                         Section {
                             ForEach(ReactionIconSet.suggested(first: reaction.icon.name)) { iconButton($0, of: reaction) }
                         } header: {
-                            gridHeading("Suggested")
+                            gridHeading(String(localized: "Suggested", bundle: .module))
                         }
                         Section {
                             ForEach(icons) { iconButton($0, of: reaction) }
                         } header: {
-                            gridHeading("All Icons")
+                            gridHeading(String(localized: "All Icons", bundle: .module))
                         }
                     } else {
                         ForEach(icons) { iconButton($0, of: reaction) }
@@ -129,7 +139,7 @@ struct SymbolPicker: View {
                 }
             }
             .frame(height: 240)
-            Text(icons.count == 1 ? "1 icon" : "\(icons.count) icons from Tabler and Fluent UI Emoji")
+            Text(icons.count == 1 ? String(localized: "1 icon", bundle: .module) : String(localized: "\(icons.count) icons from Tabler and Fluent UI Emoji", bundle: .module))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -165,31 +175,31 @@ struct SymbolPicker: View {
 
     private func picturePage(_ reaction: Reaction) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("A picture is drawn in place of the emoji and the icon, in either style.")
+            Text(String(localized: "A picture is drawn in place of the emoji and the icon, in either style.", bundle: .module))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Choose Image…") {
+                Button(String(localized: "Choose Image…", bundle: .module)) {
                     guard let file = desktop.choosePicture(reaction.title) else { return }
                     discordEmojiError = nil
                     catalog.setPicture(of: reaction, from: file)
                 }
                 if reaction.hasImage {
-                    Button("Remove Picture") { catalog.removePicture(of: reaction) }
+                    Button(String(localized: "Remove Picture", bundle: .module)) { catalog.removePicture(of: reaction) }
                 }
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
-                Text("Discord custom emoji")
+                Text(String(localized: "Discord custom emoji", bundle: .module))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
-                    TextField("https://cdn.discordapp.com/emojis/…", text: $discordEmojiURLText)
+                    TextField("https://cdn.discordapp.com/emojis/…" as String, text: $discordEmojiURLText)
                         .textFieldStyle(.roundedBorder)
                         .disabled(isLoadingDiscordEmoji)
                         .onSubmit { importDiscordEmoji(for: reaction) }
-                    Button("Use") {
+                    Button(String(localized: "Use", bundle: .module, comment: "Verb: use the address given")) {
                         importDiscordEmoji(for: reaction)
                     }
                     .disabled(discordEmojiURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isLoadingDiscordEmoji)
@@ -201,7 +211,7 @@ struct SymbolPicker: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("You can also drop an image or Discord custom emoji URL onto the symbol in the list.")
+            Text(String(localized: "You can also drop an image or Discord custom emoji URL onto the symbol in the list.", bundle: .module))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

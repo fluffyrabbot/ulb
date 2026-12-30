@@ -62,7 +62,7 @@ struct HistorySidebar: View {
 
     /// The command, in a section's menu, that goes through its items one at a time.
     private func reviewButton(of section: HistorySection) -> some View {
-        Button("Review") { history.beginReview(of: section) }
+        Button(String(localized: "Review", bundle: .module)) { history.beginReview(of: section) }
             .disabled(!Self.canReview(section, in: history))
     }
 
@@ -71,18 +71,18 @@ struct HistorySidebar: View {
             get: { history.section },
             set: { if let section = $0 { history.section = section } }
         )) {
-            Label("All Items", systemImage: "tray.full")
+            Label(String(localized: "All Items", bundle: .module), systemImage: "tray.full")
                 .badge(history.count(in: .all))
                 .tag(HistorySection.all)
                 .contextMenu { reviewButton(of: .all) }
             if history.count(in: .products) > 0 || history.section == .products {
-                Label("Products", systemImage: "bag")
+                Label(String(localized: "Products", bundle: .module), systemImage: "bag")
                     .badge(history.count(in: .products))
                     .tag(HistorySection.products)
                     .contextMenu { reviewButton(of: .products) }
             }
             if history.count(in: .incomplete) > 0 || history.section == .incomplete {
-                Label("Incomplete Saves", systemImage: "exclamationmark.triangle")
+                Label(String(localized: "Incomplete Saves", bundle: .module), systemImage: "exclamationmark.triangle")
                     .badge(history.count(in: .incomplete))
                     .tag(HistorySection.incomplete)
                     .contextMenu { reviewButton(of: .incomplete) }
@@ -92,7 +92,7 @@ struct HistorySidebar: View {
                     Button {
                         history.beginNewSmartSearch(fromCurrentState: false)
                     } label: {
-                        Label("New Smart Search…", systemImage: "plus.magnifyingglass")
+                        Label(String(localized: "New Smart Search…", bundle: .module), systemImage: "plus.magnifyingglass")
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
@@ -107,10 +107,10 @@ struct HistorySidebar: View {
                             .contextMenu {
                                 reviewButton(of: .smartSearch(smartSearch.id))
                                 Divider()
-                                Button("Edit Smart Search…") {
+                                Button(String(localized: "Edit Smart Search…", bundle: .module)) {
                                     history.beginEditSmartSearch(smartSearch)
                                 }
-                                Button("Delete", role: .destructive) {
+                                Button(String(localized: "Delete", bundle: .module, comment: "Verb, or the name of the Delete key"), role: .destructive) {
                                     history.deleteSmartSearch(id: smartSearch.id)
                                 }
                             }
@@ -118,7 +118,7 @@ struct HistorySidebar: View {
                 }
             } header: {
                 HStack {
-                    Text("Smart Searches")
+                    Text(String(localized: "Smart Searches", bundle: .module))
                     Spacer()
                     Button {
                         history.beginNewSmartSearch(fromCurrentState: false)
@@ -126,8 +126,8 @@ struct HistorySidebar: View {
                         Image(systemName: "plus")
                     }
                     .buttonStyle(.borderless)
-                    .help("New Smart Search")
-                    .accessibilityLabel("New Smart Search")
+                    .help(String(localized: "New Smart Search", bundle: .module))
+                    .accessibilityLabel(String(localized: "New Smart Search", bundle: .module))
                 }
             }
             Section {
@@ -150,7 +150,7 @@ struct HistorySidebar: View {
                         // The whole row takes the drop, not only its words.
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
-                        .help(boundDestination.map { "Saves locally and sends to \($0.name)" } ?? reaction.title)
+                        .help(boundDestination.map { String(localized: "Saves locally and sends to \($0.name)", bundle: .module) } ?? reaction.title)
                         .onDrop(of: [History.draggedItemsType], isTargeted: isDropTarget(reaction)) { providers in
                             HistoryActions.move(itemsDraggedIn: providers, to: reaction, in: history)
                         }
@@ -159,20 +159,20 @@ struct HistorySidebar: View {
                         .contextMenu {
                             reviewButton(of: .reaction(reaction.id))
                             Divider()
-                            Button("Edit Reactions…") { onEditReactions() }
-                            Button("Show in Finder") {
+                            Button(String(localized: "Edit Reactions…", bundle: .module)) { onEditReactions() }
+                            Button(String(localized: "Show in Finder", bundle: .module)) {
                                 history.desktop.revealInFinder([history.store.folder(of: reaction)])
                             }
                         }
                 }
             } header: {
                 HStack {
-                    Text("Reactions")
+                    Text(String(localized: "Reactions", bundle: .module))
                     Spacer()
                     Button(action: onEditReactions) { Image(systemName: "slider.horizontal.3") }
                         .buttonStyle(.borderless)
-                        .help("Edit Reactions")
-                        .accessibilityLabel("Edit Reactions")
+                        .help(String(localized: "Edit Reactions", bundle: .module))
+                        .accessibilityLabel(String(localized: "Edit Reactions", bundle: .module))
                 }
             }
             let externalReactions = history.catalog.externalReactions
@@ -180,13 +180,13 @@ struct HistorySidebar: View {
                 // What was reacted to on a site, with the site's own control. No item is
                 // dropped here: the site is where such a reaction is given. A row dropped
                 // on another shows the two as one group.
-                Section("Given Elsewhere") {
+                Section(String(localized: "Given Elsewhere", bundle: .module)) {
                     ExternalReactionRows(history: history)
                 }
             }
             let kinds = Self.kinds(shownWith: { history.count(in: .kind($0)) }, section: history.section)
             if !kinds.isEmpty {
-                Section("Kinds") {
+                Section(String(localized: "Kinds", bundle: .module)) {
                     ForEach(kinds, id: \.self) { kind in
                         Label(kind.title, systemImage: kind.symbolName)
                             .badge(history.count(in: .kind(kind)))
@@ -197,7 +197,7 @@ struct HistorySidebar: View {
             }
             let sites = history.sites
             if !sites.isEmpty {
-                Section("Sources") {
+                Section(String(localized: "Sources", bundle: .module)) {
                     ForEach(Self.sites(shownOf: sites, everySite: showsEverySite, section: history.section)) { site in
                         Label { Text(site.name) } icon: { SiteTile(name: site.name) }
                             .lineLimit(1)
@@ -208,7 +208,7 @@ struct HistorySidebar: View {
                             .contextMenu { reviewButton(of: .site(site.name)) }
                     }
                     if sites.count > Self.siteLimit {
-                        Button(showsEverySite ? "Show Fewer" : "Show All \(sites.count)") { showsEverySite.toggle() }
+                        Button(showsEverySite ? String(localized: "Show Fewer", bundle: .module) : String(localized: "Show All \(sites.count)", bundle: .module)) { showsEverySite.toggle() }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.secondary)
                             .font(.callout)

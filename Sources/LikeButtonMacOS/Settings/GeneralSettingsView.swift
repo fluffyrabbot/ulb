@@ -159,27 +159,27 @@ struct GeneralSettingsView: View {
                     } else {
                         HStack(spacing: 8) {
                             Button(StoreLocationController.finderTitle) { storeLocation.showInFinder() }
-                            Button("Change…") { storeLocation.chooseFolder() }
+                            Button(String(localized: "Change…", bundle: .module)) { storeLocation.chooseFolder() }
                         }
                     }
                 } label: {
-                    Text("Saved items")
-                    Text(storeLocation.isMoving ? "Moving your items…" : storeLocation.displayedPath)
+                    Text(String(localized: "Saved items", bundle: .module))
+                    Text(storeLocation.isMoving ? String(localized: "Moving your items…", bundle: .module) : storeLocation.displayedPath)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if storeLocation.isInGuardedFolder {
-                    Text("macOS may ask once to let your browser use this folder, the first time it saves there.")
+                    Text(String(localized: "macOS may ask once to let your browser use this folder, the first time it saves there.", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Section("Application") {
+            Section(String(localized: "Application", bundle: .module)) {
                 LoginItemControls(loginItem: loginItem)
                 LabeledContent {
                     HStack(spacing: 12) {
-                        Toggle("Automatic", isOn: $updates.automaticallyChecksForUpdates)
+                        Toggle(String(localized: "Automatic", bundle: .module), isOn: $updates.automaticallyChecksForUpdates)
                             .toggleStyle(.checkbox)
                             .disabled(!updates.isConfigured || !updates.isStarted)
                         Button(updates.settingsActionTitle) { updates.checkForUpdates() }
@@ -196,25 +196,25 @@ struct GeneralSettingsView: View {
                             EmptyView()
                         case .unlicensed:
                             HStack(spacing: 8) {
-                                Button("Buy Pro…") {
+                                Button(String(localized: "Buy Pro…", bundle: .module)) {
                                     desktop.openURL(Self.proPageAddress)
                                 }
-                                Button("Activate License…") {
+                                Button(String(localized: "Activate License…", bundle: .module)) {
                                     licenseController.beginActivation()
                                 }
                             }
                         case .licensed:
                             HStack(spacing: 8) {
-                                Button("Change Key…") {
+                                Button(String(localized: "Change Key…", bundle: .module)) {
                                     licenseController.beginActivation()
                                 }
-                                Button("Deactivate") {
+                                Button(String(localized: "Deactivate", bundle: .module)) {
                                     isConfirmingDeactivation = true
                                 }
                             }
                         }
                     } label: {
-                        Text("License")
+                        Text(String(localized: "License", bundle: .module))
                         Text(Self.licenseStatusLabel(licenseController.status))
                     }
                     if let error = licenseController.deactivationError {
@@ -225,11 +225,11 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
-            Section("This app") {
+            Section(String(localized: "This app", bundle: .module)) {
                 LabeledContent {
-                    Button("Reveal App in Finder") { desktop.revealInFinder([app.url]) }
+                    Button(String(localized: "Reveal App in Finder", bundle: .module)) { desktop.revealInFinder([app.url]) }
                 } label: {
-                    Text("Universal Like Button \(app.versionAndBuild)")
+                    Text(String(localized: "Universal Like Button \(app.versionAndBuild)", bundle: .module))
                     Text(verbatim: app.url.path(percentEncoded: false))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -238,8 +238,8 @@ struct GeneralSettingsView: View {
                     LabeledContent {
                         Button(GettingStartedWindow.menuTitle, action: showGettingStarted)
                     } label: {
-                        Text("Setup options")
-                        Text("Opening Getting Started keeps your current settings.")
+                        Text(String(localized: "Setup options", bundle: .module))
+                        Text(String(localized: "Opening Getting Started keeps your current settings.", bundle: .module))
                     }
                 }
             }
@@ -249,20 +249,20 @@ struct GeneralSettingsView: View {
         .sheet(isPresented: $licenseController.isShowingActivationSheet) {
             LicenseActivationSheet(controller: licenseController)
         }
-        .alert("Deactivate License?", isPresented: $isConfirmingDeactivation) {
-            Button("Cancel", role: .cancel) {}
-            Button("Deactivate", role: .destructive) {
+        .alert(String(localized: "Deactivate License?", bundle: .module), isPresented: $isConfirmingDeactivation) {
+            Button(String(localized: "Cancel", bundle: .module), role: .cancel) {}
+            Button(String(localized: "Deactivate", bundle: .module), role: .destructive) {
                 licenseController.deactivate()
             }
         } message: {
-            Text("Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.")
+            Text(String(localized: "Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.", bundle: .module))
         }
     }
 
     static func licenseStatusLabel(_ status: LicenseStatus) -> String {
         switch status {
-        case .openSource: "Open Source"
-        case .unlicensed: "Not activated"
+        case .openSource: String(localized: "Open Source", bundle: .module)
+        case .unlicensed: String(localized: "Not activated", bundle: .module)
         case .licensed(let edition, let email):
             if let email, !email.isEmpty { "\(edition) · \(email)" } else { edition }
         }
@@ -274,21 +274,21 @@ private struct LicenseActivationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Activate Pro License")
+            Text(String(localized: "Activate Pro License", bundle: .module))
                 .font(.headline)
-            Text("Paste the license key from your purchase confirmation. Verification happens offline on this Mac.")
+            Text(String(localized: "Paste the license key from your purchase confirmation. Verification happens offline on this Mac.", bundle: .module))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            TextField("ULB1…", text: $controller.keyInput, axis: .vertical)
+            TextField("ULB1…" as String, text: $controller.keyInput, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .font(.caption.monospaced())
                 .lineLimit(3...5)
-                .accessibilityLabel("License key")
+                .accessibilityLabel(String(localized: "License key", bundle: .module))
 
             HStack {
-                Button("Paste from Clipboard") {
+                Button(String(localized: "Paste from Clipboard", bundle: .module)) {
                     controller.pasteKeyFromPasteboard()
                 }
                 Spacer()
@@ -311,12 +311,12 @@ private struct LicenseActivationSheet: View {
             }
 
             HStack {
-                Button("Cancel", role: .cancel) {
+                Button(String(localized: "Cancel", bundle: .module), role: .cancel) {
                     controller.cancelActivation()
                 }
                 .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Activate") {
+                Button(String(localized: "Activate", bundle: .module)) {
                     controller.activate()
                 }
                 .buttonStyle(.borderedProminent)
@@ -331,8 +331,8 @@ private struct LicenseActivationSheet: View {
 
     private static func previewDescription(edition: String, email: String?) -> String {
         if let email, !email.isEmpty {
-            return "Valid \(edition) license for \(email)."
+            return String(localized: "Valid \(edition) license for \(email).", bundle: .module)
         }
-        return "Valid \(edition) license."
+        return String(localized: "Valid \(edition) license.", bundle: .module)
     }
 }

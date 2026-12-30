@@ -12,6 +12,6 @@ struct VideoPlayBadge: View {
             .font(.system(size: size))
             .foregroundStyle(.white, .black.opacity(0.45))
             .shadow(radius: shadowRadius)
-            .accessibilityLabel("Video")
+            .accessibilityLabel(String(localized: "Video", bundle: .module))
     }
 }

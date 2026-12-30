@@ -26,9 +26,9 @@ struct SaveFailure {
 
     /// What a person is told happened.
     var message: String {
-        if captureCount == 1 { return "The item could not be saved under \(reaction.title)." }
-        if failedCount == captureCount { return "The \(captureCount) items could not be saved under \(reaction.title)." }
-        return "\(failedCount) of the \(captureCount) items could not be saved under \(reaction.title)."
+        if captureCount == 1 { return String(localized: "The item could not be saved under \(reaction.title).", bundle: .module) }
+        if failedCount == captureCount { return String(localized: "The \(captureCount) items could not be saved under \(reaction.title).", bundle: .module) }
+        return String(localized: "\(failedCount) of the \(captureCount) items could not be saved under \(reaction.title).", bundle: .module)
     }
 
     /// Why, as the first failure says it.
@@ -42,7 +42,7 @@ enum CaptureError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .promisedFilesDidNotArrive: "The application the drag came from did not hand over its files."
+        case .promisedFilesDidNotArrive: String(localized: "The application the drag came from did not hand over its files.", bundle: .module)
         }
     }
 }
@@ -183,7 +183,7 @@ final class CaptureController {
         let save = ClipboardSave(pasteboardName: pasteboard.name, reactionIdentifier: reaction.id)
         let changeCount = pasteboard.changeCount
         guard savedChangeCounts[save] != changeCount else {
-            announceAccessibility("Already saved under \(reaction.title).", .low)
+            announceAccessibility(String(localized: "Already saved under \(reaction.title).", bundle: .module), .low)
             return .alreadySaved
         }
         let origin = clipboardOrigin(pasteboard)
@@ -426,8 +426,8 @@ final class CaptureController {
         if !outcome.items.isEmpty {
             itemsDidChange()
             saveDidSucceed(reaction)
-            let countPhrase = outcome.items.count == 1 ? "1 item" : "\(outcome.items.count) items"
-            announceAccessibility("Saved \(countPhrase) under \(reaction.title).", .medium)
+            let countPhrase = LocalizedCount.items(outcome.items.count)
+            announceAccessibility(String(localized: "Saved \(countPhrase) under \(reaction.title).", bundle: .module), .medium)
         }
         if let first = outcome.errors.first {
             let failure = SaveFailure(reaction: reaction, failedCount: outcome.errors.count, captureCount: captureCount, error: first)

@@ -42,10 +42,10 @@ struct DiscordSendSheet: View {
             previewSection
             if case .items = request.content, report == nil {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Optional note")
+                    Text(String(localized: "Optional note", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    TextField("Add a short message above the shared item…", text: $commentText)
+                    TextField(String(localized: "Add a short message above the shared item…", bundle: .module), text: $commentText)
                         .textFieldStyle(.roundedBorder)
                         .disabled(isSending)
                 }
@@ -69,7 +69,7 @@ struct DiscordSendSheet: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Send to Discord")
+                Text(String(localized: "Send to Discord", bundle: .module))
                     .font(.headline)
                 Text(headerSubtitle)
                     .font(.caption)
@@ -77,7 +77,7 @@ struct DiscordSendSheet: View {
             }
             Spacer()
             if let destination = selectedDestination, destination.hasThreadTarget {
-                Text("Thread")
+                Text(String(localized: "Thread", bundle: .module))
                     .font(.caption2.weight(.semibold))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -91,26 +91,26 @@ struct DiscordSendSheet: View {
         case .items(let items):
             let sentCount = min(items.count, DiscordWebhookController.maximumBatchItems)
             if items.count > DiscordWebhookController.maximumBatchItems {
-                return "Sending the first \(sentCount) of \(items.count) selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images."
+                return String(localized: "Sending the first \(sentCount) of \(items.count) selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images.", bundle: .module)
             }
             return sentCount == 1
-                ? "1 item · Saved-source metadata is stripped from uploaded PNG/JPEG images."
-                : "\(sentCount) items · Saved-source metadata is stripped from uploaded PNG/JPEG images."
+                ? String(localized: "1 item · Saved-source metadata is stripped from uploaded PNG/JPEG images.", bundle: .module)
+                : String(localized: "\(sentCount) items · Saved-source metadata is stripped from uploaded PNG/JPEG images.", bundle: .module)
         case .digest(let digest, let heading):
-            let partLabel = digest.parts.count == 1 ? "1 message" : "\(digest.parts.count) messages"
-            let title = heading ?? "Sitting Digest"
-            return "\(title) · \(digest.itemCount) \(digest.itemCount == 1 ? "item" : "items") · \(partLabel)"
+            let partLabel = digest.parts.count == 1 ? String(localized: "1 message", bundle: .module) : String(localized: "\(digest.parts.count) messages", bundle: .module)
+            let title = heading ?? String(localized: "Sitting Digest", bundle: .module)
+            return "\(title) · \(LocalizedCount.items(digest.itemCount)) · \(partLabel)"
         }
     }
 
     @ViewBuilder private var destinationSection: some View {
         if controller.destinations.isEmpty {
             HStack(spacing: 10) {
-                Label("No Discord webhooks configured yet.", systemImage: "paperplane")
+                Label(String(localized: "No Discord webhooks configured yet.", bundle: .module), systemImage: "paperplane")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Configure Webhooks…") {
+                Button(String(localized: "Configure Webhooks…", bundle: .module)) {
                     dismiss()
                     onManageWebhooks()
                 }
@@ -119,17 +119,17 @@ struct DiscordSendSheet: View {
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
         } else {
             HStack(spacing: 10) {
-                Picker("Destination", selection: Binding<UUID?>(
+                Picker(String(localized: "Destination", bundle: .module), selection: Binding<UUID?>(
                     get: { selectedDestination?.id },
                     set: { selectedDestinationID = $0 }
                 )) {
                     ForEach(controller.destinations) { destination in
-                        let suffix = destination.hasThreadTarget ? " (Thread)" : ""
-                        Text("\(destination.name)\(suffix)").tag(Optional(destination.id))
+                        Text(destination.hasThreadTarget ? String(localized: "\(destination.name) (Thread)", bundle: .module) : destination.name)
+                            .tag(Optional(destination.id))
                     }
                 }
                 .disabled(isSending || operation != nil)
-                Button("Manage…") {
+                Button(String(localized: "Manage…", bundle: .module)) {
                     dismiss()
                     onManageWebhooks()
                 }
@@ -139,7 +139,7 @@ struct DiscordSendSheet: View {
                controller.revokedDestinationIDs.contains(destination.id)
             {
                 Label(
-                    "Discord reported this webhook as revoked. Update its URL in Settings before retrying.",
+                    String(localized: "Discord reported this webhook as revoked. Update its URL in Settings before retrying.", bundle: .module),
                     systemImage: "exclamationmark.triangle.fill"
                 )
                 .font(.caption)
@@ -153,9 +153,11 @@ struct DiscordSendSheet: View {
             Image(systemName: "exclamationmark.shield.fill")
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("From Discord DM")
+                Text(String(localized: "From Discord DM", bundle: .module))
                     .font(.callout.weight(.semibold))
-                Text("At least one item in this selection came from a Discord Direct Message. Confirm you want to share it with \(selectedDestination?.name ?? "this channel").")
+                Text(selectedDestination.map {
+                    String(localized: "At least one item in this selection came from a Discord Direct Message. Confirm you want to share it with \($0.name).", bundle: .module)
+                } ?? String(localized: "At least one item in this selection came from a Discord Direct Message. Confirm you want to share it with this channel.", bundle: .module))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -183,7 +185,7 @@ struct DiscordSendSheet: View {
                                 .truncationMode(.middle)
                             Spacer()
                             if DiscordWebhookController.containsDirectMessageItem(in: [item]) {
-                                Text("DM")
+                                Text(verbatim: "DM")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.orange)
                                     .padding(.horizontal, 5)
@@ -218,7 +220,7 @@ struct DiscordSendSheet: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if report.hasDeliveryUnknown {
-                    Text("Check channel before resending")
+                    Text(String(localized: "Check channel before resending", bundle: .module))
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
@@ -252,25 +254,25 @@ struct DiscordSendSheet: View {
             if isSending {
                 ProgressView()
                     .controlSize(.small)
-                Text("Sending to \(selectedDestination?.name ?? "Discord")…")
+                Text(String(localized: "Sending to \(selectedDestination?.name ?? "Discord")…", bundle: .module))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             if let report {
-                Button("Close") { dismiss() }
+                Button(String(localized: "Close", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 if report.hasUnsent, !isSending {
-                    Button("Retry") {
+                    Button(String(localized: "Retry", bundle: .module)) {
                         performSend()
                     }
                     .buttonStyle(.borderedProminent)
                 }
             } else {
-                Button("Cancel") { dismiss() }
+                Button(String(localized: "Cancel", bundle: .module)) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isSending)
-                Button("Send") {
+                Button(String(localized: "Send", bundle: .module)) {
                     performSend()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -315,12 +317,12 @@ struct DiscordSendSheet: View {
 
     private func reportHeadline(for report: DiscordSendBatchReport) -> String {
         if report.isAllConfirmed {
-            return "Confirmed (\(report.confirmedCount) sent to \(report.destinationName))"
+            return String(localized: "Confirmed (\(report.confirmedCount) sent to \(report.destinationName))", bundle: .module)
         }
         if report.hasDeliveryUnknown {
-            return "Delivery Unknown (\(report.confirmedCount) confirmed, \(report.deliveryUnknownCount) unknown)"
+            return String(localized: "Delivery Unknown (\(report.confirmedCount) confirmed, \(report.deliveryUnknownCount) unknown)", bundle: .module)
         }
-        return "Unsent (\(report.confirmedCount) confirmed, \(report.unsentCount) unsent)"
+        return String(localized: "Unsent (\(report.confirmedCount) confirmed, \(report.unsentCount) unsent)", bundle: .module)
     }
 
     private func statusPill(_ status: DiscordSendItemStatus) -> some View {

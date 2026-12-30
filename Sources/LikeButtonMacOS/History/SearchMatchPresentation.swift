@@ -64,36 +64,36 @@ struct SearchMatchDetail: Sendable, Equatable {
     /// body/product/metadata badges appear only when the title itself did not already match.
     var primaryBadge: Badge? {
         if matchedFields.contains(.ocr) {
-            return Badge(field: .ocr, label: "Image text", symbolName: "text.viewfinder")
+            return Badge(field: .ocr, label: String(localized: "Image text", bundle: .module), symbolName: "text.viewfinder")
         }
         if matchedFields.contains(.transcript) {
-            return Badge(field: .transcript, label: "Transcript", symbolName: "waveform")
+            return Badge(field: .transcript, label: String(localized: "Transcript", bundle: .module), symbolName: "waveform")
         }
         if matchedFields.contains(.linkText) {
-            return Badge(field: .linkText, label: "Linked page", symbolName: "doc.text")
+            return Badge(field: .linkText, label: String(localized: "Linked page", bundle: .module), symbolName: "doc.text")
         }
         if matchedFields.contains(.semantic) && !matchedDirectlyInTitle && !matchedFields.contains(.textBody) {
-            return Badge(field: .semantic, label: "Related", symbolName: "sparkles")
+            return Badge(field: .semantic, label: String(localized: "Related", bundle: .module), symbolName: "sparkles")
         }
         if !matchedDirectlyInTitle {
             if matchedFields.contains(.product) {
-                return Badge(field: .product, label: "Product", symbolName: "bag")
+                return Badge(field: .product, label: String(localized: "Product", bundle: .module), symbolName: "bag")
             }
             if matchedFields.contains(.textBody) {
-                return Badge(field: .textBody, label: "Text", symbolName: "text.alignleft")
+                return Badge(field: .textBody, label: String(localized: "Text", bundle: .module), symbolName: "text.alignleft")
             }
             if matchedFields.contains(.pageTitle) {
-                return Badge(field: .pageTitle, label: "Page title", symbolName: "globe")
+                return Badge(field: .pageTitle, label: String(localized: "Page title", bundle: .module), symbolName: "globe")
             }
             if matchedFields.contains(.url) {
-                return Badge(field: .url, label: "Address", symbolName: "link")
+                return Badge(field: .url, label: String(localized: "Address", bundle: .module), symbolName: "link")
             }
             if matchedFields.contains(.application) {
-                return Badge(field: .application, label: "App", symbolName: "app")
+                return Badge(field: .application, label: String(localized: "App", bundle: .module), symbolName: "app")
             }
         }
         if matchedFields.contains(.semantic) && matchedFields == [.semantic] {
-            return Badge(field: .semantic, label: "Related", symbolName: "sparkles")
+            return Badge(field: .semantic, label: String(localized: "Related", bundle: .module), symbolName: "sparkles")
         }
         return nil
     }

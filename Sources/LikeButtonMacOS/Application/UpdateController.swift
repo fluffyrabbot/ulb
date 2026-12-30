@@ -106,32 +106,32 @@ public final class UpdateController {
     }
 
     public var menuItemTitle: String {
-        pendingUpdateVersion.map { "Update Available (\($0))…" } ?? "Check for Updates…"
+        pendingUpdateVersion.map { String(localized: "Update Available (\($0))…", bundle: .module) } ?? String(localized: "Check for Updates…", bundle: .module)
     }
 
     public var statusItemToolTip: String {
-        pendingUpdateVersion.map { "Universal Like Button — Update Available (\($0))" } ?? "Universal Like Button"
+        pendingUpdateVersion.map { String(localized: "Universal Like Button — Update Available (\($0))", bundle: .module) } ?? "Universal Like Button"
     }
 
     public var settingsRowTitle: String {
-        pendingUpdateVersion != nil ? "Update available" : "Check for updates"
+        pendingUpdateVersion != nil ? String(localized: "Update available", bundle: .module) : String(localized: "Check for updates", bundle: .module)
     }
 
     public var settingsActionTitle: String {
-        pendingUpdateVersion != nil ? "Install Update…" : "Check Now"
+        pendingUpdateVersion != nil ? String(localized: "Install Update…", bundle: .module) : String(localized: "Check Now", bundle: .module)
     }
 
     public var statusNote: String {
         if let startErrorMessage {
-            return "Updater could not start: \(startErrorMessage)"
+            return String(localized: "Updater could not start: \(startErrorMessage)", bundle: .module)
         }
         if !isConfigured {
-            return "Not configured in this build."
+            return String(localized: "Not configured in this build.", bundle: .module)
         }
         if let version = pendingUpdateVersion {
-            return "Version \(version) is ready to install."
+            return String(localized: "Version \(version) is ready to install.", bundle: .module)
         }
-        return "Version \(configuration.currentVersion) (\(configuration.currentBuild))"
+        return String(localized: "Version \(configuration.currentVersion) (\(configuration.currentBuild))", bundle: .module)
     }
 
     public init(configuration: UpdateConfiguration = UpdateConfiguration(), driver: (any UpdateDriver)? = nil) {

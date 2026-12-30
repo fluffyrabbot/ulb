@@ -68,9 +68,9 @@ final class ArchiveProfileController {
                 return await applySettings(profile)
             }
         } catch is CancellationError {
-            lastOutcome = "\(profile.title) was not applied because the archive changed."
+            lastOutcome = String(localized: "\(profile.localizedTitle) was not applied because the archive changed.", bundle: .module)
         } catch {
-            lastOutcome = "\(profile.title) was not applied: \(error.localizedDescription)"
+            lastOutcome = String(localized: "\(profile.localizedTitle) was not applied: \(error.localizedDescription)", bundle: .module)
         }
         return false
     }
@@ -84,14 +84,14 @@ final class ArchiveProfileController {
         }
         switch result {
         case .archiveChanged:
-            lastOutcome = "\(profile.title) was not applied because the archive changed."
+            lastOutcome = String(localized: "\(profile.localizedTitle) was not applied because the archive changed.", bundle: .module)
             return false
         case .folderFailure(let reason):
-            lastOutcome = "\(profile.title) was not applied: \(reason)"
+            lastOutcome = String(localized: "\(profile.localizedTitle) was not applied: \(reason)", bundle: .module)
             return false
         case .settingsFailure(let reason):
             failedWrite = (profile, catalog.session.id)
-            lastOutcome = "Reactions updated, but \(profile.title) settings could not be saved. \(reason)"
+            lastOutcome = String(localized: "Reactions updated, but \(profile.localizedTitle) settings could not be saved. \(reason)", bundle: .module)
             return false
         case .applied:
             break
@@ -113,7 +113,7 @@ final class ArchiveProfileController {
         }
         preferences.lastAppliedProfileID = profile.id
         lastAppliedProfileID = profile.id
-        lastOutcome = "Last applied setup · \(profile.title)"
+        lastOutcome = String(localized: "Last applied setup · \(profile.localizedTitle)", bundle: .module)
         return true
     }
 
@@ -126,29 +126,29 @@ final class ArchiveProfileController {
         )
         var parts: [String] = []
         if !change.added.isEmpty {
-            parts.append(change.added.count == 1 ? "Adds 1 reaction" : "Adds \(change.added.count) reactions")
+            parts.append(change.added.count == 1 ? String(localized: "Adds 1 reaction", bundle: .module) : String(localized: "Adds \(change.added.count) reactions", bundle: .module))
         }
         if !change.removed.isEmpty {
-            parts.append(change.removed.count == 1 ? "removes 1 empty reaction" : "removes \(change.removed.count) empty reactions")
+            parts.append(change.removed.count == 1 ? String(localized: "removes 1 empty reaction", bundle: .module) : String(localized: "removes \(change.removed.count) empty reactions", bundle: .module))
         }
         let nonEmptyOrCustomCount = catalog.reactions.filter {
             (catalog.itemCounts[$0.id] ?? 0) > 0 || ReactionRegistry.entry(of: $0) == nil
         }.count
         if nonEmptyOrCustomCount > 0 {
-            parts.append("keeps existing items and custom folders")
+            parts.append(String(localized: "keeps existing items and custom folders", bundle: .module))
         }
         let buttonText = profile.showsFloatingButton
-            ? (profile.buttonOrientation == .vertical ? "shows vertical floating button" : "shows floating button")
-            : "hides floating button"
+            ? (profile.buttonOrientation == .vertical ? String(localized: "shows vertical floating button", bundle: .module) : String(localized: "shows floating button", bundle: .module))
+            : String(localized: "hides floating button", bundle: .module)
         parts.append(buttonText)
         if profile.recordingChoice.isRecording {
             let siteCount = profile.recordedSites.count
-            parts.append(siteCount == ExternalReaction.Site.allCases.count ? "records all \(siteCount) sites" : (siteCount == 1 ? "records 1 site" : "records \(siteCount) sites"))
+            parts.append(siteCount == ExternalReaction.Site.allCases.count ? String(localized: "records all \(siteCount) sites", bundle: .module) : (siteCount == 1 ? String(localized: "records 1 site", bundle: .module) : String(localized: "records \(siteCount) sites", bundle: .module)))
         } else {
-            parts.append("turns site recording off")
+            parts.append(String(localized: "turns site recording off", bundle: .module))
         }
-        parts.append(profile.notesClipboardOrigin ? "notes clipboard origins" : "clipboard origin off")
-        parts.append(profile.historyLayout == .list ? "opens History as list" : "opens History as grid")
+        parts.append(profile.notesClipboardOrigin ? String(localized: "notes clipboard origins", bundle: .module) : String(localized: "clipboard origin off", bundle: .module))
+        parts.append(profile.historyLayout == .list ? String(localized: "opens History as list", bundle: .module) : String(localized: "opens History as grid", bundle: .module))
         return parts.joined(separator: ", ") + "."
     }
 }
