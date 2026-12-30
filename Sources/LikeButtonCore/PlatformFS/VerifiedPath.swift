@@ -16,15 +16,28 @@ import CLinuxFileSystem
 
 package enum VerifiedPath {
     package static func isComponent(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
-            && !name.contains("\\") && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
+        !name.isEmpty && name != "." && name != ".."
+            && !name.utf8.contains(UInt8(ascii: "/"))
+            && !name.utf8.contains(UInt8(ascii: "\\"))
+            && !name.unicodeScalars.contains { $0.properties.generalCategory == .control }
     }
 
     package static func validate(_ url: URL) throws {
         guard url.isFileURL, ["", "localhost"].contains(url.host()?.lowercased() ?? ""),
-              !url.pathComponents.contains(".."), !url.pathComponents.contains("."),
               !url.path(percentEncoded: false).unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
         else { throw CocoaError(.fileReadInvalidFileName) }
+        let components = url.pathComponents
+        guard !components.isEmpty else { throw CocoaError(.fileReadInvalidFileName) }
+        let segments = components.first == "/" ? components.dropFirst() : components[...]
+        for part in segments {
+            guard !part.isEmpty, part != ".", part != "..",
+                  !part.utf8.contains(UInt8(ascii: "/")),
+                  !part.unicodeScalars.contains(where: { $0.properties.generalCategory == .control })
+            else { throw CocoaError(.fileReadInvalidFileName) }
+            #if os(Windows)
+            guard !part.utf8.contains(UInt8(ascii: "\\")) else { throw CocoaError(.fileReadInvalidFileName) }
+            #endif
+        }
     }
 
     #if !os(Windows)
