@@ -4,7 +4,7 @@
     "source_hash": "1fcd1ab7c6916112"
   },
   "Application::Adopt Existing Folder (Read-Only Library)": {
-    "value": "採用現有資料夾（唯讀媒體庫）",
+    "value": "採用現有資料夾（唯讀資料庫）",
     "source_hash": "c18fdf3dafb4e293"
   },
   "Application::Adopt Read-Only Library": {

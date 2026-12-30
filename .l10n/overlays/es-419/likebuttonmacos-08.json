@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Preview": {
+    "value": "Vista previa",
+    "source_hash": "374b585a4bcf8243"
+  },
+  "LikeButtonMacOS::Previewed as inert text — scripts and external assets blocked": {
+    "value": "Vista previa como texto inerte — scripts y recursos externos bloqueados",
+    "source_hash": "d9f8b6af2328b11a"
+  },
+  "LikeButtonMacOS::Previous File": {
+    "value": "Archivo anterior",
+    "source_hash": "7a1bdffd031c0509"
+  },
+  "LikeButtonMacOS::Previous Item": {
+    "value": "Elemento anterior",
+    "source_hash": "61e3877ebc434721"
+  },
+  "LikeButtonMacOS::Price": {
+    "value": "Precio",
+    "source_hash": "bff1c58635e312d2"
+  },
+  "LikeButtonMacOS::Price %@": {
+    "value": "Precio %@",
+    "source_hash": "de4f5b183935b9de"
+  },
+  "LikeButtonMacOS::Price Tracking": {
+    "value": "Seguimiento de precios",
+    "source_hash": "2461b225f1c32855"
+  },
+  "LikeButtonMacOS::Privacy-safe local health check across folders, mounted libraries, and retries.": {
+    "value": "Revisión de estado local segura para tu privacidad en carpetas, bibliotecas montadas y reintentos.",
+    "source_hash": "e08caf1c9a69eac0"
+  },
+  "LikeButtonMacOS::Pro Tools": {
+    "value": "Herramientas Pro",
+    "source_hash": "46cdfb1f0706049d"
+  },
+  "LikeButtonMacOS::Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.": {
+    "value": "Las funciones Pro de este Mac se detendrán hasta que actives una licencia de nuevo. Tus archivos y carpetas guardados no se modificarán.",
+    "source_hash": "2a7aab67f87150f0"
+  },
+  "LikeButtonMacOS::Processed locally on this Mac using Apple Vision OCR. Never accesses the network.": {
+    "value": "Procesado localmente en este Mac con Apple Vision OCR. Nunca accede a la red.",
+    "source_hash": "a2e922aef39c4c9c"
+  },
+  "LikeButtonMacOS::Product": {
+    "value": "Producto",
+    "source_hash": "def58b0afe5db1df"
+  },
+  "LikeButtonMacOS::Product Comparison": {
+    "value": "Comparación de productos",
+    "source_hash": "1d231b6bb5928749"
+  },
+  "LikeButtonMacOS::Products": {
+    "value": "Productos",
+    "source_hash": "b166ee6ac9dcdfcd"
+  },
+  "LikeButtonMacOS::Products Under $100": {
+    "value": "Productos por menos de $100",
+    "source_hash": "0a3976b9e3b3a4a6"
+  },
+  "LikeButtonMacOS::Products only": {
+    "value": "Solo productos",
+    "source_hash": "682fe4ea680e3c9e"
+  },
+  "LikeButtonMacOS::Products saved from web stores are listed here, under any reaction.": {
+    "value": "Los productos guardados de tiendas en línea aparecen aquí, bajo cualquier reacción.",
+    "source_hash": "90a95eb94858374f"
+  },
+  "LikeButtonMacOS::Products saved with price metadata appear here for comparison and wishlist totals.": {
+    "value": "Los productos guardados con metadatos de precio aparecen aquí para comparar y ver los totales de la lista de deseos.",
+    "source_hash": "b8ab951d95bdef37"
+  },
+  "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: Off": {
+    "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin alcance: Desactivado",
+    "source_hash": "145d468970ddcbb3"
+  },
+  "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: On": {
+    "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin alcance: Activado",
+    "source_hash": "cfad7f45fa6fb989"
+  },
+  "LikeButtonMacOS::Purple": {
+    "value": "Morado",
+    "source_hash": "8f8dff437e445753"
+  },
+  "LikeButtonMacOS::Purposes": {
+    "value": "Propósitos",
+    "source_hash": "f3eaf47d6df95c38"
+  },
+  "LikeButtonMacOS::Puts them in this order.": {
+    "value": "Los coloca en este orden.",
+    "source_hash": "6d992a178a812997"
+  },
+  "LikeButtonMacOS::Quick Look": {
+    "value": "Vista rápida",
+    "source_hash": "f7f70912f6718392"
+  },
+  "LikeButtonMacOS::Quit": {
+    "value": "Salir",
+    "source_hash": "56ac3bfc4eeb2903"
+  },
+  "LikeButtonMacOS::Quit Universal Like Button": {
+    "value": "Salir de Universal Like Button",
+    "source_hash": "0f7544de00d426a6"
+  },
+  "LikeButtonMacOS::Rate": {
+    "value": "Frecuencia",
+    "source_hash": "eef1b7e7d4803b1b"
+  },
+  "LikeButtonMacOS::Rates": {
+    "value": "Frecuencias",
+    "source_hash": "88bf19752106a878"
+  },
+  "LikeButtonMacOS::Raw Markdown": {
+    "value": "Markdown sin procesar",
+    "source_hash": "0fad22d8c3ba30c4"
+  },
+  "LikeButtonMacOS::Re-run": {
+    "value": "Volver a ejecutar",
+    "source_hash": "e2b876458344506e"
+  },
+  "LikeButtonMacOS::Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).": {
+    "value": "Vuelve a guardar la URL del webhook de Discord en tu llavero de inicio de sesión de macOS (por ejemplo, después de rotar el token o de compilar localmente).",
+    "source_hash": "b14334f6ae9a0f2b"
+  },
+  "LikeButtonMacOS::Reaction": {
+    "value": "Reacción",
+    "source_hash": "e3fbd6b0c4951cc7"
+  },
+  "LikeButtonMacOS::Reaction - Title": {
+    "value": "Reacción - Título",
+    "source_hash": "a00e1cac96074f5d"
+  },
+  "LikeButtonMacOS::Reaction Folders": {
+    "value": "Carpetas de reacciones",
+    "source_hash": "39de643bab7a110c"
+  },
+  "LikeButtonMacOS::Reaction Rates": {
+    "value": "Frecuencias de reacciones",
+    "source_hash": "46a0a5c169ea2969"
+  },
+  "LikeButtonMacOS::Reactions": {
+    "value": "Reacciones",
+    "source_hash": "29131dc51ac7f005"
+  },
+  "LikeButtonMacOS::Reactions updated, but %@ settings could not be saved. %@": {
+    "value": "Se actualizaron las reacciones, pero no se pudo guardar la configuración de %@. %@",
+    "source_hash": "f1124f127c23bd94"
+  },
+  "LikeButtonMacOS::Read-Only": {
+    "value": "Solo lectura",
+    "source_hash": "c10f2dcc92419350"
+  },
+  "LikeButtonMacOS::Read-only external library (zero writes)": {
+    "value": "Biblioteca externa de solo lectura (cero escrituras)",
+    "source_hash": "3c665c1fa8eedf7f"
+  },
+  "LikeButtonMacOS::Read-only library item cannot be moved to Trash": {
+    "value": "Un elemento de biblioteca de solo lectura no se puede mover a la Papelera",
+    "source_hash": "4a8fc565f1205153"
+  },
+  "LikeButtonMacOS::Read-only overlay from %@": {
+    "value": "Superposición de solo lectura de %@",
+    "source_hash": "16dfeec8b0c484a5"
+  },
+  "LikeButtonMacOS::Readable Links": {
+    "value": "Enlaces legibles",
+    "source_hash": "89611b38f1c029dc"
+  },
+  "LikeButtonMacOS::Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.": {
+    "value": "Lee páginas web guardadas y README de GitHub localmente para la búsqueda. Desactivado de forma predeterminada; nunca se ejecuta a menos que lo actives y cuentes con licencia.",
+    "source_hash": "2b16345419300813"
+  },
+  "LikeButtonMacOS::Ready to import %lld new items (%lld already saved).": {
+    "value": "Listo para importar %lld elementos nuevos (%lld ya guardados).",
+    "source_hash": "bcca570b3f05102c"
+  },
+  "LikeButtonMacOS::Ready to import 1 new item (%lld already saved).": {
+    "value": "Listo para importar 1 elemento nuevo (%lld ya guardados).",
+    "source_hash": "2d22f2e806a7e1df"
+  },
+  "LikeButtonMacOS::Ready to save %lld new items (%lld already saved).": {
+    "value": "Listo para guardar %lld elementos nuevos (%lld ya guardados).",
+    "source_hash": "09eecb689aba77cd"
+  },
+  "LikeButtonMacOS::Ready to save 1 new item (%lld already saved).": {
+    "value": "Listo para guardar 1 elemento nuevo (%lld ya guardados).",
+    "source_hash": "c0a3e90bde15c0b4"
+  },
+  "LikeButtonMacOS::Rebuild Catalog Cache": {
+    "value": "Reconstruir la caché del catálogo",
+    "source_hash": "ec60e47e6434f600"
+  },
+  "LikeButtonMacOS::Rebuildable & Disposable": {
+    "value": "Reconstruible y desechable",
+    "source_hash": "e7d4ae321cbb7eb0"
+  },
+  "LikeButtonMacOS::Recent Activity": {
+    "value": "Actividad reciente",
+    "source_hash": "aa3bd0cbf23761d1"
+  },
+  "LikeButtonMacOS::Recent extension contact from %@.": {
+    "value": "Contacto reciente de la extensión desde %@.",
+    "source_hash": "fbd82caa58f4f800"
+  },
+  "LikeButtonMacOS::Recommended": {
+    "value": "Recomendado",
+    "source_hash": "871bf1f22591b15d"
+  },
+  "LikeButtonMacOS::Record Reactions Given on Sites": {
+    "value": "Registrar reacciones dadas en sitios",
+    "source_hash": "061bed2e43e0c402"
+  },
+  "LikeButtonMacOS::Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.": {
+    "value": "Registra me gusta, marcadores, votos positivos, estrellas, fijados y guardados en los siete sitios en segundo plano, con el botón de escritorio oculto.",
+    "source_hash": "c8ff6e8d65b2634a"
+  },
+  "LikeButtonMacOS::Recording notice pending": {
+    "value": "Aviso de grabación pendiente",
+    "source_hash": "09c34074c6f3e5ce"
+  },
+  "LikeButtonMacOS::Records post saves on both www.reddit.com and old.reddit.com.": {
+    "value": "Registra las publicaciones guardadas tanto en www.reddit.com como en old.reddit.com.",
+    "source_hash": "6b68b368f75ac30b"
+  },
+  "LikeButtonMacOS::Red": {
+    "value": "Rojo",
+    "source_hash": "dff6be69dc9749df"
+  },
+  "LikeButtonMacOS::Rediscover": {
+    "value": "Redescubrir",
+    "source_hash": "e03d4e3c1864a80d"
+  },
+  "LikeButtonMacOS::Refresh": {
+    "value": "Actualizar",
+    "source_hash": "40983c1965a2588a"
+  },
+  "LikeButtonMacOS::Refresh Prices Now": {
+    "value": "Actualizar precios ahora",
+    "source_hash": "053ed193104893a8"
+  },
+  "LikeButtonMacOS::Refresh capture activity": {
+    "value": "Actualizar actividad de captura",
+    "source_hash": "c4a6edf6309c2594"
+  },
+  "LikeButtonMacOS::Refresh storage and custody report": {
+    "value": "Actualizar informe de almacenamiento y custodia",
+    "source_hash": "d3df2557b0b0a9dc"
+  },
+  "LikeButtonMacOS::Register": {
+    "value": "Registrar",
+    "source_hash": "fdffb81f028b4043"
+  },
+  "LikeButtonMacOS::Register this app to let the extension save from %@.": {
+    "value": "Registra esta aplicación para que la extensión guarde desde %@.",
+    "source_hash": "de042af237e9219f"
+  },
+  "LikeButtonMacOS::Registered with %@. Still needed for %@.": {
+    "value": "Registrado con %@. Aún se necesita para %@.",
+    "source_hash": "0ec83e050bc87682"
+  },
+  "LikeButtonMacOS::Related": {
+    "value": "Relacionados",
+    "source_hash": "aaf42b425896b7bc"
+  },
+  "LikeButtonMacOS::Related Items": {
+    "value": "Elementos relacionados",
+    "source_hash": "3f9df0a0010558fa"
+  },
+  "LikeButtonMacOS::Remove": {
+    "value": "Quitar",
+    "source_hash": "040b46a710b4d53d"
+  },
+  "LikeButtonMacOS::Remove %@ filter": {
+    "value": "Quitar filtro %@",
+    "source_hash": "f63c329efd8132e0"
+  },
+  "LikeButtonMacOS::Remove All Counts": {
+    "value": "Quitar todos los conteos",
+    "source_hash": "f3c53ceefbc2183b"
+  },
+  "LikeButtonMacOS::Remove All Counts…": {
+    "value": "Quitar todos los conteos…",
+    "source_hash": "3a66e95ce3d7c35d"
+  },
+  "LikeButtonMacOS::Remove Picture": {
+    "value": "Quitar imagen",
+    "source_hash": "8340109565ab2fcc"
+  },
+  "LikeButtonMacOS::Remove every count of posts seen and reactions given?": {
+    "value": "¿Quitar todos los conteos de publicaciones vistas y reacciones dadas?",
+    "source_hash": "c34c38643780f670"
+  },
+  "LikeButtonMacOS::Remove from Group": {
+    "value": "Quitar del grupo",
+    "source_hash": "732680d95ac73cd9"
+  },
+  "LikeButtonMacOS::Removes %lld that hold nothing.": {
+    "value": "Quita %lld que no contienen nada.",
+    "source_hash": "d8131512e1d65af6"
+  },
+  "LikeButtonMacOS::Removes 1 that holds nothing.": {
+    "value": "Quita 1 que no contiene nada.",
+    "source_hash": "bde35f98269818dd"
+  },
+  "LikeButtonMacOS::Replace License": {
+    "value": "Reemplazar licencia",
+    "source_hash": "83e0b2a74d739b96"
+  },
+  "LikeButtonMacOS::Replace active Pro license?": {
+    "value": "¿Reemplazar la licencia Pro activa?",
+    "source_hash": "501d795fa1349667"
+  },
+  "LikeButtonMacOS::Require Option": {
+    "value": "Requerir Opción",
+    "source_hash": "f3de9b2d32bbc69a"
+  },
+  "LikeButtonMacOS::Research & Reading Queue": {
+    "value": "Cola de investigación y lectura",
+    "source_hash": "243b56123d9b885f"
+  },
+  "LikeButtonMacOS::Reset": {
+    "value": "Restablecer",
+    "source_hash": "1e8c9bc1c4e4d390"
+  },
+  "LikeButtonMacOS::Retry": {
+    "value": "Reintentar",
+    "source_hash": "28fd0c752521c10f"
+  },
+  "LikeButtonMacOS::Retry %@": {
+    "value": "Reintentar %@",
+    "source_hash": "5cf14cf446d33cd9"
+  },
+  "LikeButtonMacOS::Retry %@ for %@ now": {
+    "value": "Reintentar %@ para %@ ahora",
+    "source_hash": "2f248d8d7c83e292"
+  },
+  "LikeButtonMacOS::Retry Now": {
+    "value": "Reintentar ahora",
+    "source_hash": "7d9f709ff6f1c60c"
+  },
+  "LikeButtonMacOS::Retry Unsent": {
+    "value": "Reintentar no enviados",
+    "source_hash": "e642765d87893830"
+  },
+  "LikeButtonMacOS::Retrying": {
+    "value": "Reintentando",
+    "source_hash": "dbcbc90969b193a9"
+  },
+  "LikeButtonMacOS::Return": {
+    "value": "Volver",
+    "source_hash": "4ee3af8bd526231c"
+  },
+  "LikeButtonMacOS::Reveal": {
+    "value": "Mostrar",
+    "source_hash": "955e066e17bf0648"
+  },
+  "LikeButtonMacOS::Reveal %@ in Finder": {
+    "value": "Mostrar %@ en Finder",
+    "source_hash": "3eb9832be5c92fb2"
+  },
+  "LikeButtonMacOS::Reveal App in Finder": {
+    "value": "Mostrar la aplicación en Finder",
+    "source_hash": "5fadaa88a51ce732"
+  },
+  "LikeButtonMacOS::Reveal external library %@ in Finder": {
+    "value": "Mostrar la biblioteca externa %@ en Finder",
+    "source_hash": "8ef350d6e6a06231"
+  },
+  "LikeButtonMacOS::Review": {
+    "value": "Revisar",
+    "source_hash": "c67ede75b51dbfdb"
+  },
+  "LikeButtonMacOS::Review Current View": {
+    "value": "Revisar la vista actual",
+    "source_hash": "2e623fe9bdfc2f5c"
+  },
+  "LikeButtonMacOS::Review from Here": {
+    "value": "Revisar desde aquí",
+    "source_hash": "9081e5be7d43a01b"
+  },
+  "LikeButtonMacOS::Revoked": {
+    "value": "Revocado",
+    "source_hash": "1a3ef59ee3f1887b"
+  },
+  "LikeButtonMacOS::Right Arrow": {
+    "value": "Flecha derecha",
+    "source_hash": "dffdd0fe0c71f963"
+  },
+  "LikeButtonMacOS::Run archive diagnostics": {
+    "value": "Ejecutar diagnóstico de la colección",
+    "source_hash": "2438862eb08a0837"
+  },
+  "LikeButtonMacOS::Running local archive diagnostics…": {
+    "value": "Ejecutando diagnóstico local de la colección…",
+    "source_hash": "8194a03c1e2581c6"
+  },
+  "LikeButtonMacOS::SKU": {
+    "value": "SKU",
+    "source_hash": "25be8fcda78b53cf"
+  },
+  "LikeButtonMacOS::Save": {
+    "value": "Guardar",
+    "source_hash": "c9b1e9e7c38d6e28"
+  },
+  "LikeButtonMacOS::Save Clipboard As": {
+    "value": "Guardar portapapeles como",
+    "source_hash": "6512599d9062f0bd"
+  },
+  "LikeButtonMacOS::Save Offline Snapshot": {
+    "value": "Guardar instantánea sin conexión",
+    "source_hash": "fd6dbb3805b32be7"
+  },
+  "LikeButtonMacOS::Save Search…": {
+    "value": "Guardar búsqueda…",
+    "source_hash": "baaa6b24df4fa776"
+  },
+  "LikeButtonMacOS::Save Snapshot": {
+    "value": "Guardar instantánea",
+    "source_hash": "4024ad731cb4d606"
+  },
+  "LikeButtonMacOS::Save URL": {
+    "value": "Guardar URL",
+    "source_hash": "e8ecd061d18d9125"
+  },
+  "LikeButtonMacOS::Save a Sample Item": {
+    "value": "Guardar un elemento de ejemplo",
+    "source_hash": "1433626d8bc5a425"
+  },
+  "LikeButtonMacOS::Save a file": {
+    "value": "Guardar un archivo",
+    "source_hash": "002a753b20c73145"
+  },
+  "LikeButtonMacOS::Save from the clipboard": {
+    "value": "Guardar desde el portapapeles",
+    "source_hash": "8545cd483b9bf312"
+  },
+  "LikeButtonMacOS::Save offline Markdown copies automatically": {
+    "value": "Guardar copias sin conexión en Markdown automáticamente",
+    "source_hash": "ca757c0cc3ae7a9e"
+  },
+  "LikeButtonMacOS::Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.": {
+    "value": "Guarda pasajes, enlaces y marcadores con la procedencia de la página de origen para clasificarlos con el teclado en el modo Revisión.",
+    "source_hash": "b64c58cbc05c6cc9"
+  },
+  "LikeButtonMacOS::Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.": {
+    "value": "Guarda productos, precios e ideas para regalos de cualquier tienda en línea en carpetas visuales agrupadas por sitio, excluyendo las páginas de pago.",
+    "source_hash": "af9c89f5029e4261"
+  },
+  "LikeButtonMacOS::Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.": {
+    "value": "Guarda las reacciones que das con los controles propios de cada sitio. Si desactivas esto, se conservan tus elecciones individuales por sitio.",
+    "source_hash": "068cdfcae9321262"
+  },
+  "LikeButtonMacOS::Save the clipboard": {
+    "value": "Guardar el portapapeles",
+    "source_hash": "7ac295290b0588e5"
+  },
+  "LikeButtonMacOS::Saved": {
+    "value": "Guardado",
+    "source_hash": "5f0c313d9c2b4a72"
+  },
+  "LikeButtonMacOS::Saved %@ under %@.": {
+    "value": "Se guardó %@ en %@.",
+    "source_hash": "81b9059f2fd0dcc8"
+  },
+  "LikeButtonMacOS::Saved %lld of %lld (%lld already saved).": {
+    "value": "Se guardaron %lld de %lld (%lld ya guardados).",
+    "source_hash": "f84f2e3964bb802b"
+  },
+  "LikeButtonMacOS::Saved %lld of %lld (%lld already saved, %lld failed).": {
+    "value": "Se guardaron %lld de %lld (%lld ya guardados, %lld con error).",
+    "source_hash": "aa41e854fc73f229"
+  },
+  "LikeButtonMacOS::Saved %lld times": {
+    "value": "Se guardó %lld veces",
+    "source_hash": "ffd28f8620de51fc"
+  },
+  "LikeButtonMacOS::Saved Links & READMEs": {
+    "value": "Enlaces y README guardados",
+    "source_hash": "450374781f4e6cfa"
+  }
+}

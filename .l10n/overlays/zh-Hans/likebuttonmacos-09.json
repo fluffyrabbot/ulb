@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Saved Search": {
+    "value": "已保存的搜索",
+    "source_hash": "6502d3325d1af4b3"
+  },
+  "LikeButtonMacOS::Saved This Week": {
+    "value": "本周已保存",
+    "source_hash": "69ecb4715bd8e936"
+  },
+  "LikeButtonMacOS::Saved items": {
+    "value": "已保存的项目",
+    "source_hash": "d676b563175529d9"
+  },
+  "LikeButtonMacOS::Saved links": {
+    "value": "已保存的链接",
+    "source_hash": "8f94da023021c25e"
+  },
+  "LikeButtonMacOS::Saved locally, but could not send to %@.": {
+    "value": "已在本地保存，但无法发送到 %@。",
+    "source_hash": "502b0b062e033f5b"
+  },
+  "LikeButtonMacOS::Saved “%@” to %@/": {
+    "value": "已将“%@”保存到 %@/",
+    "source_hash": "0a55485ba1d92b1e"
+  },
+  "LikeButtonMacOS::Saves": {
+    "value": "保存",
+    "source_hash": "e08cb550d388a70c"
+  },
+  "LikeButtonMacOS::Saves from the browser extension, floating button, clipboard, Services, and imports appear here.": {
+    "value": "来自浏览器扩展、悬浮按钮、剪贴板、服务和导入的保存项会显示在这里。",
+    "source_hash": "7e5b0043bfd4bab4"
+  },
+  "LikeButtonMacOS::Saves locally and sends to %@": {
+    "value": "保存在本地并发送到 %@",
+    "source_hash": "ce3af41431df3839"
+  },
+  "LikeButtonMacOS::Saves the clipboard": {
+    "value": "保存剪贴板内容",
+    "source_hash": "2bae3aec08a90ec8"
+  },
+  "LikeButtonMacOS::Saving Offline Snapshot…": {
+    "value": "正在保存离线快照…",
+    "source_hash": "f492916676f65f95"
+  },
+  "LikeButtonMacOS::Saving Snapshot…": {
+    "value": "正在保存快照…",
+    "source_hash": "a7bd5fd58c7f89da"
+  },
+  "LikeButtonMacOS::Scanning & Privacy Boundaries": {
+    "value": "扫描与隐私边界",
+    "source_hash": "9cb0699061f651ec"
+  },
+  "LikeButtonMacOS::Scene": {
+    "value": "场景",
+    "source_hash": "ade054104766e83a"
+  },
+  "LikeButtonMacOS::Scene Label": {
+    "value": "场景标签",
+    "source_hash": "3687cd5d9f74fb8a"
+  },
+  "LikeButtonMacOS::Scene labels appear as images finish indexing.": {
+    "value": "图像完成索引后会显示场景标签。",
+    "source_hash": "931a94ead286a994"
+  },
+  "LikeButtonMacOS::Scene: %@": {
+    "value": "场景：%@",
+    "source_hash": "c3c39b927574014a"
+  },
+  "LikeButtonMacOS::Scenes": {
+    "value": "场景",
+    "source_hash": "f4a7a3ef65c7d42d"
+  },
+  "LikeButtonMacOS::Search": {
+    "value": "搜索",
+    "source_hash": "f108aad0c46ab5a6"
+  },
+  "LikeButtonMacOS::Search & Indexing": {
+    "value": "搜索与索引",
+    "source_hash": "98c749b19d6ec8ba"
+  },
+  "LikeButtonMacOS::Search & Order": {
+    "value": "搜索与排序",
+    "source_hash": "028068b2525f5016"
+  },
+  "LikeButtonMacOS::Search Match": {
+    "value": "搜索匹配",
+    "source_hash": "7dd19a08d1513f62"
+  },
+  "LikeButtonMacOS::Search Order": {
+    "value": "搜索排序",
+    "source_hash": "240c5ce1e1f1ade4"
+  },
+  "LikeButtonMacOS::Search all %lld reactions": {
+    "value": "搜索所有 %lld 个反应",
+    "source_hash": "9c2e573f7da17b6e"
+  },
+  "LikeButtonMacOS::Search icons": {
+    "value": "搜索图标",
+    "source_hash": "093050dfc7713b3f"
+  },
+  "LikeButtonMacOS::Search may be incomplete — %@.": {
+    "value": "搜索可能不完整 — %@。",
+    "source_hash": "a15252a6e297d894"
+  },
+  "LikeButtonMacOS::Search order": {
+    "value": "搜索顺序",
+    "source_hash": "1d524e7f8b050d12"
+  },
+  "LikeButtonMacOS::Searching…": {
+    "value": "正在搜索…",
+    "source_hash": "ef8ffede5273f9ff"
+  },
+  "LikeButtonMacOS::Select Copies to Trash": {
+    "value": "选择要移到废纸篓的副本",
+    "source_hash": "1aef4c8ce00308f1"
+  },
+  "LikeButtonMacOS::Select an item to inspect its details, extracted text, and related saves.": {
+    "value": "选择一个项目以查看其详细信息、提取的文本和相关保存内容。",
+    "source_hash": "9d593cdfcdcbf7aa"
+  },
+  "LikeButtonMacOS::Selected Text": {
+    "value": "所选文本",
+    "source_hash": "089efc44945b73a0"
+  },
+  "LikeButtonMacOS::Selected subfolders & top-level files": {
+    "value": "选定的子文件夹和顶层文件",
+    "source_hash": "9189ee133bf9a7e0"
+  },
+  "LikeButtonMacOS::Send": {
+    "value": "发送",
+    "source_hash": "3fa05f3b226ccaa5"
+  },
+  "LikeButtonMacOS::Send %@ to Discord": {
+    "value": "将 %@ 发送到 Discord",
+    "source_hash": "78acebb3221fbf45"
+  },
+  "LikeButtonMacOS::Send Selection as Discord Digest…": {
+    "value": "将所选内容作为 Discord 摘要发送…",
+    "source_hash": "1225c19d67823a0d"
+  },
+  "LikeButtonMacOS::Send Test": {
+    "value": "发送测试",
+    "source_hash": "afda55d0c3e4f38c"
+  },
+  "LikeButtonMacOS::Send sitting digest to Discord…": {
+    "value": "将本次保存摘要发送到 Discord…",
+    "source_hash": "056136dbe6409f07"
+  },
+  "LikeButtonMacOS::Send to Discord": {
+    "value": "发送到 Discord",
+    "source_hash": "7c387ff6d2f6fcec"
+  },
+  "LikeButtonMacOS::Send to Discord…": {
+    "value": "发送到 Discord…",
+    "source_hash": "5103f0527879c67f"
+  },
+  "LikeButtonMacOS::Send to Discord… (Shift-Command-D)": {
+    "value": "发送到 Discord…（Shift-Command-D）",
+    "source_hash": "7892b1ee0b50efd6"
+  },
+  "LikeButtonMacOS::Sending the first %lld of %lld selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images.": {
+    "value": "正在发送前 %lld 个所选项目（共 %lld 个）。上传的 PNG/JPEG 图片会移除保存来源的元数据。",
+    "source_hash": "779e1f115fd0a5df"
+  },
+  "LikeButtonMacOS::Sending to %@…": {
+    "value": "正在发送到 %@…",
+    "source_hash": "ee4da3df0e025b65"
+  },
+  "LikeButtonMacOS::Server (optional)": {
+    "value": "服务器（可选）",
+    "source_hash": "5b009f6f002fae3b"
+  },
+  "LikeButtonMacOS::Server label (optional)": {
+    "value": "服务器标签（可选）",
+    "source_hash": "950bbfbf8f4b73c2"
+  },
+  "LikeButtonMacOS::Services": {
+    "value": "服务",
+    "source_hash": "800470374047ccf1"
+  },
+  "LikeButtonMacOS::Session": {
+    "value": "会话",
+    "source_hash": "f0b84b2db23b631c"
+  },
+  "LikeButtonMacOS::Set as Keeper": {
+    "value": "设为保留项",
+    "source_hash": "f403062dedf0f47c"
+  },
+  "LikeButtonMacOS::Settings…": {
+    "value": "设置…",
+    "source_hash": "461a154794e01cff"
+  },
+  "LikeButtonMacOS::Setup": {
+    "value": "初始设置",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "LikeButtonMacOS::Setup offered from a link: %@": {
+    "value": "通过链接提供的初始设置：%@",
+    "source_hash": "4344229c8691773d"
+  },
+  "LikeButtonMacOS::Setup options": {
+    "value": "初始设置选项",
+    "source_hash": "feafd9daa2ccf61f"
+  },
+  "LikeButtonMacOS::Share Disk Blocks": {
+    "value": "共享磁盘块",
+    "source_hash": "7cdf58af2ca67168"
+  },
+  "LikeButtonMacOS::Shared disk blocks across %lld duplicate files in this cluster (%@ reclaimed).": {
+    "value": "此集群中 %lld 个重复文件之间共享了磁盘块（已回收 %@）。",
+    "source_hash": "6a0e37619a1b00cc"
+  },
+  "LikeButtonMacOS::Shared disk blocks across 1 duplicate file in this cluster (%@ reclaimed).": {
+    "value": "此集群中 1 个重复文件之间共享了磁盘块（已回收 %@）。",
+    "source_hash": "3b8aa654ae8286ba"
+  },
+  "LikeButtonMacOS::Shopping & Wishlists": {
+    "value": "购物与心愿单",
+    "source_hash": "35c9da63ef209cf7"
+  },
+  "LikeButtonMacOS::Show": {
+    "value": "显示",
+    "source_hash": "5dd157f8ea8fecb4"
+  },
+  "LikeButtonMacOS::Show %@ in Finder": {
+    "value": "在 Finder 中显示 %@",
+    "source_hash": "ae2c2db3f5313427"
+  },
+  "LikeButtonMacOS::Show %@ in History": {
+    "value": "在历史记录中显示 %@",
+    "source_hash": "af8070c6cd5bab58"
+  },
+  "LikeButtonMacOS::Show All %lld": {
+    "value": "显示全部 %lld 个",
+    "source_hash": "c8d60a28a38371a4"
+  },
+  "LikeButtonMacOS::Show All Items": {
+    "value": "显示所有项目",
+    "source_hash": "1164252125573765"
+  },
+  "LikeButtonMacOS::Show Button": {
+    "value": "显示按钮",
+    "source_hash": "c58b243e43c388eb"
+  },
+  "LikeButtonMacOS::Show Capture Activity": {
+    "value": "显示捕获活动",
+    "source_hash": "d9bf15237cb12ba7"
+  },
+  "LikeButtonMacOS::Show Capture Activity (%lld retrying)": {
+    "value": "显示捕获活动（%lld 个正在重试）",
+    "source_hash": "97e468b23264680b"
+  },
+  "LikeButtonMacOS::Show Card": {
+    "value": "显示卡片",
+    "source_hash": "a3815ccca3f9734e"
+  },
+  "LikeButtonMacOS::Show Extracted Page Text": {
+    "value": "显示提取的页面文本",
+    "source_hash": "ca6d7d1870db8d0c"
+  },
+  "LikeButtonMacOS::Show Fewer": {
+    "value": "显示更少",
+    "source_hash": "4817e400b153506f"
+  },
+  "LikeButtonMacOS::Show History": {
+    "value": "显示历史记录",
+    "source_hash": "b9e87479b9a1049f"
+  },
+  "LikeButtonMacOS::Show Inspector (Command-I)": {
+    "value": "显示检查器（Command-I）",
+    "source_hash": "33af2bb0008c30a0"
+  },
+  "LikeButtonMacOS::Show Offline Copy": {
+    "value": "显示离线副本",
+    "source_hash": "40b022f1f21c6737"
+  },
+  "LikeButtonMacOS::Show Offline Snapshot": {
+    "value": "显示离线快照",
+    "source_hash": "54fa1a30a7681bcf"
+  },
+  "LikeButtonMacOS::Show in Finder": {
+    "value": "在 Finder 中显示",
+    "source_hash": "09956f761173aa74"
+  },
+  "LikeButtonMacOS::Show items in": {
+    "value": "项目显示在",
+    "source_hash": "e14432d7b7f317f1"
+  },
+  "LikeButtonMacOS::Show on": {
+    "value": "显示在",
+    "source_hash": "536aca752ebf183b"
+  },
+  "LikeButtonMacOS::Show reactions as": {
+    "value": "反应显示为",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "LikeButtonMacOS::Showing bounded inert preview · Copy copies extracted text": {
+    "value": "显示受限的静态预览 · 复制会复制提取的文本",
+    "source_hash": "68034245c9a66743"
+  },
+  "LikeButtonMacOS::Showing first 40 of %lld cues · Copy copies full transcript": {
+    "value": "显示前 40 条，共 %lld 条字幕 · 复制会复制完整转录",
+    "source_hash": "6919cc4bdc1d0f6e"
+  },
+  "LikeButtonMacOS::Showing preview · Copy copies full text": {
+    "value": "显示预览 · 复制会复制完整文本",
+    "source_hash": "9a52e8ef18c56bfa"
+  },
+  "LikeButtonMacOS::Showing preview — use Copy Text or Open Link for the full page.": {
+    "value": "显示预览 — 使用“复制文本”或“打开链接”查看完整页面。",
+    "source_hash": "a9da86f2e7dcc46b"
+  },
+  "LikeButtonMacOS::Shown": {
+    "value": "已显示",
+    "source_hash": "afc7b1292e50fd92"
+  },
+  "LikeButtonMacOS::Sidecar (%@)": {
+    "value": "附属文件（%@）",
+    "source_hash": "ae72179c285f8441"
+  },
+  "LikeButtonMacOS::Similar": {
+    "value": "相似",
+    "source_hash": "f8d743d93d2ce821"
+  },
+  "LikeButtonMacOS::Site": {
+    "value": "站点",
+    "source_hash": "f8f151eebcd0fe6a"
+  },
+  "LikeButtonMacOS::Site - Title": {
+    "value": "站点 - 标题",
+    "source_hash": "bc66bf06ff57daef"
+  },
+  "LikeButtonMacOS::Site Recording": {
+    "value": "网站记录",
+    "source_hash": "93617b6659909816"
+  },
+  "LikeButtonMacOS::Site Recording Settings…": {
+    "value": "网站记录设置…",
+    "source_hash": "65b938fad376e05a"
+  },
+  "LikeButtonMacOS::Site Rules": {
+    "value": "站点规则",
+    "source_hash": "66e2029d3f4f917e"
+  },
+  "LikeButtonMacOS::Site reaction": {
+    "value": "站点反应",
+    "source_hash": "c76fe04f331f786c"
+  },
+  "LikeButtonMacOS::Site record · kept by default": {
+    "value": "站点记录 · 默认保留",
+    "source_hash": "f01b0d95b0f5d66e"
+  },
+  "LikeButtonMacOS::Site recording is on": {
+    "value": "网站记录已开启",
+    "source_hash": "5ee18193cdd81c54"
+  },
+  "LikeButtonMacOS::Site recording is turned off.": {
+    "value": "网站记录已关闭。",
+    "source_hash": "73d67aaea1f5aec8"
+  },
+  "LikeButtonMacOS::Site/": {
+    "value": "站点/",
+    "source_hash": "a3462c303c3313bb"
+  },
+  "LikeButtonMacOS::Sitting Digest": {
+    "value": "本次保存摘要",
+    "source_hash": "75d64c8ac0aaac12"
+  },
+  "LikeButtonMacOS::Size": {
+    "value": "大小",
+    "source_hash": "0269f439b4ad9e06"
+  },
+  "LikeButtonMacOS::Smaller": {
+    "value": "更小",
+    "source_hash": "fa068fee643a81ab"
+  },
+  "LikeButtonMacOS::Smart Search": {
+    "value": "智能搜索",
+    "source_hash": "ffc89ab607893aa1"
+  },
+  "LikeButtonMacOS::Smart Searches": {
+    "value": "智能搜索",
+    "source_hash": "b96b1e3656d30354"
+  },
+  "LikeButtonMacOS::Some items are not shown: %@.": {
+    "value": "部分项目未显示：%@。",
+    "source_hash": "7ab71a843a6ce8cd"
+  },
+  "LikeButtonMacOS::Some items could not be read": {
+    "value": "部分项目无法读取",
+    "source_hash": "333e068fc9330bea"
+  },
+  "LikeButtonMacOS::Sort": {
+    "value": "排序",
+    "source_hash": "d3e303f09e21dde3"
+  },
+  "LikeButtonMacOS::Sort by %@": {
+    "value": "排序方式：%@",
+    "source_hash": "b1a6d08c56f29420"
+  },
+  "LikeButtonMacOS::Sorted ascending": {
+    "value": "已按升序排列",
+    "source_hash": "6ba521fe49b8cf02"
+  },
+  "LikeButtonMacOS::Sorted descending": {
+    "value": "已按降序排列",
+    "source_hash": "1b40dac1c53c2f49"
+  },
+  "LikeButtonMacOS::Source": {
+    "value": "来源",
+    "source_hash": "70131e0852639db0"
+  },
+  "LikeButtonMacOS::Source file": {
+    "value": "源文件",
+    "source_hash": "c554956160191536"
+  },
+  "LikeButtonMacOS::Source file or folder": {
+    "value": "源文件或文件夹",
+    "source_hash": "75a2b4e3d84d1646"
+  },
+  "LikeButtonMacOS::Sources": {
+    "value": "来源",
+    "source_hash": "e7aef65044803647"
+  },
+  "LikeButtonMacOS::Space": {
+    "value": "空格键",
+    "source_hash": "68227e694529f4ac"
+  },
+  "LikeButtonMacOS::Speech": {
+    "value": "语音",
+    "source_hash": "9131d3b157bbde58"
+  },
+  "LikeButtonMacOS::Square": {
+    "value": "正方形",
+    "source_hash": "67f2d7f5595b4d3a"
+  },
+  "LikeButtonMacOS::Standard": {
+    "value": "标准",
+    "source_hash": "225cf8447d097b11"
+  },
+  "LikeButtonMacOS::Standard (Date + Title)": {
+    "value": "标准（日期 + 标题）",
+    "source_hash": "28bc20ab592caa7d"
+  },
+  "LikeButtonMacOS::Starred GitHub Repos": {
+    "value": "已加星标的 GitHub 仓库",
+    "source_hash": "c0acc48660583211"
+  },
+  "LikeButtonMacOS::Stars": {
+    "value": "星标",
+    "source_hash": "9c07a59166467a84"
+  },
+  "LikeButtonMacOS::Start Saving": {
+    "value": "开始保存",
+    "source_hash": "4d7b9e0fd475e880"
+  },
+  "LikeButtonMacOS::Start with No Items": {
+    "value": "从空项开始",
+    "source_hash": "0bed2b80cb77ff2b"
+  },
+  "LikeButtonMacOS::Start with how you say yes: Like, Love, or both.": {
+    "value": "从你表达喜欢的方式开始：点赞、喜爱，或两者都要。",
+    "source_hash": "5841d1c35dc7b3f3"
+  },
+  "LikeButtonMacOS::Start with nothing and pick each reaction.": {
+    "value": "从空白开始，逐一挑选每个反应。",
+    "source_hash": "882a43c86519f305"
+  },
+  "LikeButtonMacOS::Starter Templates": {
+    "value": "入门模板",
+    "source_hash": "b106adb33b39ff2e"
+  },
+  "LikeButtonMacOS::Starting backfill…": {
+    "value": "正在开始回填…",
+    "source_hash": "97e2f1b79b472c79"
+  },
+  "LikeButtonMacOS::Status": {
+    "value": "状态",
+    "source_hash": "529c3dc9da952683"
+  }
+}

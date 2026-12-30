@@ -1,0 +1,450 @@
+{
+  "LikeButtonMacOS::Undo Move of %lld Items to Trash": {
+    "value": "復原將 %lld 個項目移至垃圾桶",
+    "source_hash": "3d6ef80e4c158e72"
+  },
+  "LikeButtonMacOS::Undo Move to %@": {
+    "value": "復原移至 %@",
+    "source_hash": "e1f6851c402b96ab"
+  },
+  "LikeButtonMacOS::Undo Move to Trash": {
+    "value": "復原移至垃圾桶",
+    "source_hash": "72d05cb3886b9c71"
+  },
+  "LikeButtonMacOS::Undo Put Back": {
+    "value": "復原放回原處",
+    "source_hash": "b4aef00fff1c2dce"
+  },
+  "LikeButtonMacOS::Undo Put Back of %lld Items": {
+    "value": "復原將 %lld 個項目放回原處",
+    "source_hash": "6237e2bab5c0b4f0"
+  },
+  "LikeButtonMacOS::Ungroup": {
+    "value": "取消分組",
+    "source_hash": "4b959d45f7892ef6"
+  },
+  "LikeButtonMacOS::Universal Like Button %@": {
+    "value": "Universal Like Button %@",
+    "source_hash": "28c25e7862dcd927"
+  },
+  "LikeButtonMacOS::Universal Like Button writes zero bytes and zero dotfiles into adopted library folders.": {
+    "value": "Universal Like Button 不會在匯入的資料庫資料夾寫入任何位元組，也不會寫入任何以點開頭的隱藏檔案。",
+    "source_hash": "80d27a1930f00097"
+  },
+  "LikeButtonMacOS::Universal Like Button — Update Available (%@)": {
+    "value": "Universal Like Button — 有更新可用（%@）",
+    "source_hash": "ca09166a70e030d3"
+  },
+  "LikeButtonMacOS::Unreadable": {
+    "value": "無法讀取",
+    "source_hash": "059b190128209d22"
+  },
+  "LikeButtonMacOS::Unreadable: %@": {
+    "value": "無法讀取：%@",
+    "source_hash": "74c34561216095ac"
+  },
+  "LikeButtonMacOS::Unregister": {
+    "value": "取消註冊",
+    "source_hash": "71d68cb5960a0152"
+  },
+  "LikeButtonMacOS::Unsent": {
+    "value": "未傳送",
+    "source_hash": "e877d17c22e6e178"
+  },
+  "LikeButtonMacOS::Unsent (%lld confirmed, %lld unsent)": {
+    "value": "未傳送（已確認 %lld，未傳送 %lld）",
+    "source_hash": "551cfd259aa4b77a"
+  },
+  "LikeButtonMacOS::Until you choose, the button has %@.": {
+    "value": "在你選擇之前，按鈕會有 %@。",
+    "source_hash": "3397a0fd309bac14"
+  },
+  "LikeButtonMacOS::Up and Down Arrows": {
+    "value": "上下方向鍵",
+    "source_hash": "0cbeeeb725c61012"
+  },
+  "LikeButtonMacOS::Update Available (%@)…": {
+    "value": "有更新可用（%@）…",
+    "source_hash": "6bd15ea45c967842"
+  },
+  "LikeButtonMacOS::Update URL": {
+    "value": "更新 URL",
+    "source_hash": "b76595e77f766957"
+  },
+  "LikeButtonMacOS::Update Webhook URL for %@": {
+    "value": "更新 %@ 的 Webhook URL",
+    "source_hash": "b538523bed7362c1"
+  },
+  "LikeButtonMacOS::Update available": {
+    "value": "有更新可用",
+    "source_hash": "f31c53e1df1243ea"
+  },
+  "LikeButtonMacOS::Update this app’s registration for %@ to allow the current extension.": {
+    "value": "更新此應用程式對 %@ 的註冊，以允許目前的擴充功能。",
+    "source_hash": "9c8e29f56d6c5a23"
+  },
+  "LikeButtonMacOS::Updater could not start: %@": {
+    "value": "無法啟動更新程式：%@",
+    "source_hash": "62508793d6bb19a1"
+  },
+  "LikeButtonMacOS::Updating search index in background…": {
+    "value": "正在背景更新搜尋索引…",
+    "source_hash": "3a76163f4bd9e380"
+  },
+  "LikeButtonMacOS::Upgraded": {
+    "value": "已升級",
+    "source_hash": "cc1224548b90d988"
+  },
+  "LikeButtonMacOS::Upvotes": {
+    "value": "贊同",
+    "source_hash": "6240d3d07777e6f1"
+  },
+  "LikeButtonMacOS::Upvotes and saves work on both www.reddit.com and old.reddit.com.": {
+    "value": "贊同與儲存功能在 www.reddit.com 和 old.reddit.com 都能使用。",
+    "source_hash": "c48773cf34d3f49a"
+  },
+  "LikeButtonMacOS::Use": {
+    "value": "使用",
+    "source_hash": "6ff72e2c4f0ee4cf"
+  },
+  "LikeButtonMacOS::Use These Reactions": {
+    "value": "使用這些反應",
+    "source_hash": "4b1ed66268b8f90e"
+  },
+  "LikeButtonMacOS::Use This Copy": {
+    "value": "使用這份副本",
+    "source_hash": "6065336102933f2a"
+  },
+  "LikeButtonMacOS::Use This Folder": {
+    "value": "使用此資料夾",
+    "source_hash": "8f9bbcd897a7585c"
+  },
+  "LikeButtonMacOS::Use a Folder Inside It": {
+    "value": "使用其中的資料夾",
+    "source_hash": "8719bd024ba8fcbd"
+  },
+  "LikeButtonMacOS::Use them in place of those in %@? The items in each folder stay where they are.": {
+    "value": "要用它們取代 %@ 裡的嗎？每個資料夾裡的項目都會留在原位。",
+    "source_hash": "03a5f9c2581cae1a"
+  },
+  "LikeButtonMacOS::Valid %@ license for %@.": {
+    "value": "有效的 %@ 授權，適用於 %@。",
+    "source_hash": "d446a081ef12f4f0"
+  },
+  "LikeButtonMacOS::Valid %@ license.": {
+    "value": "有效的 %@ 授權。",
+    "source_hash": "230686a70b81eddb"
+  },
+  "LikeButtonMacOS::Verdicts": {
+    "value": "評價",
+    "source_hash": "d05e63297ca0f9e8"
+  },
+  "LikeButtonMacOS::Version %@ (%@)": {
+    "value": "版本 %@（%@）",
+    "source_hash": "70671b3f197cb17d"
+  },
+  "LikeButtonMacOS::Version %@ is ready to install.": {
+    "value": "版本 %@ 已可安裝。",
+    "source_hash": "015bdc8e7cf64c0d"
+  },
+  "LikeButtonMacOS::Vertical button · Grid by site · Records saves on Pinterest, X and Bluesky": {
+    "value": "直式按鈕 · 依網站分格 · 記錄 Pinterest、X 和 Bluesky 上的儲存內容",
+    "source_hash": "7de8dcc62e094bcf"
+  },
+  "LikeButtonMacOS::Video": {
+    "value": "影片",
+    "source_hash": "cd08c1b99e0fbd5b"
+  },
+  "LikeButtonMacOS::Videos": {
+    "value": "影片",
+    "source_hash": "5cc992b67bfa0808"
+  },
+  "LikeButtonMacOS::View": {
+    "value": "檢視",
+    "source_hash": "2a0fe3f227fa64ad"
+  },
+  "LikeButtonMacOS::View: %@": {
+    "value": "檢視：%@",
+    "source_hash": "729eb32cb442a7ce"
+  },
+  "LikeButtonMacOS::Visual Details": {
+    "value": "視覺細節",
+    "source_hash": "bde624723a49ca05"
+  },
+  "LikeButtonMacOS::Visual Filters": {
+    "value": "視覺篩選",
+    "source_hash": "36cdd6bcaaaa93d1"
+  },
+  "LikeButtonMacOS::Visual Reference Library": {
+    "value": "視覺參考資料庫",
+    "source_hash": "d06b422c4110de25"
+  },
+  "LikeButtonMacOS::Visual match": {
+    "value": "視覺相符",
+    "source_hash": "64e59bd87d61576b"
+  },
+  "LikeButtonMacOS::Wait for the current History change to finish.": {
+    "value": "請等待目前的 History 變更完成。",
+    "source_hash": "9c315339d41ae974"
+  },
+  "LikeButtonMacOS::Waiting to send.": {
+    "value": "等待傳送中。",
+    "source_hash": "1a749dbe74f2768b"
+  },
+  "LikeButtonMacOS::Warning": {
+    "value": "警告",
+    "source_hash": "ae90404a31b4b2d9"
+  },
+  "LikeButtonMacOS::Warning: This Mac already has an active %@ license. Activating this key will replace it.": {
+    "value": "警告：這台 Mac 已有啟用中的 %@ 授權。啟用此金鑰將會取代它。",
+    "source_hash": "a8bf78dff0651aef"
+  },
+  "LikeButtonMacOS::We found your archive and preferences. Nothing changes until you choose.": {
+    "value": "我們找到了你的封存庫與偏好設定。在你選擇之前，不會有任何變更。",
+    "source_hash": "57589c13db0eb4c6"
+  },
+  "LikeButtonMacOS::Webhook URLs are stored only in your macOS login keychain and never written into your Universal Like Button folder.": {
+    "value": "Webhook URL 只會儲存在你的 macOS 登入鑰匙圈中，絕不會寫入你的 Universal Like Button 資料夾。",
+    "source_hash": "66f2e81dd4fe3d4c"
+  },
+  "LikeButtonMacOS::Webhook revoked (%@). Re-save a valid webhook URL in Settings.": {
+    "value": "Webhook 已撤銷（%@）。請在「設定」中重新儲存有效的 Webhook URL。",
+    "source_hash": "d9a376d8df913a52"
+  },
+  "LikeButtonMacOS::Webpage": {
+    "value": "網頁",
+    "source_hash": "58ab40b33a0a88e6"
+  },
+  "LikeButtonMacOS::Week": {
+    "value": "週",
+    "source_hash": "a07b7b90d5580e75"
+  },
+  "LikeButtonMacOS::Week of %@": {
+    "value": "%@ 那一週",
+    "source_hash": "0515b0bcd1824aa1"
+  },
+  "LikeButtonMacOS::Welcome sample": {
+    "value": "歡迎範例",
+    "source_hash": "cfffc8fb6ab5a564"
+  },
+  "LikeButtonMacOS::Welcome to Universal Like Button": {
+    "value": "歡迎使用 Universal Like Button",
+    "source_hash": "d8ad4f736dfdbda8"
+  },
+  "LikeButtonMacOS::What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.": {
+    "value": "Universal Like Button 在這台 Mac 上保留了什麼、放在哪裡，以及哪些可以安全重建。",
+    "source_hash": "35ce7fd43f374713"
+  },
+  "LikeButtonMacOS::What its reactions record is listed here, as each is given on its site.": {
+    "value": "這裡列出它的反應所記錄的內容，每個反應都依照其網站上的名稱呈現。",
+    "source_hash": "d53a561e3aaeb488"
+  },
+  "LikeButtonMacOS::Whatever is saved from a page of this site is listed here.": {
+    "value": "從這個網站頁面儲存的任何內容都會列在這裡。",
+    "source_hash": "89e9a7904f5f29b4"
+  },
+  "LikeButtonMacOS::Whatever is saved of this kind is listed here, under any reaction.": {
+    "value": "任何以這種類型儲存的內容，無論屬於哪種反應，都會列在這裡。",
+    "source_hash": "43afc01565cbee53"
+  },
+  "LikeButtonMacOS::Width ≥ %@ px": {
+    "value": "寬度 ≥ %@ px",
+    "source_hash": "adfccc5db3fb0d35"
+  },
+  "LikeButtonMacOS::With the browser extension, History keeps your %@ on %@.": {
+    "value": "使用瀏覽器擴充功能時，History 會將你的 %@ 保留在 %@。",
+    "source_hash": "f53d659af1d946e2"
+  },
+  "LikeButtonMacOS::With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.": {
+    "value": "安裝擴充功能後，在商品頁面按一下右鍵即可儲存價格與連結。結帳與付款頁面不包含在內。",
+    "source_hash": "50b28cccefdd6cac"
+  },
+  "LikeButtonMacOS::Words": {
+    "value": "字詞",
+    "source_hash": "7d845672e602a2ed"
+  },
+  "LikeButtonMacOS::Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.": {
+    "value": "在新建立索引的連結旁，於你的反應資料夾內寫入純文字 .md 快照，讓已儲存的頁面即使原始 URL 失效或快取清除後仍可閱讀。",
+    "source_hash": "ef5e37f462082be0"
+  },
+  "LikeButtonMacOS::X Likes Archive (like.js)": {
+    "value": "X 按讚封存檔（like.js）",
+    "source_hash": "9dbc4f04e2fc9a90"
+  },
+  "LikeButtonMacOS::YYYY-MM-DD Reaction - Title": {
+    "value": "YYYY-MM-DD 反應 - 標題",
+    "source_hash": "688f520324d33391"
+  },
+  "LikeButtonMacOS::YYYY-MM-DD Title": {
+    "value": "YYYY-MM-DD 標題",
+    "source_hash": "a9297c53ce16a8df"
+  },
+  "LikeButtonMacOS::YYYY-MM/": {
+    "value": "年-月 YYYY-MM/",
+    "source_hash": "510f7232f26c865a"
+  },
+  "LikeButtonMacOS::Year-Month (YYYY-MM/)": {
+    "value": "年-月（YYYY-MM/）",
+    "source_hash": "0b6ed1519b20603f"
+  },
+  "LikeButtonMacOS::Yellow": {
+    "value": "黃色",
+    "source_hash": "31d0ab4cdf16491d"
+  },
+  "LikeButtonMacOS::Yesterday": {
+    "value": "昨天",
+    "source_hash": "028b1eff005244b4"
+  },
+  "LikeButtonMacOS::Yesterday, %@": {
+    "value": "昨天，%@",
+    "source_hash": "b196aab4b09a4c7f"
+  },
+  "LikeButtonMacOS::You can also drop an image or Discord custom emoji URL onto the symbol in the list.": {
+    "value": "你也可以將圖片或 Discord 自訂表情符號的 URL 拖放到清單中的符號上。",
+    "source_hash": "66100e1daaf50689"
+  },
+  "LikeButtonMacOS::You can change any individual setting later in Settings.": {
+    "value": "你之後可以在「設定」中變更任何個別設定。",
+    "source_hash": "62b2672e8a035e82"
+  },
+  "LikeButtonMacOS::Your Button": {
+    "value": "你的按鈕",
+    "source_hash": "fd21d4b948250fe0"
+  },
+  "LikeButtonMacOS::Your current setup": {
+    "value": "你目前的設定",
+    "source_hash": "98a7f92728f21043"
+  },
+  "LikeButtonMacOS::Your item was saved locally, but the connection dropped after sending. Check %@ in Discord before resending.": {
+    "value": "你的項目已儲存在本機，但傳送後連線中斷。重新傳送前，請先在 Discord 確認 %@。",
+    "source_hash": "ad678e00d0ddde9b"
+  },
+  "LikeButtonMacOS::Your items could not be moved.": {
+    "value": "無法移動你的項目。",
+    "source_hash": "dae798f6ca1bdcf4"
+  },
+  "LikeButtonMacOS::Your items were moved to “%@”, but that folder could not be noted in the settings.": {
+    "value": "你的項目已移至「%@」，但無法在設定中記錄該資料夾。",
+    "source_hash": "1184d43d76c8cac0"
+  },
+  "LikeButtonMacOS::Your macOS login keychain is locked. Unlock your keychain before sending to Discord.": {
+    "value": "你的 macOS 登入鑰匙圈已鎖定。傳送到 Discord 前，請先解鎖鑰匙圈。",
+    "source_hash": "8ad78b8f796d1771"
+  },
+  "LikeButtonMacOS::Your saves live as ordinary Finder folders. Try a save right away or adjust system options below.": {
+    "value": "你儲存的內容會以一般 Finder 資料夾存放。馬上試著儲存一次，或調整下方的系統選項。",
+    "source_hash": "cc5488804be61e83"
+  },
+  "LikeButtonMacOS::a browser": {
+    "value": "一個瀏覽器",
+    "source_hash": "4e2236609f49aa84"
+  },
+  "LikeButtonMacOS::a reaction": {
+    "value": "一個反應",
+    "source_hash": "38f851ac3e3123dc"
+  },
+  "LikeButtonMacOS::arXiv": {
+    "value": "arXiv 論文",
+    "source_hash": "dd1ba22347ccda01"
+  },
+  "LikeButtonMacOS::clipboard origin off": {
+    "value": "剪貼簿來源關閉",
+    "source_hash": "80231da0f78dc589"
+  },
+  "LikeButtonMacOS::e.g. 100": {
+    "value": "例如 100",
+    "source_hash": "789f4b58a4c896c1"
+  },
+  "LikeButtonMacOS::e.g. architecture, beach, document": {
+    "value": "例如 建築、海灘、文件",
+    "source_hash": "d8893148bd8bfaad"
+  },
+  "LikeButtonMacOS::github.com, x.com, etc.": {
+    "value": "github.com、x.com 等",
+    "source_hash": "01707b04a05aa8a6"
+  },
+  "LikeButtonMacOS::hides floating button": {
+    "value": "隱藏浮動按鈕",
+    "source_hash": "608c08316e667f75"
+  },
+  "LikeButtonMacOS::indexing is still in progress": {
+    "value": "索引仍在進行中",
+    "source_hash": "0cc41a9664a46fad"
+  },
+  "LikeButtonMacOS::keeps existing items and custom folders": {
+    "value": "保留現有項目與自訂資料夾",
+    "source_hash": "99df2ed1a1def89e"
+  },
+  "LikeButtonMacOS::macOS Keychain": {
+    "value": "macOS 鑰匙圈",
+    "source_hash": "3841c50e778c0313"
+  },
+  "LikeButtonMacOS::macOS may ask once to let your browser use this folder, the first time it saves there.": {
+    "value": "瀏覽器第一次儲存到這個資料夾時，macOS 可能會詢問一次是否允許使用。",
+    "source_hash": "b55b38182b503b3b"
+  },
+  "LikeButtonMacOS::notes clipboard origins": {
+    "value": "記錄剪貼簿來源",
+    "source_hash": "57306e5f20aaa86d"
+  },
+  "LikeButtonMacOS::octocat (optional when token is saved)": {
+    "value": "octocat（已儲存權杖時為選填）",
+    "source_hash": "6dcdbc7d850ac109"
+  },
+  "LikeButtonMacOS::opens History as grid": {
+    "value": "以格狀開啟 History",
+    "source_hash": "1189efaa444b662d"
+  },
+  "LikeButtonMacOS::opens History as list": {
+    "value": "以清單開啟 History",
+    "source_hash": "ff830f7f9d3e75f9"
+  },
+  "LikeButtonMacOS::records %lld sites": {
+    "value": "記錄 %lld 個網站",
+    "source_hash": "28e8bd3a6dfa3b35"
+  },
+  "LikeButtonMacOS::records 1 site": {
+    "value": "記錄 1 個網站",
+    "source_hash": "f37923603b93596a"
+  },
+  "LikeButtonMacOS::records all %lld sites": {
+    "value": "記錄全部 %lld 個網站",
+    "source_hash": "308a7bebd49db3da"
+  },
+  "LikeButtonMacOS::removes %lld empty reactions": {
+    "value": "移除 %lld 個空白反應",
+    "source_hash": "53d42b3c38868e06"
+  },
+  "LikeButtonMacOS::removes 1 empty reaction": {
+    "value": "移除 1 個空白反應",
+    "source_hash": "b3142bd60b748cf1"
+  },
+  "LikeButtonMacOS::shows floating button": {
+    "value": "顯示浮動按鈕",
+    "source_hash": "1cdb93867ef4c60d"
+  },
+  "LikeButtonMacOS::shows vertical floating button": {
+    "value": "顯示直式浮動按鈕",
+    "source_hash": "65dddaec4885de2e"
+  },
+  "LikeButtonMacOS::space": {
+    "value": "空格",
+    "source_hash": "f15a33a21fbb45aa"
+  },
+  "LikeButtonMacOS::turns site recording off": {
+    "value": "關閉網站記錄",
+    "source_hash": "139aa63d3e68154e"
+  },
+  "LikeButtonMacOS::“%@” already holds reactions and items.": {
+    "value": "「%@」已有反應和項目。",
+    "source_hash": "0659e323bd613cbb"
+  },
+  "LikeButtonMacOS::“%@” holds other files.": {
+    "value": "「%@」含有其他檔案。",
+    "source_hash": "5faafa7ae8944561"
+  },
+  "LikeButtonMacOS::“%@” in that folder holds other files too.": {
+    "value": "該資料夾中的「%@」也含有其他檔案。",
+    "source_hash": "cf352b623b69b576"
+  }
+}

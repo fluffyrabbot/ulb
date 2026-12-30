@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Last applied setup": {
+    "value": "Última configuración aplicada",
+    "source_hash": "47f23dfcf6d78867"
+  },
+  "LikeButtonMacOS::Last applied setup · %@": {
+    "value": "Última configuración aplicada · %@",
+    "source_hash": "57b00e021eae72e7"
+  },
+  "LikeButtonMacOS::Latest": {
+    "value": "Más reciente",
+    "source_hash": "6336cf343e1ada78"
+  },
+  "LikeButtonMacOS::Layout": {
+    "value": "Diseño",
+    "source_hash": "1c1fd314eafa32bd"
+  },
+  "LikeButtonMacOS::Left Arrow": {
+    "value": "Flecha izquierda",
+    "source_hash": "f7bf7888f7af6543"
+  },
+  "LikeButtonMacOS::License": {
+    "value": "Licencia",
+    "source_hash": "fe8664c8a9a1af14"
+  },
+  "LikeButtonMacOS::License key": {
+    "value": "Clave de licencia",
+    "source_hash": "9645cae98bc8472a"
+  },
+  "LikeButtonMacOS::License keys are not used in this build.": {
+    "value": "Las claves de licencia no se usan en esta compilación.",
+    "source_hash": "b7e1ee23d424d23e"
+  },
+  "LikeButtonMacOS::Light": {
+    "value": "Claro",
+    "source_hash": "4dd41abaea19719d"
+  },
+  "LikeButtonMacOS::Like and Love": {
+    "value": "Me gusta y Me encanta",
+    "source_hash": "1671a612fdefe1ee"
+  },
+  "LikeButtonMacOS::Likes": {
+    "value": "Me gusta",
+    "source_hash": "93106de9e6199339"
+  },
+  "LikeButtonMacOS::Link": {
+    "value": "Enlace",
+    "source_hash": "0b125f84cd347f5d"
+  },
+  "LikeButtonMacOS::Link Card": {
+    "value": "Tarjeta de enlace",
+    "source_hash": "c1413c4e9d2627b9"
+  },
+  "LikeButtonMacOS::Link Fallback": {
+    "value": "Alternativa de enlace",
+    "source_hash": "cfe7e69f0816c0c7"
+  },
+  "LikeButtonMacOS::Link Only": {
+    "value": "Solo enlace",
+    "source_hash": "2f5d899551efec0f"
+  },
+  "LikeButtonMacOS::Link with repository title and description only (repository is not cloned).": {
+    "value": "Enlace solo con el título y la descripción del repositorio (el repositorio no se clona).",
+    "source_hash": "9d9d94ed56f638e9"
+  },
+  "LikeButtonMacOS::Link with video title and address only (video file is not downloaded).": {
+    "value": "Enlace solo con el título y la dirección del video (el archivo de video no se descarga).",
+    "source_hash": "0ae81e0ec8be602b"
+  },
+  "LikeButtonMacOS::Linked Page Text": {
+    "value": "Texto de la página enlazada",
+    "source_hash": "97ca84caf858c96d"
+  },
+  "LikeButtonMacOS::Linked page": {
+    "value": "Página enlazada",
+    "source_hash": "6acf7d5f635c8412"
+  },
+  "LikeButtonMacOS::Links": {
+    "value": "Enlaces",
+    "source_hash": "cbaca615dd2e6705"
+  },
+  "LikeButtonMacOS::Links & Documents": {
+    "value": "Enlaces y documentos",
+    "source_hash": "8e3b19b87e103d8e"
+  },
+  "LikeButtonMacOS::List": {
+    "value": "Lista",
+    "source_hash": "583928a2f2f737cf"
+  },
+  "LikeButtonMacOS::List, sorted by %@": {
+    "value": "Lista, ordenada por %@",
+    "source_hash": "dd75b7853cb43c54"
+  },
+  "LikeButtonMacOS::Loading History…": {
+    "value": "Cargando historial…",
+    "source_hash": "c96f8ecfdc4cd922"
+  },
+  "LikeButtonMacOS::Loading reaction counts…": {
+    "value": "Cargando conteo de reacciones…",
+    "source_hash": "f899db79d5194a3a"
+  },
+  "LikeButtonMacOS::Loading…": {
+    "value": "Cargando…",
+    "source_hash": "cb04bb6b73607015"
+  },
+  "LikeButtonMacOS::Local Image": {
+    "value": "Imagen local",
+    "source_hash": "7f2f54e71ac859d1"
+  },
+  "LikeButtonMacOS::Local Images + Text": {
+    "value": "Imágenes locales + texto",
+    "source_hash": "7c257bd7d4dea4f3"
+  },
+  "LikeButtonMacOS::Local Media + Text": {
+    "value": "Medios locales + texto",
+    "source_hash": "aeebbf68aaf2478b"
+  },
+  "LikeButtonMacOS::Local Only": {
+    "value": "Solo local",
+    "source_hash": "21d50d6e7a8ff50d"
+  },
+  "LikeButtonMacOS::Logical Projections": {
+    "value": "Proyecciones lógicas",
+    "source_hash": "9c4c0f9cfa47158f"
+  },
+  "LikeButtonMacOS::Lowest Price": {
+    "value": "Precio más bajo",
+    "source_hash": "b398b4e172275197"
+  },
+  "LikeButtonMacOS::Maintenance": {
+    "value": "Mantenimiento",
+    "source_hash": "ae5b2252c81c378e"
+  },
+  "LikeButtonMacOS::Make Archive-Only Bucket": {
+    "value": "Crear categoría solo de colección",
+    "source_hash": "c332f3c8ab08c3c5"
+  },
+  "LikeButtonMacOS::Manage…": {
+    "value": "Gestionar…",
+    "source_hash": "19afbe0b807894fd"
+  },
+  "LikeButtonMacOS::Markdown": {
+    "value": "Markdown",
+    "source_hash": "3c0a913d47232416"
+  },
+  "LikeButtonMacOS::Markdown & Obsidian Export": {
+    "value": "Exportación a Markdown y Obsidian",
+    "source_hash": "22607004790129fc"
+  },
+  "LikeButtonMacOS::Markdown Export": {
+    "value": "Exportación a Markdown",
+    "source_hash": "6d103fea613cd075"
+  },
+  "LikeButtonMacOS::Markdown and Obsidian export, on-device OCR search, and opt-in saved link search unlock with a Pro license in Settings → General.": {
+    "value": "La exportación a Markdown y Obsidian, la búsqueda OCR en el dispositivo y la búsqueda opcional de enlaces guardados se desbloquean con una licencia Pro en Configuración → General.",
+    "source_hash": "c11619a34215633f"
+  },
+  "LikeButtonMacOS::Matched in %@": {
+    "value": "Coincidencia en %@",
+    "source_hash": "a3eed0d9900cab8a"
+  },
+  "LikeButtonMacOS::Maximum Price": {
+    "value": "Precio máximo",
+    "source_hash": "a6e13d32ea27cd6a"
+  },
+  "LikeButtonMacOS::Maximum folder depth: %lld": {
+    "value": "Profundidad máxima de carpetas: %lld",
+    "source_hash": "0fb7298cc021de60"
+  },
+  "LikeButtonMacOS::Media": {
+    "value": "Medios",
+    "source_hash": "6290ded5f0f4187e"
+  },
+  "LikeButtonMacOS::Media could not be downloaded.": {
+    "value": "No se pudieron descargar los medios.",
+    "source_hash": "5112b7248954f7c6"
+  },
+  "LikeButtonMacOS::Media files": {
+    "value": "Archivos de medios",
+    "source_hash": "d88b0eca0826e751"
+  },
+  "LikeButtonMacOS::Media, Links & Selection": {
+    "value": "Medios, enlaces y selección",
+    "source_hash": "52b045885764c23b"
+  },
+  "LikeButtonMacOS::Message %@": {
+    "value": "Mensaje %@",
+    "source_hash": "892c64d15d0968b5"
+  },
+  "LikeButtonMacOS::Message transcript, local copies of attachments, or canonical message link.": {
+    "value": "Transcripción del mensaje, copias locales de los archivos adjuntos o enlace canónico del mensaje.",
+    "source_hash": "9db3171aa3166cda"
+  },
+  "LikeButtonMacOS::Minimum Width": {
+    "value": "Ancho mínimo",
+    "source_hash": "267324f1dfbbf10b"
+  },
+  "LikeButtonMacOS::Mint": {
+    "value": "Menta",
+    "source_hash": "d8d80f8beb1adaa4"
+  },
+  "LikeButtonMacOS::Month": {
+    "value": "Mes",
+    "source_hash": "d97c507a7927799c"
+  },
+  "LikeButtonMacOS::More options for %@": {
+    "value": "Más opciones para %@",
+    "source_hash": "0f49f8d90a173e49"
+  },
+  "LikeButtonMacOS::More…": {
+    "value": "Más…",
+    "source_hash": "a9da26e968b0f9a6"
+  },
+  "LikeButtonMacOS::Most buttons have a Like or a Love. Yours does not have to. %@": {
+    "value": "La mayoría de los botones tienen un Me gusta o un Me encanta. El tuyo no tiene que tenerlos. %@",
+    "source_hash": "8b8ef880b92bb147"
+  },
+  "LikeButtonMacOS::Mount mode": {
+    "value": "Modo de montaje",
+    "source_hash": "d978e35526ab9c86"
+  },
+  "LikeButtonMacOS::Move %lld Copies to Trash": {
+    "value": "Mover %lld copias a la papelera",
+    "source_hash": "57941efa7246da15"
+  },
+  "LikeButtonMacOS::Move %lld Files to Trash": {
+    "value": "Mover %lld archivos a la papelera",
+    "source_hash": "85a470c31c1713c0"
+  },
+  "LikeButtonMacOS::Move %lld Items to %@": {
+    "value": "Mover %lld elementos a %@",
+    "source_hash": "98dc02fbae326f13"
+  },
+  "LikeButtonMacOS::Move 1 Copy to Trash": {
+    "value": "Mover 1 copia a la papelera",
+    "source_hash": "867135cca8f178fd"
+  },
+  "LikeButtonMacOS::Move 1 Item to %@": {
+    "value": "Mover 1 elemento a %@",
+    "source_hash": "f1a5c6d3e4bd2ef7"
+  },
+  "LikeButtonMacOS::Move Down": {
+    "value": "Bajar",
+    "source_hash": "5749a420f173dcf3"
+  },
+  "LikeButtonMacOS::Move Folder to the Trash": {
+    "value": "Mover carpeta a la papelera",
+    "source_hash": "b2c76fadb6c3418a"
+  },
+  "LikeButtonMacOS::Move Items": {
+    "value": "Mover elementos",
+    "source_hash": "2de74c6faa40363c"
+  },
+  "LikeButtonMacOS::Move To": {
+    "value": "Mover a",
+    "source_hash": "64969550d90e155e"
+  },
+  "LikeButtonMacOS::Move Up": {
+    "value": "Subir",
+    "source_hash": "7907d296fe8a6ae4"
+  },
+  "LikeButtonMacOS::Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.": {
+    "value": "Primero mueve sus elementos a otra reacción, o mueve la carpeta con sus elementos a la papelera, desde donde se pueden restaurar.",
+    "source_hash": "8a03f6b3c352a0c6"
+  },
+  "LikeButtonMacOS::Move selected items to any reaction or archive bucket (Command-Shift-M)": {
+    "value": "Mover los elementos seleccionados a cualquier reacción o categoría de colección (Command-Shift-M)",
+    "source_hash": "2849ed1daac176a0"
+  },
+  "LikeButtonMacOS::Move to %@": {
+    "value": "Mover a %@",
+    "source_hash": "dabe945bf3113426"
+  },
+  "LikeButtonMacOS::Move to %@ and go on (%lld)": {
+    "value": "Mover a %@ y continuar (%lld)",
+    "source_hash": "03135fb5e44b813f"
+  },
+  "LikeButtonMacOS::Move to %@, archive-only bucket": {
+    "value": "Mover a %@, categoría solo de colección",
+    "source_hash": "3dc00694d27987c5"
+  },
+  "LikeButtonMacOS::Move to %@, shortcut %lld": {
+    "value": "Mover a %@, atajo %lld",
+    "source_hash": "b9bc09e7cbbea04a"
+  },
+  "LikeButtonMacOS::Move to Trash": {
+    "value": "Mover a la papelera",
+    "source_hash": "528a54dcb3f4e02e"
+  },
+  "LikeButtonMacOS::Move to Trash (Delete)": {
+    "value": "Mover a la papelera (Eliminar)",
+    "source_hash": "df91d1842822a87a"
+  },
+  "LikeButtonMacOS::Move your items to “%@”?": {
+    "value": "¿Mover tus elementos a “%@”?",
+    "source_hash": "92ca77e2f80308e9"
+  },
+  "LikeButtonMacOS::Moved %@ to %@.": {
+    "value": "Se movió %@ a %@.",
+    "source_hash": "239c979752431736"
+  },
+  "LikeButtonMacOS::Moved or removed": {
+    "value": "Movido o eliminado",
+    "source_hash": "c5d61ae4540a72d8"
+  },
+  "LikeButtonMacOS::Moved reviewed item to %@.": {
+    "value": "Se movió el elemento revisado a %@.",
+    "source_hash": "ad8b5f7b4536d405"
+  },
+  "LikeButtonMacOS::Moving your items…": {
+    "value": "Moviendo tus elementos…",
+    "source_hash": "70f671e4c644ee66"
+  },
+  "LikeButtonMacOS::Multiple matching copies (%lld)": {
+    "value": "Varias copias coincidentes (%lld)",
+    "source_hash": "165ae7444a2246c5"
+  },
+  "LikeButtonMacOS::Name": {
+    "value": "Nombre",
+    "source_hash": "a0cdc805b9efe6e9"
+  },
+  "LikeButtonMacOS::Name (e.g. Design Inspo)": {
+    "value": "Nombre (p. ej., Design Inspo)",
+    "source_hash": "b177d0783d214d8e"
+  },
+  "LikeButtonMacOS::Near duplicate": {
+    "value": "Casi duplicado",
+    "source_hash": "a952123841b62f33"
+  },
+  "LikeButtonMacOS::New Archive Bucket": {
+    "value": "Nueva categoría de colección",
+    "source_hash": "25fdeded76242273"
+  },
+  "LikeButtonMacOS::New Archive-Only Bucket": {
+    "value": "Nueva categoría solo de colección",
+    "source_hash": "194eb0e9bd67ba4a"
+  },
+  "LikeButtonMacOS::New Discord webhook URL": {
+    "value": "Nueva URL de webhook de Discord",
+    "source_hash": "511067d1f9e784b5"
+  },
+  "LikeButtonMacOS::New Reaction": {
+    "value": "Nueva reacción",
+    "source_hash": "18613fb651873e4f"
+  },
+  "LikeButtonMacOS::New Smart Search": {
+    "value": "Nueva búsqueda inteligente",
+    "source_hash": "c9550b6aa5fa804e"
+  },
+  "LikeButtonMacOS::New Smart Search…": {
+    "value": "Nueva búsqueda inteligente…",
+    "source_hash": "f1b0146caf203920"
+  },
+  "LikeButtonMacOS::New saves: %@": {
+    "value": "Nuevos guardados: %@",
+    "source_hash": "ff492ee317f6907a"
+  },
+  "LikeButtonMacOS::Newest": {
+    "value": "Más recientes",
+    "source_hash": "b0584c9d21797169"
+  },
+  "LikeButtonMacOS::Newest First": {
+    "value": "Más recientes primero",
+    "source_hash": "f87dd7d819560110"
+  },
+  "LikeButtonMacOS::Next File": {
+    "value": "Archivo siguiente",
+    "source_hash": "b9e2eb612ba9c014"
+  },
+  "LikeButtonMacOS::Next Item": {
+    "value": "Elemento siguiente",
+    "source_hash": "827f5524f7787a00"
+  },
+  "LikeButtonMacOS::No Application Recorded": {
+    "value": "Ninguna aplicación registrada",
+    "source_hash": "a2201757248b3173"
+  },
+  "LikeButtonMacOS::No Discord webhooks configured yet.": {
+    "value": "Aún no hay webhooks de Discord configurados.",
+    "source_hash": "c4a621bd02ddf146"
+  },
+  "LikeButtonMacOS::No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.": {
+    "value": "Aún no hay webhooks de Discord configurados. Agrega abajo un webhook de canal o hilo para habilitar envíos manuales desde Historial y Revisión, o vínculos opcionales de reacción al soltar.",
+    "source_hash": "d3f5ccdd851e4c42"
+  },
+  "LikeButtonMacOS::No Duplicates Remaining": {
+    "value": "No quedan duplicados",
+    "source_hash": "a41cdbb9b0e73cb8"
+  },
+  "LikeButtonMacOS::No Emoji": {
+    "value": "Sin emoji",
+    "source_hash": "be2f72ab75feb562"
+  },
+  "LikeButtonMacOS::No Matching Images": {
+    "value": "No hay imágenes coincidentes",
+    "source_hash": "8d3c199d06de7bf8"
+  },
+  "LikeButtonMacOS::No Matching Items": {
+    "value": "No hay elementos coincidentes",
+    "source_hash": "8bde246f688b37a6"
+  },
+  "LikeButtonMacOS::No Named Vaults Yet": {
+    "value": "Aún no hay bóvedas con nombre",
+    "source_hash": "6bedbde62e042cf3"
+  },
+  "LikeButtonMacOS::No Saved Products": {
+    "value": "No hay productos guardados",
+    "source_hash": "70c7e77f1872b810"
+  },
+  "LikeButtonMacOS::No Search Results": {
+    "value": "No hay resultados de búsqueda",
+    "source_hash": "0cd45df49825e1be"
+  },
+  "LikeButtonMacOS::No Selection": {
+    "value": "Sin selección",
+    "source_hash": "94c8643c73dc0014"
+  },
+  "LikeButtonMacOS::No Web Address": {
+    "value": "Sin dirección web",
+    "source_hash": "e2a59eab804a840c"
+  },
+  "LikeButtonMacOS::No built-in reaction matches that search. You can create a custom reaction in Settings → Reactions.": {
+    "value": "Ninguna reacción integrada coincide con esa búsqueda. Puedes crear una reacción personalizada en Configuración → Reacciones.",
+    "source_hash": "adf3c363052007a5"
+  },
+  "LikeButtonMacOS::No extension has contacted the app yet.": {
+    "value": "Ninguna extensión se ha comunicado con la app todavía.",
+    "source_hash": "5242bf3d951f23c9"
+  },
+  "LikeButtonMacOS::No external libraries mounted": {
+    "value": "No hay bibliotecas externas montadas",
+    "source_hash": "fc4b953ad321e67b"
+  },
+  "LikeButtonMacOS::No file chosen": {
+    "value": "Ningún archivo elegido",
+    "source_hash": "0d92ca428ac3ad72"
+  },
+  "LikeButtonMacOS::No folder chosen": {
+    "value": "Ninguna carpeta elegida",
+    "source_hash": "273901061c80dec1"
+  },
+  "LikeButtonMacOS::No folder selected": {
+    "value": "Ninguna carpeta seleccionada",
+    "source_hash": "b093532e2c8bb45f"
+  },
+  "LikeButtonMacOS::No images yet": {
+    "value": "Aún no hay imágenes",
+    "source_hash": "5546f29fd11c995a"
+  },
+  "LikeButtonMacOS::No incomplete saves": {
+    "value": "No hay guardados incompletos",
+    "source_hash": "e4b7d942ac9bd98d"
+  },
+  "LikeButtonMacOS::No indexed images match the active visual filters.": {
+    "value": "Ninguna imagen indexada coincide con los filtros visuales activos.",
+    "source_hash": "1654dfb324ca057d"
+  },
+  "LikeButtonMacOS::No indexed items match the active entity filter.": {
+    "value": "Ningún elemento indexado coincide con el filtro de entidad activo.",
+    "source_hash": "5fab554263790d48"
+  },
+  "LikeButtonMacOS::No items in this section match “%@”.": {
+    "value": "Ningún elemento de esta sección coincide con “%@”.",
+    "source_hash": "3d5173d77f137ab3"
+  },
+  "LikeButtonMacOS::No links yet": {
+    "value": "Aún no hay enlaces",
+    "source_hash": "1019a33d764b624a"
+  },
+  "LikeButtonMacOS::No local images scanned": {
+    "value": "No se han escaneado imágenes locales",
+    "source_hash": "e17d95af258e3afe"
+  },
+  "LikeButtonMacOS::No matching items": {
+    "value": "No hay elementos coincidentes",
+    "source_hash": "51f2d52c6e2041ff"
+  },
+  "LikeButtonMacOS::No matching reactions or archive buckets.": {
+    "value": "No hay reacciones ni categorías de colección coincidentes.",
+    "source_hash": "610486b9d74df97c"
+  }
+}

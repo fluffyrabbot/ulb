@@ -1,4 +1,76 @@
 {
+  "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
+    "value": "%@ 的儲存功能已暫停，請重新連結資料夾或改用裝置上的資料夾，以免資料在未提示的情況下寫入錯誤位置。",
+    "source_hash": "89a8efb4ac2c726c"
+  },
+  "iOS::%lld items": {
+    "value": "%lld 個項目",
+    "source_hash": "34f56b05d72a0229"
+  },
+  "iOS::1 item": {
+    "value": "1 個項目",
+    "source_hash": "00963946def808a4"
+  },
+  "iOS::Active Folder": {
+    "value": "目前資料夾",
+    "source_hash": "0beb36e67496de16"
+  },
+  "iOS::All": {
+    "value": "全部",
+    "source_hash": "2fdb669acb12031d"
+  },
+  "iOS::Cancel": {
+    "value": "取消",
+    "source_hash": "ef0fe58a414b5465"
+  },
+  "iOS::Choose archive folder, currently %@": {
+    "value": "選擇封存資料夾，目前為 %@",
+    "source_hash": "1b59d5af56b7d4d1"
+  },
+  "iOS::Choose iCloud Drive or Files Folder…": {
+    "value": "選擇 iCloud Drive 或「檔案」資料夾…",
+    "source_hash": "896c79ba30ab1860"
+  },
+  "iOS::Content": {
+    "value": "內容",
+    "source_hash": "f2f00644f100b70c"
+  },
+  "iOS::Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "無法存取你選取的資料夾：%@ 請開啟 Universal Like Button 重新連結資料夾，或改用裝置上的資料夾。",
+    "source_hash": "4b751216e0277bc8"
+  },
+  "iOS::Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "無法存取「%@」：%@ 請開啟 Universal Like Button 重新連結資料夾，或改用裝置上的資料夾。",
+    "source_hash": "9a9b32e2a0654c75"
+  },
+  "iOS::Could not open folder: %@": {
+    "value": "無法開啟資料夾：%@",
+    "source_hash": "2f355bea7fcdb35d"
+  },
+  "iOS::Could not save item.": {
+    "value": "無法儲存項目。",
+    "source_hash": "43159603acbf4fc5"
+  },
+  "iOS::Could not save the shared item.": {
+    "value": "無法儲存分享的項目。",
+    "source_hash": "bbecce87c2bb37d7"
+  },
+  "iOS::Done": {
+    "value": "完成",
+    "source_hash": "e9497ed2251ed7d3"
+  },
+  "iOS::Enter a link or text to save.": {
+    "value": "請輸入連結或文字以儲存。",
+    "source_hash": "dc49cfc5cbe91b58"
+  },
+  "iOS::Extensions": {
+    "value": "擴充功能",
+    "source_hash": "9d0abc7993216708"
+  },
+  "iOS::Files folder": {
+    "value": "「檔案」資料夾",
+    "source_hash": "684f2ce38e52f589"
+  },
   "iOS::Finished downloading %lld queued media items": {
     "value": "已完成下載 %lld 個佇列中的媒體項目",
     "source_hash": "f766b33a5d3453c2"
@@ -6,6 +78,18 @@
   "iOS::Finished downloading 1 queued media item": {
     "value": "已完成下載 1 個佇列中的媒體項目",
     "source_hash": "a158e42139adedff"
+  },
+  "iOS::Folder": {
+    "value": "資料夾",
+    "source_hash": "bdc925ee15ea9f10"
+  },
+  "iOS::Folder Store": {
+    "value": "資料夾儲存區",
+    "source_hash": "dea2912a6df533e4"
+  },
+  "iOS::Folder permission expired or the folder is unavailable.": {
+    "value": "資料夾權限已過期，或資料夾目前無法使用。",
+    "source_hash": "71b20d17a106d4a2"
   },
   "iOS::Folder “%@” Needs Reconnection": {
     "value": "資料夾「%@」需要重新連結",
@@ -15,20 +99,180 @@
     "value": "Like Button",
     "source_hash": "332a9d6aa370db09"
   },
+  "iOS::Loading folder…": {
+    "value": "正在載入資料夾…",
+    "source_hash": "17c1e7509afb8efa"
+  },
+  "iOS::Moved item to Trash": {
+    "value": "已將項目移至「垃圾桶」",
+    "source_hash": "5a908584d5a2e6fc"
+  },
+  "iOS::No Matching Items": {
+    "value": "沒有符合的項目",
+    "source_hash": "8bde246f688b37a6"
+  },
+  "iOS::No Saved Items": {
+    "value": "沒有已儲存的項目",
+    "source_hash": "22af5474a77c3472"
+  },
+  "iOS::No reaction folders were found in %@.": {
+    "value": "在 %@ 中找不到任何反應資料夾。",
+    "source_hash": "445339e67261e93e"
+  },
+  "iOS::No supported content was found in this share.": {
+    "value": "此分享內容中找不到可支援的內容。",
+    "source_hash": "2a239802eb849def"
+  },
+  "iOS::Nothing could be saved from that input.": {
+    "value": "無法從該輸入儲存任何內容。",
+    "source_hash": "aff5536cf7b45c4a"
+  },
+  "iOS::On this device": {
+    "value": "此裝置上",
+    "source_hash": "c78c1490c28d21c9"
+  },
+  "iOS::Open": {
+    "value": "開啟",
+    "source_hash": "1e05393228f1b4d7"
+  },
+  "iOS::Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.": {
+    "value": "開啟「設定」>「App」>「Safari」>「擴充功能」，並啟用 Universal Like Button for Safari，以在 Safari 中記錄反應及擷取項目。",
+    "source_hash": "e97bf51fde1b1dc9"
+  },
+  "iOS::Preparing shared content…": {
+    "value": "正在準備分享的內容…",
+    "source_hash": "9662e442d4af30e0"
+  },
+  "iOS::Reaction": {
+    "value": "反應",
+    "source_hash": "e3fbd6b0c4951cc7"
+  },
+  "iOS::Reactions": {
+    "value": "反應",
+    "source_hash": "29131dc51ac7f005"
+  },
   "iOS::Reconnect Folder…": {
     "value": "重新連結資料夾…",
     "source_hash": "f796b6d680c3f3db"
+  },
+  "iOS::Reconnect saved archive folder": {
+    "value": "重新連結已儲存的封存資料夾",
+    "source_hash": "467de704ecbaf7e0"
+  },
+  "iOS::Reconnect your folder in Universal Like Button to save.": {
+    "value": "請在 Universal Like Button 中重新連結資料夾以儲存。",
+    "source_hash": "d26ee268bafbe5aa"
+  },
+  "iOS::Safari Web Extension": {
+    "value": "Safari Web 擴充功能",
+    "source_hash": "7342b46919a76070"
+  },
+  "iOS::Save": {
+    "value": "儲存",
+    "source_hash": "c9b1e9e7c38d6e28"
   },
   "iOS::Save Item": {
     "value": "儲存項目",
     "source_hash": "37e6136f1398da5d"
   },
+  "iOS::Save to %@": {
+    "value": "儲存至 %@",
+    "source_hash": "fc259dd21fd49150"
+  },
+  "iOS::Save to Like Button": {
+    "value": "儲存至 Like Button",
+    "source_hash": "4f005815c7b70e26"
+  },
+  "iOS::Saved %lld items to %@": {
+    "value": "已將 %lld 個項目儲存至 %@",
+    "source_hash": "3978b536d3ebe36a"
+  },
+  "iOS::Saved %lld items to %@; %lld failed.": {
+    "value": "已將 %lld 個項目儲存至 %@；%lld 個失敗。",
+    "source_hash": "8cb6b4c1f2cfa96d"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved (%@).": {
+    "value": "已將 %lld 個項目（共 %lld 個）儲存至 %@。%lld 個無法儲存（%@）。",
+    "source_hash": "1e01dd37f16f5a8e"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved.": {
+    "value": "已將 %lld 個項目（共 %lld 個）儲存至 %@。%lld 個無法儲存。",
+    "source_hash": "1003cb3313451653"
+  },
+  "iOS::Saved 1 item to %@; %lld failed.": {
+    "value": "已將 1 個項目儲存至 %@；%lld 個失敗。",
+    "source_hash": "f4ae3a25997e5d53"
+  },
+  "iOS::Saved Items": {
+    "value": "已儲存的項目",
+    "source_hash": "d14b302d58ccc9a0"
+  },
+  "iOS::Saved to %@": {
+    "value": "已儲存至 %@",
+    "source_hash": "1d57824abb404b9a"
+  },
   "iOS::Search saved items": {
     "value": "搜尋已儲存的項目",
     "source_hash": "0bac5452c0eec94a"
   },
+  "iOS::Setup": {
+    "value": "初始設定",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "iOS::Share": {
+    "value": "分享",
+    "source_hash": "3bb953a6a66d008d"
+  },
+  "iOS::Share Sheet": {
+    "value": "分享選單",
+    "source_hash": "e1a152edec205b12"
+  },
+  "iOS::Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.": {
+    "value": "從任何 App 分享連結、圖片、影片、檔案或商品，並選擇「儲存至 Like Button」，即可將項目分類到你的反應資料夾。",
+    "source_hash": "abd08770d58df34a"
+  },
+  "iOS::Shared image": {
+    "value": "分享的圖片",
+    "source_hash": "6fc62501bd70494e"
+  },
+  "iOS::Switch to on-device archive folder": {
+    "value": "改用裝置上的封存資料夾",
+    "source_hash": "d66e3c2a051d3e07"
+  },
+  "iOS::Switched to on-device folder": {
+    "value": "已改用裝置上的資料夾",
+    "source_hash": "2bcf01a3ce7f39c3"
+  },
+  "iOS::Title (optional)": {
+    "value": "標題（選填）",
+    "source_hash": "77bd11fd2ab396c7"
+  },
+  "iOS::Trash": {
+    "value": "垃圾桶",
+    "source_hash": "bcb50561e1b7c0bc"
+  },
+  "iOS::Try a different search term or reaction filter.": {
+    "value": "請試試其他搜尋字詞或反應篩選條件。",
+    "source_hash": "94d49e0c91306c57"
+  },
+  "iOS::URL or text": {
+    "value": "URL 或文字",
+    "source_hash": "71473ed51e18a2ed"
+  },
   "iOS::Use On-Device Folder": {
     "value": "使用裝置上的資料夾",
     "source_hash": "44d3cdfbf8975c2d"
+  },
+  "iOS::Use the Share Sheet, Safari Web Extension, or + to save into this folder.": {
+    "value": "使用分享選單、Safari Web 擴充功能或 +，將項目儲存到此資料夾。",
+    "source_hash": "28b567bcaea42e4d"
+  },
+  "iOS::Using %@": {
+    "value": "使用 %@",
+    "source_hash": "45e30f9ad31bfd3e"
+  },
+  "iOS::iCloud Drive folder": {
+    "value": "iCloud Drive 資料夾",
+    "source_hash": "f816aaa3db5acbfd"
   }
 }

@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Change individual reactions in Settings without applying a preset.": {
+    "value": "Thay đổi từng phản ứng trong Cài đặt mà không áp dụng cấu hình sẵn.",
+    "source_hash": "c5b15080aaae4eb1"
+  },
+  "LikeButtonMacOS::Change individual reactions without applying a setup.": {
+    "value": "Thay đổi từng phản ứng mà không áp dụng thiết lập.",
+    "source_hash": "c2b5315351da8c07"
+  },
+  "LikeButtonMacOS::Change…": {
+    "value": "Thay đổi…",
+    "source_hash": "b66dcc9b509cf459"
+  },
+  "LikeButtonMacOS::Channel (optional)": {
+    "value": "Kênh (tùy chọn)",
+    "source_hash": "14b466d68ec2033a"
+  },
+  "LikeButtonMacOS::Channel label (optional)": {
+    "value": "Nhãn kênh (tùy chọn)",
+    "source_hash": "017dfb828dd46bbe"
+  },
+  "LikeButtonMacOS::Chapter": {
+    "value": "Chương",
+    "source_hash": "1577ec5f945bb977"
+  },
+  "LikeButtonMacOS::Chapters & Captions": {
+    "value": "Chương & Phụ đề",
+    "source_hash": "7c597009c2c17d39"
+  },
+  "LikeButtonMacOS::Character Viewer": {
+    "value": "Trình xem ký tự",
+    "source_hash": "1b67398de21f3fd4"
+  },
+  "LikeButtonMacOS::Check Now": {
+    "value": "Kiểm tra ngay",
+    "source_hash": "55a71c744544290c"
+  },
+  "LikeButtonMacOS::Check channel before resending": {
+    "value": "Kiểm tra kênh trước khi gửi lại",
+    "source_hash": "2b171726298173dc"
+  },
+  "LikeButtonMacOS::Check for Updates…": {
+    "value": "Kiểm tra bản cập nhật…",
+    "source_hash": "0879eb5995c0a91e"
+  },
+  "LikeButtonMacOS::Check for updates": {
+    "value": "Kiểm tra bản cập nhật",
+    "source_hash": "0f0b8ec9cfc34c82"
+  },
+  "LikeButtonMacOS::Checked": {
+    "value": "Đã kiểm tra",
+    "source_hash": "d5aea399804043e6"
+  },
+  "LikeButtonMacOS::Checked %lld: %lld updated · %lld unchanged · %lld unavailable": {
+    "value": "Đã kiểm tra %lld: %lld đã cập nhật · %lld không đổi · %lld không khả dụng",
+    "source_hash": "90b6aefaa1e1a2fb"
+  },
+  "LikeButtonMacOS::Checking %lld/%lld…": {
+    "value": "Đang kiểm tra %lld/%lld…",
+    "source_hash": "e91c28ed2bf0a738"
+  },
+  "LikeButtonMacOS::Checking prices…": {
+    "value": "Đang kiểm tra giá…",
+    "source_hash": "502b45bc21d984a0"
+  },
+  "LikeButtonMacOS::Checks": {
+    "value": "Kiểm tra",
+    "source_hash": "b9d41bf5000a8bf6"
+  },
+  "LikeButtonMacOS::Choose": {
+    "value": "Chọn",
+    "source_hash": "0f0686ca01fc251b"
+  },
+  "LikeButtonMacOS::Choose File or Folder…": {
+    "value": "Chọn tệp hoặc thư mục…",
+    "source_hash": "c8c730e04a5ef016"
+  },
+  "LikeButtonMacOS::Choose File…": {
+    "value": "Chọn tệp…",
+    "source_hash": "1427900260fabc66"
+  },
+  "LikeButtonMacOS::Choose Folder…": {
+    "value": "Chọn thư mục…",
+    "source_hash": "4247d2e51583e317"
+  },
+  "LikeButtonMacOS::Choose Image…": {
+    "value": "Chọn ảnh…",
+    "source_hash": "5fbdf94fed7bdb26"
+  },
+  "LikeButtonMacOS::Choose My Own": {
+    "value": "Tự chọn",
+    "source_hash": "3c2b665885241886"
+  },
+  "LikeButtonMacOS::Choose Reactions": {
+    "value": "Chọn phản ứng",
+    "source_hash": "8670e614f2fe540a"
+  },
+  "LikeButtonMacOS::Choose Reactions…": {
+    "value": "Chọn phản ứng…",
+    "source_hash": "3291140325fd309b"
+  },
+  "LikeButtonMacOS::Choose Your Reactions": {
+    "value": "Chọn phản ứng của bạn",
+    "source_hash": "6cddd101bb4e529e"
+  },
+  "LikeButtonMacOS::Choose a folder outside %@.": {
+    "value": "Chọn một thư mục nằm ngoài %@.",
+    "source_hash": "94e9f5bcccd71961"
+  },
+  "LikeButtonMacOS::Choose a folder to write Markdown files into.": {
+    "value": "Chọn thư mục để ghi các tệp Markdown vào.",
+    "source_hash": "c0534b7392f77242"
+  },
+  "LikeButtonMacOS::Choose a picture for %@": {
+    "value": "Chọn ảnh cho %@",
+    "source_hash": "afe1f8e20a544f0e"
+  },
+  "LikeButtonMacOS::Choose a setup or add a reaction before saving a sample item.": {
+    "value": "Chọn thiết lập hoặc thêm phản ứng trước khi lưu mục mẫu.",
+    "source_hash": "70be6e55c05adbcb"
+  },
+  "LikeButtonMacOS::Choose a setup or edit your reactions before saving.": {
+    "value": "Chọn thiết lập hoặc chỉnh sửa phản ứng của bạn trước khi lưu.",
+    "source_hash": "e3047bcb4db7fa87"
+  },
+  "LikeButtonMacOS::Choose a starting setup (optional)": {
+    "value": "Chọn thiết lập khởi đầu (tùy chọn)",
+    "source_hash": "b6b25bf3a7db09da"
+  },
+  "LikeButtonMacOS::Choose a writable folder outside system directories and symbolic links.": {
+    "value": "Chọn thư mục có thể ghi nằm ngoài các thư mục hệ thống và liên kết tượng trưng.",
+    "source_hash": "0cd99c74955bcfef"
+  },
+  "LikeButtonMacOS::Choose an empty folder, or one that already holds your items.": {
+    "value": "Chọn thư mục trống hoặc thư mục đã chứa các mục của bạn.",
+    "source_hash": "97951a0a64e55bc6"
+  },
+  "LikeButtonMacOS::Choose another folder.": {
+    "value": "Chọn thư mục khác.",
+    "source_hash": "6fc46d93594e59bf"
+  },
+  "LikeButtonMacOS::Choose at least one reaction.": {
+    "value": "Chọn ít nhất một phản ứng.",
+    "source_hash": "64e5d83157f7b182"
+  },
+  "LikeButtonMacOS::Choose existing folder to adopt as read-only library": {
+    "value": "Chọn thư mục hiện có để dùng làm thư viện chỉ đọc",
+    "source_hash": "0fd4b5fac48d4b8b"
+  },
+  "LikeButtonMacOS::Choose the button's reactions from those the application offers, or take a set made beforehand.": {
+    "value": "Chọn phản ứng cho nút từ những phản ứng ứng dụng cung cấp, hoặc dùng bộ đã tạo sẵn.",
+    "source_hash": "44d1679c0fe9868f"
+  },
+  "LikeButtonMacOS::Choose the copy to keep. Copies in other reactions and site records stay kept unless you select them to trash. Moving items to Trash can be undone with Command-Z.": {
+    "value": "Chọn bản sao để giữ. Các bản sao trong phản ứng khác và hồ sơ trang web vẫn được giữ trừ khi bạn chọn để chuyển vào Thùng rác. Chuyển mục vào Thùng rác có thể hoàn tác bằng Command-Z.",
+    "source_hash": "4a34882a0f83c3a3"
+  },
+  "LikeButtonMacOS::Choose the emoji, icon or picture": {
+    "value": "Chọn emoji, biểu tượng hoặc ảnh",
+    "source_hash": "f02cc1d0c48cb0ee"
+  },
+  "LikeButtonMacOS::Choose the folder again.": {
+    "value": "Chọn lại thư mục.",
+    "source_hash": "31c0d0300ba92034"
+  },
+  "LikeButtonMacOS::Choose the folder to keep your items in.": {
+    "value": "Chọn thư mục để lưu giữ các mục của bạn.",
+    "source_hash": "3e126d16d62cd362"
+  },
+  "LikeButtonMacOS::Chromium browsers": {
+    "value": "Trình duyệt Chromium",
+    "source_hash": "305622c358d2125d"
+  },
+  "LikeButtonMacOS::Clear": {
+    "value": "Xóa",
+    "source_hash": "8a08edc7e0d8c9f0"
+  },
+  "LikeButtonMacOS::Clear Activity": {
+    "value": "Xóa hoạt động",
+    "source_hash": "8bbedadc0aa31e2c"
+  },
+  "LikeButtonMacOS::Clear Entity Filter": {
+    "value": "Xóa bộ lọc thực thể",
+    "source_hash": "32cb121819cc6b55"
+  },
+  "LikeButtonMacOS::Clear Search": {
+    "value": "Xóa tìm kiếm",
+    "source_hash": "506400fa8bcaf035"
+  },
+  "LikeButtonMacOS::Clear Visual Filters": {
+    "value": "Xóa bộ lọc hình ảnh",
+    "source_hash": "4fafebcca3924bcf"
+  },
+  "LikeButtonMacOS::Click a card to update your button, site recording and History right away. Your files and custom folders stay in place.": {
+    "value": "Nhấp vào thẻ để cập nhật nút, bản lưu trang web và Lịch sử ngay lập tức. Các tệp và thư mục tùy chỉnh của bạn vẫn được giữ nguyên.",
+    "source_hash": "4e7d0f23cec1e5cc"
+  },
+  "LikeButtonMacOS::Click saves clipboard · List · Records bookmarks, saves and stars": {
+    "value": "Nhấp để lưu nội dung bảng nhớ tạm · Danh sách · Ghi dấu trang, mục đã lưu và mục gắn sao",
+    "source_hash": "1c05e8135409104c"
+  },
+  "LikeButtonMacOS::Clicking the button": {
+    "value": "Nhấp vào nút",
+    "source_hash": "ec82ea6b6a25f529"
+  },
+  "LikeButtonMacOS::Clicking the trigger emoji adds a visible reaction on Discord. Changing the trigger emoji affects future clicks only.": {
+    "value": "Nhấp vào emoji kích hoạt sẽ thêm phản ứng hiển thị trên Discord. Thay đổi emoji kích hoạt chỉ ảnh hưởng đến các lần nhấp sau.",
+    "source_hash": "45eb4c62df1d31a0"
+  },
+  "LikeButtonMacOS::Client": {
+    "value": "Ứng dụng khách",
+    "source_hash": "5fcd4801cbff87d9"
+  },
+  "LikeButtonMacOS::Clipboard": {
+    "value": "Bảng nhớ tạm",
+    "source_hash": "a52b36f47109bb30"
+  },
+  "LikeButtonMacOS::Clipboard shortcut saves here": {
+    "value": "Phím tắt bảng nhớ tạm lưu tại đây",
+    "source_hash": "c56c9cad751c6e7d"
+  },
+  "LikeButtonMacOS::Clone media (APFS, copy fallback)": {
+    "value": "Nhân bản media (APFS, sao chép dự phòng)",
+    "source_hash": "9c074d09b5d61de3"
+  },
+  "LikeButtonMacOS::Close": {
+    "value": "Đóng",
+    "source_hash": "3df223dcb44c0613"
+  },
+  "LikeButtonMacOS::Code Blocks, Quotes & Embeds": {
+    "value": "Khối mã, Trích dẫn & Nội dung nhúng",
+    "source_hash": "44165dfc724ae7d3"
+  },
+  "LikeButtonMacOS::Collect images and visual references from the desktop or browser into a compact square grid.": {
+    "value": "Thu thập ảnh và tài liệu tham chiếu trực quan từ màn hình nền hoặc trình duyệt vào một lưới vuông gọn gàng.",
+    "source_hash": "e91335787c1191f9"
+  },
+  "LikeButtonMacOS::Color": {
+    "value": "Màu",
+    "source_hash": "2ce07466e2b7a863"
+  },
+  "LikeButtonMacOS::Color %@": {
+    "value": "Màu %@",
+    "source_hash": "91af5be1c0d0fa58"
+  },
+  "LikeButtonMacOS::Command-Z": {
+    "value": "Command-Z",
+    "source_hash": "f9d9b728959af5fc"
+  },
+  "LikeButtonMacOS::Compare %lld Near Duplicates…": {
+    "value": "So sánh %lld mục gần trùng…",
+    "source_hash": "5c4bac703feacda4"
+  },
+  "LikeButtonMacOS::Compare 1 Near Duplicate…": {
+    "value": "So sánh 1 mục gần trùng…",
+    "source_hash": "20d53c361bfb7a46"
+  },
+  "LikeButtonMacOS::Compare Near Duplicates": {
+    "value": "So sánh mục gần trùng",
+    "source_hash": "1b319981d7385db5"
+  },
+  "LikeButtonMacOS::Compare Near Duplicates…": {
+    "value": "So sánh mục gần trùng…",
+    "source_hash": "a51beb57fd6fe0ad"
+  },
+  "LikeButtonMacOS::Compare Products": {
+    "value": "So sánh sản phẩm",
+    "source_hash": "8b401cba99901424"
+  },
+  "LikeButtonMacOS::Compare Products…": {
+    "value": "So sánh sản phẩm…",
+    "source_hash": "273bff3458da6d55"
+  },
+  "LikeButtonMacOS::Compare near duplicates": {
+    "value": "So sánh mục gần trùng",
+    "source_hash": "2291abdf5b2ab13c"
+  },
+  "LikeButtonMacOS::Compare saved products, folder totals, and refreshed prices": {
+    "value": "So sánh sản phẩm đã lưu, tổng theo thư mục và giá đã làm mới",
+    "source_hash": "57a68ceec55480c9"
+  },
+  "LikeButtonMacOS::Compare saved products, per-folder totals, and manually checked prices.": {
+    "value": "So sánh sản phẩm đã lưu, tổng theo từng thư mục và giá kiểm tra thủ công.",
+    "source_hash": "40f830b941634a52"
+  },
+  "LikeButtonMacOS::Configure Discord channel or thread webhooks for manual sends and optional drop-to-send reactions.": {
+    "value": "Cấu hình webhook cho kênh hoặc luồng Discord để gửi thủ công và tùy chọn phản ứng thả-để-gửi.",
+    "source_hash": "560516637bf44e0d"
+  },
+  "LikeButtonMacOS::Configure Webhooks…": {
+    "value": "Cấu hình webhook…",
+    "source_hash": "45a0da5c4a0553ed"
+  },
+  "LikeButtonMacOS::Confirmed": {
+    "value": "Đã xác nhận",
+    "source_hash": "6567534b132e5fb2"
+  },
+  "LikeButtonMacOS::Confirmed (%lld sent to %@)": {
+    "value": "Đã xác nhận (%lld đã gửi đến %@)",
+    "source_hash": "96473dcc4bb4e818"
+  },
+  "LikeButtonMacOS::Connect Safari (recommended)": {
+    "value": "Kết nối Safari (khuyến nghị)",
+    "source_hash": "1ce270a313c7e4ff"
+  },
+  "LikeButtonMacOS::Connect Safari or Chromium, and choose whether reactions you give on sites are archived automatically.": {
+    "value": "Kết nối Safari hoặc Chromium, và chọn xem các phản ứng bạn đưa ra trên trang web có được lưu trữ tự động không.",
+    "source_hash": "2ad39409a3e677d4"
+  },
+  "LikeButtonMacOS::Connect your AI assistant": {
+    "value": "Kết nối trợ lý AI của bạn",
+    "source_hash": "fbd13ae83a25307b"
+  },
+  "LikeButtonMacOS::Content Only": {
+    "value": "Chỉ nội dung",
+    "source_hash": "1a6ba59220d76464"
+  },
+  "LikeButtonMacOS::Continue": {
+    "value": "Tiếp tục",
+    "source_hash": "55f5e92745e1ea3a"
+  },
+  "LikeButtonMacOS::Control-Option-Command-L": {
+    "value": "Control-Tùy chọn-Command-L",
+    "source_hash": "185db14ef56722b0"
+  },
+  "LikeButtonMacOS::Copied": {
+    "value": "Đã sao chép",
+    "source_hash": "64b3855ac8a678be"
+  },
+  "LikeButtonMacOS::Copied Privacy-Safe Report": {
+    "value": "Đã sao chép báo cáo bảo vệ quyền riêng tư",
+    "source_hash": "948062762e4a0a4a"
+  },
+  "LikeButtonMacOS::Copy": {
+    "value": "Sao chép",
+    "source_hash": "82b853b8f98e8db7"
+  },
+  "LikeButtonMacOS::Copy %@ for Discord": {
+    "value": "Sao chép %@ cho Discord",
+    "source_hash": "bb16631c8d7d8f5e"
+  },
+  "LikeButtonMacOS::Copy Command": {
+    "value": "Sao chép lệnh",
+    "source_hash": "51623aff58940518"
+  },
+  "LikeButtonMacOS::Copy Image Text": {
+    "value": "Sao chép văn bản ảnh",
+    "source_hash": "9f2bd0ff3092b8eb"
+  },
+  "LikeButtonMacOS::Copy Inert Web Text": {
+    "value": "Sao chép văn bản web tĩnh",
+    "source_hash": "97dca5d9ca66c28e"
+  },
+  "LikeButtonMacOS::Copy JSON": {
+    "value": "Sao chép JSON",
+    "source_hash": "f94ac9c9cf4b20b5"
+  },
+  "LikeButtonMacOS::Copy Link": {
+    "value": "Sao chép liên kết",
+    "source_hash": "60ec0d88eca32a13"
+  },
+  "LikeButtonMacOS::Copy Linked Page Text": {
+    "value": "Sao chép văn bản trang được liên kết",
+    "source_hash": "1243bf2b85f8b80a"
+  },
+  "LikeButtonMacOS::Copy Part %lld of %lld": {
+    "value": "Sao chép phần %lld trong %lld",
+    "source_hash": "14f169c2e0811900"
+  },
+  "LikeButtonMacOS::Copy Picture": {
+    "value": "Sao chép ảnh",
+    "source_hash": "7e5307f091342dc0"
+  },
+  "LikeButtonMacOS::Copy Privacy-Safe Report": {
+    "value": "Sao chép báo cáo bảo vệ quyền riêng tư",
+    "source_hash": "0a0cb52608237342"
+  },
+  "LikeButtonMacOS::Copy Selection for Discord": {
+    "value": "Sao chép vùng chọn cho Discord",
+    "source_hash": "53260c2303f2c636"
+  },
+  "LikeButtonMacOS::Copy Text": {
+    "value": "Sao chép văn bản",
+    "source_hash": "be1ef65e719033ad"
+  },
+  "LikeButtonMacOS::Copy Text in Image": {
+    "value": "Sao chép văn bản trong ảnh",
+    "source_hash": "a209e65f7cdcc36f"
+  },
+  "LikeButtonMacOS::Copy To": {
+    "value": "Sao chép đến",
+    "source_hash": "6ddbe0c315f869bc"
+  },
+  "LikeButtonMacOS::Copy Transcript": {
+    "value": "Sao chép bản ghi lời",
+    "source_hash": "13c930cfd6c8ee02"
+  },
+  "LikeButtonMacOS::Copy as Markdown": {
+    "value": "Sao chép dưới dạng Markdown",
+    "source_hash": "289ccb068447c833"
+  },
+  "LikeButtonMacOS::Copy for Discord": {
+    "value": "Sao chép cho Discord",
+    "source_hash": "b18f8fa443f3b065"
+  },
+  "LikeButtonMacOS::Copy media files": {
+    "value": "Sao chép tệp media",
+    "source_hash": "38394fbeb736088e"
+  },
+  "LikeButtonMacOS::Copy text. Click the thumbs-up in the menu bar and choose %@, then %@.": {
+    "value": "Sao chép văn bản. Nhấp vào biểu tượng ngón tay cái trong thanh trình đơn và chọn %@, rồi %@.",
+    "source_hash": "5f9d678b3bb95be4"
+  },
+  "LikeButtonMacOS::Could not write to the archive folder.": {
+    "value": "Không thể ghi vào thư mục lưu trữ.",
+    "source_hash": "bcd7b00adc522f96"
+  },
+  "LikeButtonMacOS::Couldn’t open Safari Settings automatically. Open Safari → Settings → Extensions and enable Universal Like Button.": {
+    "value": "Không thể tự động mở Cài đặt Safari. Mở Safari → Cài đặt → Tiện ích mở rộng và bật Universal Like Button.",
+    "source_hash": "6799b30691a52a81"
+  },
+  "LikeButtonMacOS::Couldn’t register this app. %@": {
+    "value": "Không thể đăng ký ứng dụng này. %@",
+    "source_hash": "8f747056cb2748d4"
+  },
+  "LikeButtonMacOS::Couldn’t save a sample item. %@": {
+    "value": "Không thể lưu mục mẫu. %@",
+    "source_hash": "d3777439c8b7c019"
+  },
+  "LikeButtonMacOS::Couldn’t save your recording choice. Check the setting and try again.": {
+    "value": "Không thể lưu lựa chọn ghi của bạn. Kiểm tra cài đặt và thử lại.",
+    "source_hash": "0f43089d97979ce9"
+  },
+  "LikeButtonMacOS::Couldn’t unregister this app. %@": {
+    "value": "Không thể hủy đăng ký ứng dụng này. %@",
+    "source_hash": "f45c4653f11f596a"
+  },
+  "LikeButtonMacOS::Count Posts Seen": {
+    "value": "Đếm bài đăng đã xem",
+    "source_hash": "91a78b30e01ad45a"
+  },
+  "LikeButtonMacOS::Counts the posts you see on X, Bluesky and Reddit in the browser, and the ones you react to there, for the share you react to. A post is seen once most of it has been on the screen for a second, and counts once a day.": {
+    "value": "Đếm các bài đăng bạn thấy trên X, Bluesky và Reddit trong trình duyệt, cùng những bài bạn phản ứng ở đó, để tính tỷ lệ bài bạn phản ứng. Một bài đăng được tính là đã xem khi phần lớn bài đăng hiển thị trên màn hình trong một giây, và được tính mỗi ngày một lần.",
+    "source_hash": "960cfa8d6263d73c"
+  },
+  "LikeButtonMacOS::Currency": {
+    "value": "Tiền tệ",
+    "source_hash": "20250be98843c6d4"
+  },
+  "LikeButtonMacOS::Current": {
+    "value": "Hiện tại",
+    "source_hash": "54d1bfa77f164966"
+  },
+  "LikeButtonMacOS::Custom": {
+    "value": "Tùy chỉnh",
+    "source_hash": "e154cb17ade438f8"
+  },
+  "LikeButtonMacOS::Cyan": {
+    "value": "Xanh lơ",
+    "source_hash": "496d9ceb219d61db"
+  },
+  "LikeButtonMacOS::DMs excluded": {
+    "value": "Không gồm tin nhắn riêng",
+    "source_hash": "0edeb7e5b5a0f1e3"
+  },
+  "LikeButtonMacOS::DMs included": {
+    "value": "Gồm tin nhắn riêng",
+    "source_hash": "4574257fbd20c8b6"
+  },
+  "LikeButtonMacOS::DOI": {
+    "value": "DOI",
+    "source_hash": "00aeae75450e2131"
+  },
+  "LikeButtonMacOS::Dark": {
+    "value": "Tối",
+    "source_hash": "7c0254cc8895f3ef"
+  },
+  "LikeButtonMacOS::Date + Site + ID": {
+    "value": "Ngày + Trang + ID",
+    "source_hash": "5da22621eed52cfc"
+  }
+}

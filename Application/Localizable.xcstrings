@@ -68,7 +68,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "採用現有資料夾（唯讀媒體庫）"
+            "value" : "採用現有資料夾（唯讀資料庫）"
           }
         }
       }

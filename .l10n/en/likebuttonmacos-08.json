@@ -1,0 +1,1153 @@
+{
+  "chunk": "likebuttonmacos-08",
+  "entries": {
+    "LikeButtonMacOS::Preview": {
+      "id": "LikeButtonMacOS::Preview",
+      "kind": "string",
+      "source": "Preview",
+      "source_hash": "374b585a4bcf8243",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Preview"
+    },
+    "LikeButtonMacOS::Previewed as inert text — scripts and external assets blocked": {
+      "id": "LikeButtonMacOS::Previewed as inert text — scripts and external assets blocked",
+      "kind": "string",
+      "source": "Previewed as inert text — scripts and external assets blocked",
+      "source_hash": "d9f8b6af2328b11a",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Previewed as inert text — scripts and external assets blocked"
+    },
+    "LikeButtonMacOS::Previous File": {
+      "id": "LikeButtonMacOS::Previous File",
+      "kind": "string",
+      "source": "Previous File",
+      "source_hash": "7a1bdffd031c0509",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Previous File"
+    },
+    "LikeButtonMacOS::Previous Item": {
+      "id": "LikeButtonMacOS::Previous Item",
+      "kind": "string",
+      "source": "Previous Item",
+      "source_hash": "61e3877ebc434721",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Previous Item"
+    },
+    "LikeButtonMacOS::Price": {
+      "id": "LikeButtonMacOS::Price",
+      "kind": "string",
+      "source": "Price",
+      "source_hash": "bff1c58635e312d2",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Price"
+    },
+    "LikeButtonMacOS::Price %@": {
+      "id": "LikeButtonMacOS::Price %@",
+      "kind": "string",
+      "source": "Price %@",
+      "source_hash": "de4f5b183935b9de",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Price %@"
+    },
+    "LikeButtonMacOS::Price Tracking": {
+      "id": "LikeButtonMacOS::Price Tracking",
+      "kind": "string",
+      "source": "Price Tracking",
+      "source_hash": "2461b225f1c32855",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Price Tracking"
+    },
+    "LikeButtonMacOS::Privacy-safe local health check across folders, mounted libraries, and retries.": {
+      "id": "LikeButtonMacOS::Privacy-safe local health check across folders, mounted libraries, and retries.",
+      "kind": "string",
+      "source": "Privacy-safe local health check across folders, mounted libraries, and retries.",
+      "source_hash": "e08caf1c9a69eac0",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Privacy-safe local health check across folders, mounted libraries, and retries."
+    },
+    "LikeButtonMacOS::Pro Tools": {
+      "id": "LikeButtonMacOS::Pro Tools",
+      "kind": "string",
+      "source": "Pro Tools",
+      "source_hash": "46cdfb1f0706049d",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Pro Tools"
+    },
+    "LikeButtonMacOS::Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.": {
+      "id": "LikeButtonMacOS::Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.",
+      "kind": "string",
+      "source": "Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed.",
+      "source_hash": "2a7aab67f87150f0",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Pro features on this Mac will stop until you activate a license again. Your saved files and folders will not be changed."
+    },
+    "LikeButtonMacOS::Processed locally on this Mac using Apple Vision OCR. Never accesses the network.": {
+      "id": "LikeButtonMacOS::Processed locally on this Mac using Apple Vision OCR. Never accesses the network.",
+      "kind": "string",
+      "source": "Processed locally on this Mac using Apple Vision OCR. Never accesses the network.",
+      "source_hash": "a2e922aef39c4c9c",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Processed locally on this Mac using Apple Vision OCR. Never accesses the network."
+    },
+    "LikeButtonMacOS::Product": {
+      "id": "LikeButtonMacOS::Product",
+      "kind": "string",
+      "source": "Product",
+      "source_hash": "def58b0afe5db1df",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Product"
+    },
+    "LikeButtonMacOS::Product Comparison": {
+      "id": "LikeButtonMacOS::Product Comparison",
+      "kind": "string",
+      "source": "Product Comparison",
+      "source_hash": "1d231b6bb5928749",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Product Comparison"
+    },
+    "LikeButtonMacOS::Products": {
+      "id": "LikeButtonMacOS::Products",
+      "kind": "string",
+      "source": "Products",
+      "source_hash": "b166ee6ac9dcdfcd",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Products"
+    },
+    "LikeButtonMacOS::Products Under $100": {
+      "id": "LikeButtonMacOS::Products Under $100",
+      "kind": "string",
+      "source": "Products Under $100",
+      "source_hash": "0a3976b9e3b3a4a6",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Products Under $100",
+      "comment": "Name of a ready-made smart search"
+    },
+    "LikeButtonMacOS::Products only": {
+      "id": "LikeButtonMacOS::Products only",
+      "kind": "string",
+      "source": "Products only",
+      "source_hash": "682fe4ea680e3c9e",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Products only"
+    },
+    "LikeButtonMacOS::Products saved from web stores are listed here, under any reaction.": {
+      "id": "LikeButtonMacOS::Products saved from web stores are listed here, under any reaction.",
+      "kind": "string",
+      "source": "Products saved from web stores are listed here, under any reaction.",
+      "source_hash": "90a95eb94858374f",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Products saved from web stores are listed here, under any reaction."
+    },
+    "LikeButtonMacOS::Products saved with price metadata appear here for comparison and wishlist totals.": {
+      "id": "LikeButtonMacOS::Products saved with price metadata appear here for comparison and wishlist totals.",
+      "kind": "string",
+      "source": "Products saved with price metadata appear here for comparison and wishlist totals.",
+      "source_hash": "b8ab951d95bdef37",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Products saved with price metadata appear here for comparison and wishlist totals."
+    },
+    "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: Off": {
+      "id": "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: Off",
+      "kind": "string",
+      "source": "Projections: %@ · Max depth %lld · Unscoped MCP: Off",
+      "source_hash": "145d468970ddcbb3",
+      "placeholders": [
+        "%1:str",
+        "%2:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Projections: %@ · Max depth %lld · Unscoped MCP: Off"
+    },
+    "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: On": {
+      "id": "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: On",
+      "kind": "string",
+      "source": "Projections: %@ · Max depth %lld · Unscoped MCP: On",
+      "source_hash": "cfad7f45fa6fb989",
+      "placeholders": [
+        "%1:str",
+        "%2:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Projections: %@ · Max depth %lld · Unscoped MCP: On"
+    },
+    "LikeButtonMacOS::Purple": {
+      "id": "LikeButtonMacOS::Purple",
+      "kind": "string",
+      "source": "Purple",
+      "source_hash": "8f8dff437e445753",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Purple",
+      "comment": "Color name"
+    },
+    "LikeButtonMacOS::Purposes": {
+      "id": "LikeButtonMacOS::Purposes",
+      "kind": "string",
+      "source": "Purposes",
+      "source_hash": "f3eaf47d6df95c38",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Purposes"
+    },
+    "LikeButtonMacOS::Puts them in this order.": {
+      "id": "LikeButtonMacOS::Puts them in this order.",
+      "kind": "string",
+      "source": "Puts them in this order.",
+      "source_hash": "6d992a178a812997",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Puts them in this order."
+    },
+    "LikeButtonMacOS::Quick Look": {
+      "id": "LikeButtonMacOS::Quick Look",
+      "kind": "string",
+      "source": "Quick Look",
+      "source_hash": "f7f70912f6718392",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Quick Look"
+    },
+    "LikeButtonMacOS::Quit": {
+      "id": "LikeButtonMacOS::Quit",
+      "kind": "string",
+      "source": "Quit",
+      "source_hash": "56ac3bfc4eeb2903",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Quit"
+    },
+    "LikeButtonMacOS::Quit Universal Like Button": {
+      "id": "LikeButtonMacOS::Quit Universal Like Button",
+      "kind": "string",
+      "source": "Quit Universal Like Button",
+      "source_hash": "0f7544de00d426a6",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Quit Universal Like Button"
+    },
+    "LikeButtonMacOS::Rate": {
+      "id": "LikeButtonMacOS::Rate",
+      "kind": "string",
+      "source": "Rate",
+      "source_hash": "eef1b7e7d4803b1b",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Rate"
+    },
+    "LikeButtonMacOS::Rates": {
+      "id": "LikeButtonMacOS::Rates",
+      "kind": "string",
+      "source": "Rates",
+      "source_hash": "88bf19752106a878",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Rates",
+      "comment": "How often a reaction is given: a settings pane"
+    },
+    "LikeButtonMacOS::Raw Markdown": {
+      "id": "LikeButtonMacOS::Raw Markdown",
+      "kind": "string",
+      "source": "Raw Markdown",
+      "source_hash": "0fad22d8c3ba30c4",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Raw Markdown"
+    },
+    "LikeButtonMacOS::Re-run": {
+      "id": "LikeButtonMacOS::Re-run",
+      "kind": "string",
+      "source": "Re-run",
+      "source_hash": "e2b876458344506e",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Re-run"
+    },
+    "LikeButtonMacOS::Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).": {
+      "id": "LikeButtonMacOS::Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).",
+      "kind": "string",
+      "source": "Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally).",
+      "source_hash": "b14334f6ae9a0f2b",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Re-save the Discord webhook URL in your macOS login keychain (for example, after rotating the token or rebuilding locally)."
+    },
+    "LikeButtonMacOS::Reaction": {
+      "id": "LikeButtonMacOS::Reaction",
+      "kind": "string",
+      "source": "Reaction",
+      "source_hash": "e3fbd6b0c4951cc7",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reaction"
+    },
+    "LikeButtonMacOS::Reaction - Title": {
+      "id": "LikeButtonMacOS::Reaction - Title",
+      "kind": "string",
+      "source": "Reaction - Title",
+      "source_hash": "a00e1cac96074f5d",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reaction - Title"
+    },
+    "LikeButtonMacOS::Reaction Folders": {
+      "id": "LikeButtonMacOS::Reaction Folders",
+      "kind": "string",
+      "source": "Reaction Folders",
+      "source_hash": "39de643bab7a110c",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reaction Folders"
+    },
+    "LikeButtonMacOS::Reaction Rates": {
+      "id": "LikeButtonMacOS::Reaction Rates",
+      "kind": "string",
+      "source": "Reaction Rates",
+      "source_hash": "46a0a5c169ea2969",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reaction Rates"
+    },
+    "LikeButtonMacOS::Reactions": {
+      "id": "LikeButtonMacOS::Reactions",
+      "kind": "string",
+      "source": "Reactions",
+      "source_hash": "29131dc51ac7f005",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reactions"
+    },
+    "LikeButtonMacOS::Reactions updated, but %@ settings could not be saved. %@": {
+      "id": "LikeButtonMacOS::Reactions updated, but %@ settings could not be saved. %@",
+      "kind": "string",
+      "source": "Reactions updated, but %@ settings could not be saved. %@",
+      "source_hash": "f1124f127c23bd94",
+      "placeholders": [
+        "%1:str",
+        "%2:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reactions updated, but %@ settings could not be saved. %@"
+    },
+    "LikeButtonMacOS::Read-Only": {
+      "id": "LikeButtonMacOS::Read-Only",
+      "kind": "string",
+      "source": "Read-Only",
+      "source_hash": "c10f2dcc92419350",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Read-Only"
+    },
+    "LikeButtonMacOS::Read-only external library (zero writes)": {
+      "id": "LikeButtonMacOS::Read-only external library (zero writes)",
+      "kind": "string",
+      "source": "Read-only external library (zero writes)",
+      "source_hash": "3c665c1fa8eedf7f",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Read-only external library (zero writes)"
+    },
+    "LikeButtonMacOS::Read-only library item cannot be moved to Trash": {
+      "id": "LikeButtonMacOS::Read-only library item cannot be moved to Trash",
+      "kind": "string",
+      "source": "Read-only library item cannot be moved to Trash",
+      "source_hash": "4a8fc565f1205153",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Read-only library item cannot be moved to Trash"
+    },
+    "LikeButtonMacOS::Read-only overlay from %@": {
+      "id": "LikeButtonMacOS::Read-only overlay from %@",
+      "kind": "string",
+      "source": "Read-only overlay from %@",
+      "source_hash": "16dfeec8b0c484a5",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Read-only overlay from %@"
+    },
+    "LikeButtonMacOS::Readable Links": {
+      "id": "LikeButtonMacOS::Readable Links",
+      "kind": "string",
+      "source": "Readable Links",
+      "source_hash": "89611b38f1c029dc",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Readable Links",
+      "comment": "Name of a ready-made smart search"
+    },
+    "LikeButtonMacOS::Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.": {
+      "id": "LikeButtonMacOS::Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.",
+      "kind": "string",
+      "source": "Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed.",
+      "source_hash": "2b16345419300813",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reads saved web pages and GitHub READMEs locally for search. Off by default; never runs unless turned on and licensed."
+    },
+    "LikeButtonMacOS::Ready to import %lld new items (%lld already saved).": {
+      "id": "LikeButtonMacOS::Ready to import %lld new items (%lld already saved).",
+      "kind": "string",
+      "source": "Ready to import %lld new items (%lld already saved).",
+      "source_hash": "bcca570b3f05102c",
+      "placeholders": [
+        "%1:int",
+        "%2:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Ready to import %lld new items (%lld already saved)."
+    },
+    "LikeButtonMacOS::Ready to import 1 new item (%lld already saved).": {
+      "id": "LikeButtonMacOS::Ready to import 1 new item (%lld already saved).",
+      "kind": "string",
+      "source": "Ready to import 1 new item (%lld already saved).",
+      "source_hash": "2d22f2e806a7e1df",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Ready to import 1 new item (%lld already saved)."
+    },
+    "LikeButtonMacOS::Ready to save %lld new items (%lld already saved).": {
+      "id": "LikeButtonMacOS::Ready to save %lld new items (%lld already saved).",
+      "kind": "string",
+      "source": "Ready to save %lld new items (%lld already saved).",
+      "source_hash": "09eecb689aba77cd",
+      "placeholders": [
+        "%1:int",
+        "%2:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Ready to save %lld new items (%lld already saved)."
+    },
+    "LikeButtonMacOS::Ready to save 1 new item (%lld already saved).": {
+      "id": "LikeButtonMacOS::Ready to save 1 new item (%lld already saved).",
+      "kind": "string",
+      "source": "Ready to save 1 new item (%lld already saved).",
+      "source_hash": "c0a3e90bde15c0b4",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Ready to save 1 new item (%lld already saved)."
+    },
+    "LikeButtonMacOS::Rebuild Catalog Cache": {
+      "id": "LikeButtonMacOS::Rebuild Catalog Cache",
+      "kind": "string",
+      "source": "Rebuild Catalog Cache",
+      "source_hash": "ec60e47e6434f600",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Rebuild Catalog Cache"
+    },
+    "LikeButtonMacOS::Rebuildable & Disposable": {
+      "id": "LikeButtonMacOS::Rebuildable & Disposable",
+      "kind": "string",
+      "source": "Rebuildable & Disposable",
+      "source_hash": "e7d4ae321cbb7eb0",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Rebuildable & Disposable"
+    },
+    "LikeButtonMacOS::Recent Activity": {
+      "id": "LikeButtonMacOS::Recent Activity",
+      "kind": "string",
+      "source": "Recent Activity",
+      "source_hash": "aa3bd0cbf23761d1",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Recent Activity"
+    },
+    "LikeButtonMacOS::Recent extension contact from %@.": {
+      "id": "LikeButtonMacOS::Recent extension contact from %@.",
+      "kind": "string",
+      "source": "Recent extension contact from %@.",
+      "source_hash": "fbd82caa58f4f800",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Recent extension contact from %@."
+    },
+    "LikeButtonMacOS::Recommended": {
+      "id": "LikeButtonMacOS::Recommended",
+      "kind": "string",
+      "source": "Recommended",
+      "source_hash": "871bf1f22591b15d",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Recommended"
+    },
+    "LikeButtonMacOS::Record Reactions Given on Sites": {
+      "id": "LikeButtonMacOS::Record Reactions Given on Sites",
+      "kind": "string",
+      "source": "Record Reactions Given on Sites",
+      "source_hash": "061bed2e43e0c402",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Record Reactions Given on Sites"
+    },
+    "LikeButtonMacOS::Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.": {
+      "id": "LikeButtonMacOS::Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.",
+      "kind": "string",
+      "source": "Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.",
+      "source_hash": "c8ff6e8d65b2634a",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.",
+      "comment": "What a starting setup is for"
+    },
+    "LikeButtonMacOS::Recording notice pending": {
+      "id": "LikeButtonMacOS::Recording notice pending",
+      "kind": "string",
+      "source": "Recording notice pending",
+      "source_hash": "09c34074c6f3e5ce",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Recording notice pending"
+    },
+    "LikeButtonMacOS::Records post saves on both www.reddit.com and old.reddit.com.": {
+      "id": "LikeButtonMacOS::Records post saves on both www.reddit.com and old.reddit.com.",
+      "kind": "string",
+      "source": "Records post saves on both www.reddit.com and old.reddit.com.",
+      "source_hash": "6b68b368f75ac30b",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Records post saves on both www.reddit.com and old.reddit.com."
+    },
+    "LikeButtonMacOS::Red": {
+      "id": "LikeButtonMacOS::Red",
+      "kind": "string",
+      "source": "Red",
+      "source_hash": "dff6be69dc9749df",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Red",
+      "comment": "Color name"
+    },
+    "LikeButtonMacOS::Rediscover": {
+      "id": "LikeButtonMacOS::Rediscover",
+      "kind": "string",
+      "source": "Rediscover",
+      "source_hash": "e03d4e3c1864a80d",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Rediscover"
+    },
+    "LikeButtonMacOS::Refresh": {
+      "id": "LikeButtonMacOS::Refresh",
+      "kind": "string",
+      "source": "Refresh",
+      "source_hash": "40983c1965a2588a",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Refresh"
+    },
+    "LikeButtonMacOS::Refresh Prices Now": {
+      "id": "LikeButtonMacOS::Refresh Prices Now",
+      "kind": "string",
+      "source": "Refresh Prices Now",
+      "source_hash": "053ed193104893a8",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Refresh Prices Now"
+    },
+    "LikeButtonMacOS::Refresh capture activity": {
+      "id": "LikeButtonMacOS::Refresh capture activity",
+      "kind": "string",
+      "source": "Refresh capture activity",
+      "source_hash": "c4a6edf6309c2594",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Refresh capture activity"
+    },
+    "LikeButtonMacOS::Refresh storage and custody report": {
+      "id": "LikeButtonMacOS::Refresh storage and custody report",
+      "kind": "string",
+      "source": "Refresh storage and custody report",
+      "source_hash": "d3df2557b0b0a9dc",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Refresh storage and custody report"
+    },
+    "LikeButtonMacOS::Register": {
+      "id": "LikeButtonMacOS::Register",
+      "kind": "string",
+      "source": "Register",
+      "source_hash": "fdffb81f028b4043",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Register"
+    },
+    "LikeButtonMacOS::Register this app to let the extension save from %@.": {
+      "id": "LikeButtonMacOS::Register this app to let the extension save from %@.",
+      "kind": "string",
+      "source": "Register this app to let the extension save from %@.",
+      "source_hash": "de042af237e9219f",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Register this app to let the extension save from %@."
+    },
+    "LikeButtonMacOS::Registered with %@. Still needed for %@.": {
+      "id": "LikeButtonMacOS::Registered with %@. Still needed for %@.",
+      "kind": "string",
+      "source": "Registered with %@. Still needed for %@.",
+      "source_hash": "0ec83e050bc87682",
+      "placeholders": [
+        "%1:str",
+        "%2:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Registered with %@. Still needed for %@."
+    },
+    "LikeButtonMacOS::Related": {
+      "id": "LikeButtonMacOS::Related",
+      "kind": "string",
+      "source": "Related",
+      "source_hash": "aaf42b425896b7bc",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Related"
+    },
+    "LikeButtonMacOS::Related Items": {
+      "id": "LikeButtonMacOS::Related Items",
+      "kind": "string",
+      "source": "Related Items",
+      "source_hash": "3f9df0a0010558fa",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Related Items"
+    },
+    "LikeButtonMacOS::Remove": {
+      "id": "LikeButtonMacOS::Remove",
+      "kind": "string",
+      "source": "Remove",
+      "source_hash": "040b46a710b4d53d",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove"
+    },
+    "LikeButtonMacOS::Remove %@ filter": {
+      "id": "LikeButtonMacOS::Remove %@ filter",
+      "kind": "string",
+      "source": "Remove %@ filter",
+      "source_hash": "f63c329efd8132e0",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove %@ filter"
+    },
+    "LikeButtonMacOS::Remove All Counts": {
+      "id": "LikeButtonMacOS::Remove All Counts",
+      "kind": "string",
+      "source": "Remove All Counts",
+      "source_hash": "f3c53ceefbc2183b",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove All Counts"
+    },
+    "LikeButtonMacOS::Remove All Counts…": {
+      "id": "LikeButtonMacOS::Remove All Counts…",
+      "kind": "string",
+      "source": "Remove All Counts…",
+      "source_hash": "3a66e95ce3d7c35d",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove All Counts…"
+    },
+    "LikeButtonMacOS::Remove Picture": {
+      "id": "LikeButtonMacOS::Remove Picture",
+      "kind": "string",
+      "source": "Remove Picture",
+      "source_hash": "8340109565ab2fcc",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove Picture"
+    },
+    "LikeButtonMacOS::Remove every count of posts seen and reactions given?": {
+      "id": "LikeButtonMacOS::Remove every count of posts seen and reactions given?",
+      "kind": "string",
+      "source": "Remove every count of posts seen and reactions given?",
+      "source_hash": "c34c38643780f670",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove every count of posts seen and reactions given?"
+    },
+    "LikeButtonMacOS::Remove from Group": {
+      "id": "LikeButtonMacOS::Remove from Group",
+      "kind": "string",
+      "source": "Remove from Group",
+      "source_hash": "732680d95ac73cd9",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Remove from Group"
+    },
+    "LikeButtonMacOS::Removes %lld that hold nothing.": {
+      "id": "LikeButtonMacOS::Removes %lld that hold nothing.",
+      "kind": "string",
+      "source": "Removes %lld that hold nothing.",
+      "source_hash": "d8131512e1d65af6",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Removes %lld that hold nothing."
+    },
+    "LikeButtonMacOS::Removes 1 that holds nothing.": {
+      "id": "LikeButtonMacOS::Removes 1 that holds nothing.",
+      "kind": "string",
+      "source": "Removes 1 that holds nothing.",
+      "source_hash": "bde35f98269818dd",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Removes 1 that holds nothing."
+    },
+    "LikeButtonMacOS::Replace License": {
+      "id": "LikeButtonMacOS::Replace License",
+      "kind": "string",
+      "source": "Replace License",
+      "source_hash": "83e0b2a74d739b96",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Replace License"
+    },
+    "LikeButtonMacOS::Replace active Pro license?": {
+      "id": "LikeButtonMacOS::Replace active Pro license?",
+      "kind": "string",
+      "source": "Replace active Pro license?",
+      "source_hash": "501d795fa1349667",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Replace active Pro license?"
+    },
+    "LikeButtonMacOS::Require Option": {
+      "id": "LikeButtonMacOS::Require Option",
+      "kind": "string",
+      "source": "Require Option",
+      "source_hash": "f3de9b2d32bbc69a",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Require Option"
+    },
+    "LikeButtonMacOS::Research & Reading Queue": {
+      "id": "LikeButtonMacOS::Research & Reading Queue",
+      "kind": "string",
+      "source": "Research & Reading Queue",
+      "source_hash": "243b56123d9b885f",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Research & Reading Queue",
+      "comment": "Name of a starting setup"
+    },
+    "LikeButtonMacOS::Reset": {
+      "id": "LikeButtonMacOS::Reset",
+      "kind": "string",
+      "source": "Reset",
+      "source_hash": "1e8c9bc1c4e4d390",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reset"
+    },
+    "LikeButtonMacOS::Retry": {
+      "id": "LikeButtonMacOS::Retry",
+      "kind": "string",
+      "source": "Retry",
+      "source_hash": "28fd0c752521c10f",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Retry"
+    },
+    "LikeButtonMacOS::Retry %@": {
+      "id": "LikeButtonMacOS::Retry %@",
+      "kind": "string",
+      "source": "Retry %@",
+      "source_hash": "5cf14cf446d33cd9",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Retry %@"
+    },
+    "LikeButtonMacOS::Retry %@ for %@ now": {
+      "id": "LikeButtonMacOS::Retry %@ for %@ now",
+      "kind": "string",
+      "source": "Retry %@ for %@ now",
+      "source_hash": "2f248d8d7c83e292",
+      "placeholders": [
+        "%1:str",
+        "%2:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Retry %@ for %@ now"
+    },
+    "LikeButtonMacOS::Retry Now": {
+      "id": "LikeButtonMacOS::Retry Now",
+      "kind": "string",
+      "source": "Retry Now",
+      "source_hash": "7d9f709ff6f1c60c",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Retry Now"
+    },
+    "LikeButtonMacOS::Retry Unsent": {
+      "id": "LikeButtonMacOS::Retry Unsent",
+      "kind": "string",
+      "source": "Retry Unsent",
+      "source_hash": "e642765d87893830",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Retry Unsent"
+    },
+    "LikeButtonMacOS::Retrying": {
+      "id": "LikeButtonMacOS::Retrying",
+      "kind": "string",
+      "source": "Retrying",
+      "source_hash": "dbcbc90969b193a9",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Retrying"
+    },
+    "LikeButtonMacOS::Return": {
+      "id": "LikeButtonMacOS::Return",
+      "kind": "string",
+      "source": "Return",
+      "source_hash": "4ee3af8bd526231c",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Return"
+    },
+    "LikeButtonMacOS::Reveal": {
+      "id": "LikeButtonMacOS::Reveal",
+      "kind": "string",
+      "source": "Reveal",
+      "source_hash": "955e066e17bf0648",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reveal"
+    },
+    "LikeButtonMacOS::Reveal %@ in Finder": {
+      "id": "LikeButtonMacOS::Reveal %@ in Finder",
+      "kind": "string",
+      "source": "Reveal %@ in Finder",
+      "source_hash": "3eb9832be5c92fb2",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reveal %@ in Finder"
+    },
+    "LikeButtonMacOS::Reveal App in Finder": {
+      "id": "LikeButtonMacOS::Reveal App in Finder",
+      "kind": "string",
+      "source": "Reveal App in Finder",
+      "source_hash": "5fadaa88a51ce732",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reveal App in Finder"
+    },
+    "LikeButtonMacOS::Reveal external library %@ in Finder": {
+      "id": "LikeButtonMacOS::Reveal external library %@ in Finder",
+      "kind": "string",
+      "source": "Reveal external library %@ in Finder",
+      "source_hash": "8ef350d6e6a06231",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Reveal external library %@ in Finder"
+    },
+    "LikeButtonMacOS::Review": {
+      "id": "LikeButtonMacOS::Review",
+      "kind": "string",
+      "source": "Review",
+      "source_hash": "c67ede75b51dbfdb",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Review"
+    },
+    "LikeButtonMacOS::Review Current View": {
+      "id": "LikeButtonMacOS::Review Current View",
+      "kind": "string",
+      "source": "Review Current View",
+      "source_hash": "2e623fe9bdfc2f5c",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Review Current View"
+    },
+    "LikeButtonMacOS::Review from Here": {
+      "id": "LikeButtonMacOS::Review from Here",
+      "kind": "string",
+      "source": "Review from Here",
+      "source_hash": "9081e5be7d43a01b",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Review from Here"
+    },
+    "LikeButtonMacOS::Revoked": {
+      "id": "LikeButtonMacOS::Revoked",
+      "kind": "string",
+      "source": "Revoked",
+      "source_hash": "1a3ef59ee3f1887b",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Revoked"
+    },
+    "LikeButtonMacOS::Right Arrow": {
+      "id": "LikeButtonMacOS::Right Arrow",
+      "kind": "string",
+      "source": "Right Arrow",
+      "source_hash": "dffdd0fe0c71f963",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Right Arrow"
+    },
+    "LikeButtonMacOS::Run archive diagnostics": {
+      "id": "LikeButtonMacOS::Run archive diagnostics",
+      "kind": "string",
+      "source": "Run archive diagnostics",
+      "source_hash": "2438862eb08a0837",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Run archive diagnostics"
+    },
+    "LikeButtonMacOS::Running local archive diagnostics…": {
+      "id": "LikeButtonMacOS::Running local archive diagnostics…",
+      "kind": "string",
+      "source": "Running local archive diagnostics…",
+      "source_hash": "8194a03c1e2581c6",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Running local archive diagnostics…"
+    },
+    "LikeButtonMacOS::SKU": {
+      "id": "LikeButtonMacOS::SKU",
+      "kind": "string",
+      "source": "SKU",
+      "source_hash": "25be8fcda78b53cf",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "SKU"
+    },
+    "LikeButtonMacOS::Save": {
+      "id": "LikeButtonMacOS::Save",
+      "kind": "string",
+      "source": "Save",
+      "source_hash": "c9b1e9e7c38d6e28",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save"
+    },
+    "LikeButtonMacOS::Save Clipboard As": {
+      "id": "LikeButtonMacOS::Save Clipboard As",
+      "kind": "string",
+      "source": "Save Clipboard As",
+      "source_hash": "6512599d9062f0bd",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save Clipboard As"
+    },
+    "LikeButtonMacOS::Save Offline Snapshot": {
+      "id": "LikeButtonMacOS::Save Offline Snapshot",
+      "kind": "string",
+      "source": "Save Offline Snapshot",
+      "source_hash": "fd6dbb3805b32be7",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save Offline Snapshot"
+    },
+    "LikeButtonMacOS::Save Search…": {
+      "id": "LikeButtonMacOS::Save Search…",
+      "kind": "string",
+      "source": "Save Search…",
+      "source_hash": "baaa6b24df4fa776",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save Search…"
+    },
+    "LikeButtonMacOS::Save Snapshot": {
+      "id": "LikeButtonMacOS::Save Snapshot",
+      "kind": "string",
+      "source": "Save Snapshot",
+      "source_hash": "4024ad731cb4d606",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save Snapshot"
+    },
+    "LikeButtonMacOS::Save URL": {
+      "id": "LikeButtonMacOS::Save URL",
+      "kind": "string",
+      "source": "Save URL",
+      "source_hash": "e8ecd061d18d9125",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save URL"
+    },
+    "LikeButtonMacOS::Save a Sample Item": {
+      "id": "LikeButtonMacOS::Save a Sample Item",
+      "kind": "string",
+      "source": "Save a Sample Item",
+      "source_hash": "1433626d8bc5a425",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save a Sample Item"
+    },
+    "LikeButtonMacOS::Save a file": {
+      "id": "LikeButtonMacOS::Save a file",
+      "kind": "string",
+      "source": "Save a file",
+      "source_hash": "002a753b20c73145",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save a file"
+    },
+    "LikeButtonMacOS::Save from the clipboard": {
+      "id": "LikeButtonMacOS::Save from the clipboard",
+      "kind": "string",
+      "source": "Save from the clipboard",
+      "source_hash": "8545cd483b9bf312",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save from the clipboard"
+    },
+    "LikeButtonMacOS::Save offline Markdown copies automatically": {
+      "id": "LikeButtonMacOS::Save offline Markdown copies automatically",
+      "kind": "string",
+      "source": "Save offline Markdown copies automatically",
+      "source_hash": "ca757c0cc3ae7a9e",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save offline Markdown copies automatically"
+    },
+    "LikeButtonMacOS::Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.": {
+      "id": "LikeButtonMacOS::Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.",
+      "kind": "string",
+      "source": "Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.",
+      "source_hash": "b64c58cbc05c6cc9",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.",
+      "comment": "What a starting setup is for"
+    },
+    "LikeButtonMacOS::Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.": {
+      "id": "LikeButtonMacOS::Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.",
+      "kind": "string",
+      "source": "Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.",
+      "source_hash": "af9c89f5029e4261",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.",
+      "comment": "What a starting setup is for"
+    },
+    "LikeButtonMacOS::Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.": {
+      "id": "LikeButtonMacOS::Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.",
+      "kind": "string",
+      "source": "Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.",
+      "source_hash": "068cdfcae9321262",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices."
+    },
+    "LikeButtonMacOS::Save the clipboard": {
+      "id": "LikeButtonMacOS::Save the clipboard",
+      "kind": "string",
+      "source": "Save the clipboard",
+      "source_hash": "7ac295290b0588e5",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Save the clipboard"
+    },
+    "LikeButtonMacOS::Saved": {
+      "id": "LikeButtonMacOS::Saved",
+      "kind": "string",
+      "source": "Saved",
+      "source_hash": "5f0c313d9c2b4a72",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Saved",
+      "comment": "State or date: when something was saved"
+    },
+    "LikeButtonMacOS::Saved %@ under %@.": {
+      "id": "LikeButtonMacOS::Saved %@ under %@.",
+      "kind": "string",
+      "source": "Saved %@ under %@.",
+      "source_hash": "81b9059f2fd0dcc8",
+      "placeholders": [
+        "%1:str",
+        "%2:str"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Saved %@ under %@.",
+      "comment": "VoiceOver capture announcement when one or more items are saved."
+    },
+    "LikeButtonMacOS::Saved %lld of %lld (%lld already saved).": {
+      "id": "LikeButtonMacOS::Saved %lld of %lld (%lld already saved).",
+      "kind": "string",
+      "source": "Saved %lld of %lld (%lld already saved).",
+      "source_hash": "f84f2e3964bb802b",
+      "placeholders": [
+        "%1:int",
+        "%2:int",
+        "%3:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Saved %lld of %lld (%lld already saved)."
+    },
+    "LikeButtonMacOS::Saved %lld of %lld (%lld already saved, %lld failed).": {
+      "id": "LikeButtonMacOS::Saved %lld of %lld (%lld already saved, %lld failed).",
+      "kind": "string",
+      "source": "Saved %lld of %lld (%lld already saved, %lld failed).",
+      "source_hash": "aa41e854fc73f229",
+      "placeholders": [
+        "%1:int",
+        "%2:int",
+        "%3:int",
+        "%4:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Saved %lld of %lld (%lld already saved, %lld failed)."
+    },
+    "LikeButtonMacOS::Saved %lld times": {
+      "id": "LikeButtonMacOS::Saved %lld times",
+      "kind": "string",
+      "source": "Saved %lld times",
+      "source_hash": "ffd28f8620de51fc",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "LikeButtonMacOS",
+      "native_key": "Saved %lld times"
+    },
+    "LikeButtonMacOS::Saved Links & READMEs": {
+      "id": "LikeButtonMacOS::Saved Links & READMEs",
+      "kind": "string",
+      "source": "Saved Links & READMEs",
+      "source_hash": "450374781f4e6cfa",
+      "placeholders": [],
+      "table": "LikeButtonMacOS",
+      "native_key": "Saved Links & READMEs"
+    }
+  }
+}

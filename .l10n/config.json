@@ -15,9 +15,13 @@
     "es-419": "es",
     "vi": "vi"
   },
-  "chunk_size": 160,
+  "chunk_size": 120,
   "adapter_config": {
     "catalogs": [
+      {
+        "table": "LikeButtonMacOS",
+        "path": "Sources/LikeButtonMacOS/Resources/Localizable.xcstrings"
+      },
       {
         "table": "Application",
         "path": "Application/Localizable.xcstrings"

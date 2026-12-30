@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Saved Search": {
+    "value": "Búsqueda guardada",
+    "source_hash": "6502d3325d1af4b3"
+  },
+  "LikeButtonMacOS::Saved This Week": {
+    "value": "Guardado esta semana",
+    "source_hash": "69ecb4715bd8e936"
+  },
+  "LikeButtonMacOS::Saved items": {
+    "value": "Elementos guardados",
+    "source_hash": "d676b563175529d9"
+  },
+  "LikeButtonMacOS::Saved links": {
+    "value": "Enlaces guardados",
+    "source_hash": "8f94da023021c25e"
+  },
+  "LikeButtonMacOS::Saved locally, but could not send to %@.": {
+    "value": "Se guardó localmente, pero no se pudo enviar a %@.",
+    "source_hash": "502b0b062e033f5b"
+  },
+  "LikeButtonMacOS::Saved “%@” to %@/": {
+    "value": "Se guardó “%@” en %@/",
+    "source_hash": "0a55485ba1d92b1e"
+  },
+  "LikeButtonMacOS::Saves": {
+    "value": "Guardados",
+    "source_hash": "e08cb550d388a70c"
+  },
+  "LikeButtonMacOS::Saves from the browser extension, floating button, clipboard, Services, and imports appear here.": {
+    "value": "Los guardados de la extensión del navegador, el botón flotante, el portapapeles, Servicios y las importaciones aparecen aquí.",
+    "source_hash": "7e5b0043bfd4bab4"
+  },
+  "LikeButtonMacOS::Saves locally and sends to %@": {
+    "value": "Se guarda localmente y se envía a %@",
+    "source_hash": "ce3af41431df3839"
+  },
+  "LikeButtonMacOS::Saves the clipboard": {
+    "value": "Guarda el portapapeles",
+    "source_hash": "2bae3aec08a90ec8"
+  },
+  "LikeButtonMacOS::Saving Offline Snapshot…": {
+    "value": "Guardando instantánea sin conexión…",
+    "source_hash": "f492916676f65f95"
+  },
+  "LikeButtonMacOS::Saving Snapshot…": {
+    "value": "Guardando instantánea…",
+    "source_hash": "a7bd5fd58c7f89da"
+  },
+  "LikeButtonMacOS::Scanning & Privacy Boundaries": {
+    "value": "Escaneo y límites de privacidad",
+    "source_hash": "9cb0699061f651ec"
+  },
+  "LikeButtonMacOS::Scene": {
+    "value": "Escena",
+    "source_hash": "ade054104766e83a"
+  },
+  "LikeButtonMacOS::Scene Label": {
+    "value": "Etiqueta de escena",
+    "source_hash": "3687cd5d9f74fb8a"
+  },
+  "LikeButtonMacOS::Scene labels appear as images finish indexing.": {
+    "value": "Las etiquetas de escena aparecen a medida que las imágenes terminan de indexarse.",
+    "source_hash": "931a94ead286a994"
+  },
+  "LikeButtonMacOS::Scene: %@": {
+    "value": "Escena: %@",
+    "source_hash": "c3c39b927574014a"
+  },
+  "LikeButtonMacOS::Scenes": {
+    "value": "Escenas",
+    "source_hash": "f4a7a3ef65c7d42d"
+  },
+  "LikeButtonMacOS::Search": {
+    "value": "Buscar",
+    "source_hash": "f108aad0c46ab5a6"
+  },
+  "LikeButtonMacOS::Search & Indexing": {
+    "value": "Búsqueda e indexación",
+    "source_hash": "98c749b19d6ec8ba"
+  },
+  "LikeButtonMacOS::Search & Order": {
+    "value": "Búsqueda y orden",
+    "source_hash": "028068b2525f5016"
+  },
+  "LikeButtonMacOS::Search Match": {
+    "value": "Coincidencia de búsqueda",
+    "source_hash": "7dd19a08d1513f62"
+  },
+  "LikeButtonMacOS::Search Order": {
+    "value": "Orden de búsqueda",
+    "source_hash": "240c5ce1e1f1ade4"
+  },
+  "LikeButtonMacOS::Search all %lld reactions": {
+    "value": "Buscar las %lld reacciones",
+    "source_hash": "9c2e573f7da17b6e"
+  },
+  "LikeButtonMacOS::Search icons": {
+    "value": "Buscar íconos",
+    "source_hash": "093050dfc7713b3f"
+  },
+  "LikeButtonMacOS::Search may be incomplete — %@.": {
+    "value": "La búsqueda puede estar incompleta — %@.",
+    "source_hash": "a15252a6e297d894"
+  },
+  "LikeButtonMacOS::Search order": {
+    "value": "Orden de búsqueda",
+    "source_hash": "1d524e7f8b050d12"
+  },
+  "LikeButtonMacOS::Searching…": {
+    "value": "Buscando…",
+    "source_hash": "ef8ffede5273f9ff"
+  },
+  "LikeButtonMacOS::Select Copies to Trash": {
+    "value": "Seleccionar copias para mover a la papelera",
+    "source_hash": "1aef4c8ce00308f1"
+  },
+  "LikeButtonMacOS::Select an item to inspect its details, extracted text, and related saves.": {
+    "value": "Selecciona un elemento para ver sus detalles, el texto extraído y los guardados relacionados.",
+    "source_hash": "9d593cdfcdcbf7aa"
+  },
+  "LikeButtonMacOS::Selected Text": {
+    "value": "Texto seleccionado",
+    "source_hash": "089efc44945b73a0"
+  },
+  "LikeButtonMacOS::Selected subfolders & top-level files": {
+    "value": "Subcarpetas y archivos de nivel superior seleccionados",
+    "source_hash": "9189ee133bf9a7e0"
+  },
+  "LikeButtonMacOS::Send": {
+    "value": "Enviar",
+    "source_hash": "3fa05f3b226ccaa5"
+  },
+  "LikeButtonMacOS::Send %@ to Discord": {
+    "value": "Enviar %@ a Discord",
+    "source_hash": "78acebb3221fbf45"
+  },
+  "LikeButtonMacOS::Send Selection as Discord Digest…": {
+    "value": "Enviar selección como resumen de Discord…",
+    "source_hash": "1225c19d67823a0d"
+  },
+  "LikeButtonMacOS::Send Test": {
+    "value": "Enviar prueba",
+    "source_hash": "afda55d0c3e4f38c"
+  },
+  "LikeButtonMacOS::Send sitting digest to Discord…": {
+    "value": "Enviar resumen de la sesión a Discord…",
+    "source_hash": "056136dbe6409f07"
+  },
+  "LikeButtonMacOS::Send to Discord": {
+    "value": "Enviar a Discord",
+    "source_hash": "7c387ff6d2f6fcec"
+  },
+  "LikeButtonMacOS::Send to Discord…": {
+    "value": "Enviar a Discord…",
+    "source_hash": "5103f0527879c67f"
+  },
+  "LikeButtonMacOS::Send to Discord… (Shift-Command-D)": {
+    "value": "Enviar a Discord… (Mayús-Comando-D)",
+    "source_hash": "7892b1ee0b50efd6"
+  },
+  "LikeButtonMacOS::Sending the first %lld of %lld selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images.": {
+    "value": "Enviando los primeros %lld de %lld elementos seleccionados. Los metadatos de origen guardado se eliminan de las imágenes PNG/JPEG subidas.",
+    "source_hash": "779e1f115fd0a5df"
+  },
+  "LikeButtonMacOS::Sending to %@…": {
+    "value": "Enviando a %@…",
+    "source_hash": "ee4da3df0e025b65"
+  },
+  "LikeButtonMacOS::Server (optional)": {
+    "value": "Servidor (opcional)",
+    "source_hash": "5b009f6f002fae3b"
+  },
+  "LikeButtonMacOS::Server label (optional)": {
+    "value": "Etiqueta del servidor (opcional)",
+    "source_hash": "950bbfbf8f4b73c2"
+  },
+  "LikeButtonMacOS::Services": {
+    "value": "Servicios",
+    "source_hash": "800470374047ccf1"
+  },
+  "LikeButtonMacOS::Session": {
+    "value": "Sesión",
+    "source_hash": "f0b84b2db23b631c"
+  },
+  "LikeButtonMacOS::Set as Keeper": {
+    "value": "Establecer como guardián",
+    "source_hash": "f403062dedf0f47c"
+  },
+  "LikeButtonMacOS::Settings…": {
+    "value": "Configuración…",
+    "source_hash": "461a154794e01cff"
+  },
+  "LikeButtonMacOS::Setup": {
+    "value": "Preparación",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "LikeButtonMacOS::Setup offered from a link: %@": {
+    "value": "Preparación ofrecida desde un enlace: %@",
+    "source_hash": "4344229c8691773d"
+  },
+  "LikeButtonMacOS::Setup options": {
+    "value": "Opciones de preparación",
+    "source_hash": "feafd9daa2ccf61f"
+  },
+  "LikeButtonMacOS::Share Disk Blocks": {
+    "value": "Compartir bloques de disco",
+    "source_hash": "7cdf58af2ca67168"
+  },
+  "LikeButtonMacOS::Shared disk blocks across %lld duplicate files in this cluster (%@ reclaimed).": {
+    "value": "Bloques de disco compartidos entre %lld archivos duplicados en este grupo (%@ recuperado).",
+    "source_hash": "6a0e37619a1b00cc"
+  },
+  "LikeButtonMacOS::Shared disk blocks across 1 duplicate file in this cluster (%@ reclaimed).": {
+    "value": "Bloques de disco compartidos en 1 archivo duplicado en este grupo (%@ recuperado).",
+    "source_hash": "3b8aa654ae8286ba"
+  },
+  "LikeButtonMacOS::Shopping & Wishlists": {
+    "value": "Compras y listas de deseos",
+    "source_hash": "35c9da63ef209cf7"
+  },
+  "LikeButtonMacOS::Show": {
+    "value": "Mostrar",
+    "source_hash": "5dd157f8ea8fecb4"
+  },
+  "LikeButtonMacOS::Show %@ in Finder": {
+    "value": "Mostrar %@ en Finder",
+    "source_hash": "ae2c2db3f5313427"
+  },
+  "LikeButtonMacOS::Show %@ in History": {
+    "value": "Mostrar %@ en el historial",
+    "source_hash": "af8070c6cd5bab58"
+  },
+  "LikeButtonMacOS::Show All %lld": {
+    "value": "Mostrar todos (%lld)",
+    "source_hash": "c8d60a28a38371a4"
+  },
+  "LikeButtonMacOS::Show All Items": {
+    "value": "Mostrar todos los elementos",
+    "source_hash": "1164252125573765"
+  },
+  "LikeButtonMacOS::Show Button": {
+    "value": "Mostrar botón",
+    "source_hash": "c58b243e43c388eb"
+  },
+  "LikeButtonMacOS::Show Capture Activity": {
+    "value": "Mostrar actividad de captura",
+    "source_hash": "d9bf15237cb12ba7"
+  },
+  "LikeButtonMacOS::Show Capture Activity (%lld retrying)": {
+    "value": "Mostrar actividad de captura (%lld reintentando)",
+    "source_hash": "97e468b23264680b"
+  },
+  "LikeButtonMacOS::Show Card": {
+    "value": "Mostrar tarjeta",
+    "source_hash": "a3815ccca3f9734e"
+  },
+  "LikeButtonMacOS::Show Extracted Page Text": {
+    "value": "Mostrar texto extraído de la página",
+    "source_hash": "ca6d7d1870db8d0c"
+  },
+  "LikeButtonMacOS::Show Fewer": {
+    "value": "Mostrar menos",
+    "source_hash": "4817e400b153506f"
+  },
+  "LikeButtonMacOS::Show History": {
+    "value": "Mostrar historial",
+    "source_hash": "b9e87479b9a1049f"
+  },
+  "LikeButtonMacOS::Show Inspector (Command-I)": {
+    "value": "Mostrar inspector (Comando-I)",
+    "source_hash": "33af2bb0008c30a0"
+  },
+  "LikeButtonMacOS::Show Offline Copy": {
+    "value": "Mostrar copia sin conexión",
+    "source_hash": "40b022f1f21c6737"
+  },
+  "LikeButtonMacOS::Show Offline Snapshot": {
+    "value": "Mostrar instantánea sin conexión",
+    "source_hash": "54fa1a30a7681bcf"
+  },
+  "LikeButtonMacOS::Show in Finder": {
+    "value": "Mostrar en Finder",
+    "source_hash": "09956f761173aa74"
+  },
+  "LikeButtonMacOS::Show items in": {
+    "value": "Mostrar elementos en",
+    "source_hash": "e14432d7b7f317f1"
+  },
+  "LikeButtonMacOS::Show on": {
+    "value": "Mostrar en",
+    "source_hash": "536aca752ebf183b"
+  },
+  "LikeButtonMacOS::Show reactions as": {
+    "value": "Mostrar reacciones como",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "LikeButtonMacOS::Showing bounded inert preview · Copy copies extracted text": {
+    "value": "Se muestra una vista previa acotada e inerte · Copiar copia el texto extraído",
+    "source_hash": "68034245c9a66743"
+  },
+  "LikeButtonMacOS::Showing first 40 of %lld cues · Copy copies full transcript": {
+    "value": "Se muestran los primeros 40 de %lld fragmentos · Copiar copia la transcripción completa",
+    "source_hash": "6919cc4bdc1d0f6e"
+  },
+  "LikeButtonMacOS::Showing preview · Copy copies full text": {
+    "value": "Se muestra una vista previa · Copiar copia el texto completo",
+    "source_hash": "9a52e8ef18c56bfa"
+  },
+  "LikeButtonMacOS::Showing preview — use Copy Text or Open Link for the full page.": {
+    "value": "Se muestra una vista previa — usa Copiar texto o Abrir enlace para ver la página completa.",
+    "source_hash": "a9da86f2e7dcc46b"
+  },
+  "LikeButtonMacOS::Shown": {
+    "value": "Mostrado",
+    "source_hash": "afc7b1292e50fd92"
+  },
+  "LikeButtonMacOS::Sidecar (%@)": {
+    "value": "Sidecar (%@)",
+    "source_hash": "ae72179c285f8441"
+  },
+  "LikeButtonMacOS::Similar": {
+    "value": "Similares",
+    "source_hash": "f8d743d93d2ce821"
+  },
+  "LikeButtonMacOS::Site": {
+    "value": "Sitio",
+    "source_hash": "f8f151eebcd0fe6a"
+  },
+  "LikeButtonMacOS::Site - Title": {
+    "value": "Sitio - Título",
+    "source_hash": "bc66bf06ff57daef"
+  },
+  "LikeButtonMacOS::Site Recording": {
+    "value": "Registro de sitios",
+    "source_hash": "93617b6659909816"
+  },
+  "LikeButtonMacOS::Site Recording Settings…": {
+    "value": "Configuración de Registro de sitios…",
+    "source_hash": "65b938fad376e05a"
+  },
+  "LikeButtonMacOS::Site Rules": {
+    "value": "Reglas del sitio",
+    "source_hash": "66e2029d3f4f917e"
+  },
+  "LikeButtonMacOS::Site reaction": {
+    "value": "Reacción del sitio",
+    "source_hash": "c76fe04f331f786c"
+  },
+  "LikeButtonMacOS::Site record · kept by default": {
+    "value": "Registro del sitio · se conserva de forma predeterminada",
+    "source_hash": "f01b0d95b0f5d66e"
+  },
+  "LikeButtonMacOS::Site recording is on": {
+    "value": "El registro de sitios está activado",
+    "source_hash": "5ee18193cdd81c54"
+  },
+  "LikeButtonMacOS::Site recording is turned off.": {
+    "value": "El registro de sitios está desactivado.",
+    "source_hash": "73d67aaea1f5aec8"
+  },
+  "LikeButtonMacOS::Site/": {
+    "value": "Sitio/",
+    "source_hash": "a3462c303c3313bb"
+  },
+  "LikeButtonMacOS::Sitting Digest": {
+    "value": "Resumen de la sesión",
+    "source_hash": "75d64c8ac0aaac12"
+  },
+  "LikeButtonMacOS::Size": {
+    "value": "Tamaño",
+    "source_hash": "0269f439b4ad9e06"
+  },
+  "LikeButtonMacOS::Smaller": {
+    "value": "Más pequeño",
+    "source_hash": "fa068fee643a81ab"
+  },
+  "LikeButtonMacOS::Smart Search": {
+    "value": "Búsqueda inteligente",
+    "source_hash": "ffc89ab607893aa1"
+  },
+  "LikeButtonMacOS::Smart Searches": {
+    "value": "Búsquedas inteligentes",
+    "source_hash": "b96b1e3656d30354"
+  },
+  "LikeButtonMacOS::Some items are not shown: %@.": {
+    "value": "Algunos elementos no se muestran: %@.",
+    "source_hash": "7ab71a843a6ce8cd"
+  },
+  "LikeButtonMacOS::Some items could not be read": {
+    "value": "No se pudieron leer algunos elementos",
+    "source_hash": "333e068fc9330bea"
+  },
+  "LikeButtonMacOS::Sort": {
+    "value": "Ordenar",
+    "source_hash": "d3e303f09e21dde3"
+  },
+  "LikeButtonMacOS::Sort by %@": {
+    "value": "Ordenar por %@",
+    "source_hash": "b1a6d08c56f29420"
+  },
+  "LikeButtonMacOS::Sorted ascending": {
+    "value": "Orden ascendente",
+    "source_hash": "6ba521fe49b8cf02"
+  },
+  "LikeButtonMacOS::Sorted descending": {
+    "value": "Orden descendente",
+    "source_hash": "1b40dac1c53c2f49"
+  },
+  "LikeButtonMacOS::Source": {
+    "value": "Origen",
+    "source_hash": "70131e0852639db0"
+  },
+  "LikeButtonMacOS::Source file": {
+    "value": "Archivo de origen",
+    "source_hash": "c554956160191536"
+  },
+  "LikeButtonMacOS::Source file or folder": {
+    "value": "Archivo o carpeta de origen",
+    "source_hash": "75a2b4e3d84d1646"
+  },
+  "LikeButtonMacOS::Sources": {
+    "value": "Orígenes",
+    "source_hash": "e7aef65044803647"
+  },
+  "LikeButtonMacOS::Space": {
+    "value": "Espacio",
+    "source_hash": "68227e694529f4ac"
+  },
+  "LikeButtonMacOS::Speech": {
+    "value": "Voz",
+    "source_hash": "9131d3b157bbde58"
+  },
+  "LikeButtonMacOS::Square": {
+    "value": "Cuadrado",
+    "source_hash": "67f2d7f5595b4d3a"
+  },
+  "LikeButtonMacOS::Standard": {
+    "value": "Estándar",
+    "source_hash": "225cf8447d097b11"
+  },
+  "LikeButtonMacOS::Standard (Date + Title)": {
+    "value": "Estándar (Fecha + Título)",
+    "source_hash": "28bc20ab592caa7d"
+  },
+  "LikeButtonMacOS::Starred GitHub Repos": {
+    "value": "Repositorios de GitHub con estrella",
+    "source_hash": "c0acc48660583211"
+  },
+  "LikeButtonMacOS::Stars": {
+    "value": "Estrellas",
+    "source_hash": "9c07a59166467a84"
+  },
+  "LikeButtonMacOS::Start Saving": {
+    "value": "Empezar a guardar",
+    "source_hash": "4d7b9e0fd475e880"
+  },
+  "LikeButtonMacOS::Start with No Items": {
+    "value": "Empezar sin elementos",
+    "source_hash": "0bed2b80cb77ff2b"
+  },
+  "LikeButtonMacOS::Start with how you say yes: Like, Love, or both.": {
+    "value": "Empieza con cómo dices sí: Me gusta, Me encanta o ambos.",
+    "source_hash": "5841d1c35dc7b3f3"
+  },
+  "LikeButtonMacOS::Start with nothing and pick each reaction.": {
+    "value": "Empieza sin nada y elige cada reacción.",
+    "source_hash": "882a43c86519f305"
+  },
+  "LikeButtonMacOS::Starter Templates": {
+    "value": "Plantillas iniciales",
+    "source_hash": "b106adb33b39ff2e"
+  },
+  "LikeButtonMacOS::Starting backfill…": {
+    "value": "Iniciando relleno…",
+    "source_hash": "97e2f1b79b472c79"
+  },
+  "LikeButtonMacOS::Status": {
+    "value": "Estado",
+    "source_hash": "529c3dc9da952683"
+  }
+}

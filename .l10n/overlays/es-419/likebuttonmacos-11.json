@@ -1,0 +1,450 @@
+{
+  "LikeButtonMacOS::Undo Move of %lld Items to Trash": {
+    "value": "Deshacer mover %lld elementos a la papelera",
+    "source_hash": "3d6ef80e4c158e72"
+  },
+  "LikeButtonMacOS::Undo Move to %@": {
+    "value": "Deshacer mover a %@",
+    "source_hash": "e1f6851c402b96ab"
+  },
+  "LikeButtonMacOS::Undo Move to Trash": {
+    "value": "Deshacer mover a la papelera",
+    "source_hash": "72d05cb3886b9c71"
+  },
+  "LikeButtonMacOS::Undo Put Back": {
+    "value": "Deshacer volver a colocar",
+    "source_hash": "b4aef00fff1c2dce"
+  },
+  "LikeButtonMacOS::Undo Put Back of %lld Items": {
+    "value": "Deshacer volver a colocar %lld elementos",
+    "source_hash": "6237e2bab5c0b4f0"
+  },
+  "LikeButtonMacOS::Ungroup": {
+    "value": "Desagrupar",
+    "source_hash": "4b959d45f7892ef6"
+  },
+  "LikeButtonMacOS::Universal Like Button %@": {
+    "value": "%@ · Universal Like Button",
+    "source_hash": "28c25e7862dcd927"
+  },
+  "LikeButtonMacOS::Universal Like Button writes zero bytes and zero dotfiles into adopted library folders.": {
+    "value": "Universal Like Button escribe cero bytes y cero archivos ocultos en las carpetas de biblioteca adoptadas.",
+    "source_hash": "80d27a1930f00097"
+  },
+  "LikeButtonMacOS::Universal Like Button — Update Available (%@)": {
+    "value": "Universal Like Button — Actualización disponible (%@)",
+    "source_hash": "ca09166a70e030d3"
+  },
+  "LikeButtonMacOS::Unreadable": {
+    "value": "Ilegible",
+    "source_hash": "059b190128209d22"
+  },
+  "LikeButtonMacOS::Unreadable: %@": {
+    "value": "Ilegible: %@",
+    "source_hash": "74c34561216095ac"
+  },
+  "LikeButtonMacOS::Unregister": {
+    "value": "Anular registro",
+    "source_hash": "71d68cb5960a0152"
+  },
+  "LikeButtonMacOS::Unsent": {
+    "value": "Sin enviar",
+    "source_hash": "e877d17c22e6e178"
+  },
+  "LikeButtonMacOS::Unsent (%lld confirmed, %lld unsent)": {
+    "value": "Sin enviar (%lld confirmados, %lld sin enviar)",
+    "source_hash": "551cfd259aa4b77a"
+  },
+  "LikeButtonMacOS::Until you choose, the button has %@.": {
+    "value": "Hasta que elijas, el botón tiene %@.",
+    "source_hash": "3397a0fd309bac14"
+  },
+  "LikeButtonMacOS::Up and Down Arrows": {
+    "value": "Flechas arriba y abajo",
+    "source_hash": "0cbeeeb725c61012"
+  },
+  "LikeButtonMacOS::Update Available (%@)…": {
+    "value": "Actualización disponible (%@)…",
+    "source_hash": "6bd15ea45c967842"
+  },
+  "LikeButtonMacOS::Update URL": {
+    "value": "URL de actualización",
+    "source_hash": "b76595e77f766957"
+  },
+  "LikeButtonMacOS::Update Webhook URL for %@": {
+    "value": "Actualizar URL del webhook para %@",
+    "source_hash": "b538523bed7362c1"
+  },
+  "LikeButtonMacOS::Update available": {
+    "value": "Actualización disponible",
+    "source_hash": "f31c53e1df1243ea"
+  },
+  "LikeButtonMacOS::Update this app’s registration for %@ to allow the current extension.": {
+    "value": "Actualiza el registro de esta app para %@ y así permitir la extensión actual.",
+    "source_hash": "9c8e29f56d6c5a23"
+  },
+  "LikeButtonMacOS::Updater could not start: %@": {
+    "value": "No se pudo iniciar el actualizador: %@",
+    "source_hash": "62508793d6bb19a1"
+  },
+  "LikeButtonMacOS::Updating search index in background…": {
+    "value": "Actualizando el índice de búsqueda en segundo plano…",
+    "source_hash": "3a76163f4bd9e380"
+  },
+  "LikeButtonMacOS::Upgraded": {
+    "value": "Actualizado",
+    "source_hash": "cc1224548b90d988"
+  },
+  "LikeButtonMacOS::Upvotes": {
+    "value": "Votos a favor",
+    "source_hash": "6240d3d07777e6f1"
+  },
+  "LikeButtonMacOS::Upvotes and saves work on both www.reddit.com and old.reddit.com.": {
+    "value": "Los votos a favor y los guardados funcionan tanto en www.reddit.com como en old.reddit.com.",
+    "source_hash": "c48773cf34d3f49a"
+  },
+  "LikeButtonMacOS::Use": {
+    "value": "Usar",
+    "source_hash": "6ff72e2c4f0ee4cf"
+  },
+  "LikeButtonMacOS::Use These Reactions": {
+    "value": "Usar estas reacciones",
+    "source_hash": "4b1ed66268b8f90e"
+  },
+  "LikeButtonMacOS::Use This Copy": {
+    "value": "Usar esta copia",
+    "source_hash": "6065336102933f2a"
+  },
+  "LikeButtonMacOS::Use This Folder": {
+    "value": "Usar esta carpeta",
+    "source_hash": "8f9bbcd897a7585c"
+  },
+  "LikeButtonMacOS::Use a Folder Inside It": {
+    "value": "Usar una carpeta dentro de ella",
+    "source_hash": "8719bd024ba8fcbd"
+  },
+  "LikeButtonMacOS::Use them in place of those in %@? The items in each folder stay where they are.": {
+    "value": "¿Usarlas en lugar de las de %@? Los elementos de cada carpeta permanecen donde están.",
+    "source_hash": "03a5f9c2581cae1a"
+  },
+  "LikeButtonMacOS::Valid %@ license for %@.": {
+    "value": "Licencia %@ válida para %@.",
+    "source_hash": "d446a081ef12f4f0"
+  },
+  "LikeButtonMacOS::Valid %@ license.": {
+    "value": "Licencia %@ válida.",
+    "source_hash": "230686a70b81eddb"
+  },
+  "LikeButtonMacOS::Verdicts": {
+    "value": "Veredictos",
+    "source_hash": "d05e63297ca0f9e8"
+  },
+  "LikeButtonMacOS::Version %@ (%@)": {
+    "value": "Versión %@ (%@)",
+    "source_hash": "70671b3f197cb17d"
+  },
+  "LikeButtonMacOS::Version %@ is ready to install.": {
+    "value": "La versión %@ está lista para instalarse.",
+    "source_hash": "015bdc8e7cf64c0d"
+  },
+  "LikeButtonMacOS::Vertical button · Grid by site · Records saves on Pinterest, X and Bluesky": {
+    "value": "Botón vertical · Cuadrícula por sitio · Registra guardados en Pinterest, X y Bluesky",
+    "source_hash": "7de8dcc62e094bcf"
+  },
+  "LikeButtonMacOS::Video": {
+    "value": "Video",
+    "source_hash": "cd08c1b99e0fbd5b"
+  },
+  "LikeButtonMacOS::Videos": {
+    "value": "Videos",
+    "source_hash": "5cc992b67bfa0808"
+  },
+  "LikeButtonMacOS::View": {
+    "value": "Vista",
+    "source_hash": "2a0fe3f227fa64ad"
+  },
+  "LikeButtonMacOS::View: %@": {
+    "value": "Vista: %@",
+    "source_hash": "729eb32cb442a7ce"
+  },
+  "LikeButtonMacOS::Visual Details": {
+    "value": "Detalles visuales",
+    "source_hash": "bde624723a49ca05"
+  },
+  "LikeButtonMacOS::Visual Filters": {
+    "value": "Filtros visuales",
+    "source_hash": "36cdd6bcaaaa93d1"
+  },
+  "LikeButtonMacOS::Visual Reference Library": {
+    "value": "Biblioteca de referencia visual",
+    "source_hash": "d06b422c4110de25"
+  },
+  "LikeButtonMacOS::Visual match": {
+    "value": "Coincidencia visual",
+    "source_hash": "64e59bd87d61576b"
+  },
+  "LikeButtonMacOS::Wait for the current History change to finish.": {
+    "value": "Espera a que termine el cambio actual de Historial.",
+    "source_hash": "9c315339d41ae974"
+  },
+  "LikeButtonMacOS::Waiting to send.": {
+    "value": "Esperando para enviar.",
+    "source_hash": "1a749dbe74f2768b"
+  },
+  "LikeButtonMacOS::Warning": {
+    "value": "Advertencia",
+    "source_hash": "ae90404a31b4b2d9"
+  },
+  "LikeButtonMacOS::Warning: This Mac already has an active %@ license. Activating this key will replace it.": {
+    "value": "Advertencia: Esta Mac ya tiene una licencia %@ activa. Activar esta clave la reemplazará.",
+    "source_hash": "a8bf78dff0651aef"
+  },
+  "LikeButtonMacOS::We found your archive and preferences. Nothing changes until you choose.": {
+    "value": "Encontramos tu colección y tus preferencias. Nada cambia hasta que elijas.",
+    "source_hash": "57589c13db0eb4c6"
+  },
+  "LikeButtonMacOS::Webhook URLs are stored only in your macOS login keychain and never written into your Universal Like Button folder.": {
+    "value": "Las URL del webhook se guardan solo en tu llavero de inicio de sesión de macOS y nunca se escriben en tu carpeta de Universal Like Button.",
+    "source_hash": "66f2e81dd4fe3d4c"
+  },
+  "LikeButtonMacOS::Webhook revoked (%@). Re-save a valid webhook URL in Settings.": {
+    "value": "Webhook anulado (%@). Vuelve a guardar una URL de webhook válida en Configuración.",
+    "source_hash": "d9a376d8df913a52"
+  },
+  "LikeButtonMacOS::Webpage": {
+    "value": "Página web",
+    "source_hash": "58ab40b33a0a88e6"
+  },
+  "LikeButtonMacOS::Week": {
+    "value": "Semana",
+    "source_hash": "a07b7b90d5580e75"
+  },
+  "LikeButtonMacOS::Week of %@": {
+    "value": "Semana del %@",
+    "source_hash": "0515b0bcd1824aa1"
+  },
+  "LikeButtonMacOS::Welcome sample": {
+    "value": "Muestra de bienvenida",
+    "source_hash": "cfffc8fb6ab5a564"
+  },
+  "LikeButtonMacOS::Welcome to Universal Like Button": {
+    "value": "Bienvenido a Universal Like Button",
+    "source_hash": "d8ad4f736dfdbda8"
+  },
+  "LikeButtonMacOS::What Universal Like Button keeps on this Mac, where it lives, and what is safe to rebuild.": {
+    "value": "Lo que Universal Like Button guarda en esta Mac, dónde vive y qué es seguro reconstruir.",
+    "source_hash": "35ce7fd43f374713"
+  },
+  "LikeButtonMacOS::What its reactions record is listed here, as each is given on its site.": {
+    "value": "Aquí se lista lo que registran sus reacciones, tal como se da en cada sitio.",
+    "source_hash": "d53a561e3aaeb488"
+  },
+  "LikeButtonMacOS::Whatever is saved from a page of this site is listed here.": {
+    "value": "Aquí se lista todo lo que se guarda de una página de este sitio.",
+    "source_hash": "89e9a7904f5f29b4"
+  },
+  "LikeButtonMacOS::Whatever is saved of this kind is listed here, under any reaction.": {
+    "value": "Aquí se lista todo lo que se guarda de este tipo, bajo cualquier reacción.",
+    "source_hash": "43afc01565cbee53"
+  },
+  "LikeButtonMacOS::Width ≥ %@ px": {
+    "value": "Ancho ≥ %@ px",
+    "source_hash": "adfccc5db3fb0d35"
+  },
+  "LikeButtonMacOS::With the browser extension, History keeps your %@ on %@.": {
+    "value": "Con la extensión del navegador, Historial guarda tu %@ en %@.",
+    "source_hash": "f53d659af1d946e2"
+  },
+  "LikeButtonMacOS::With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.": {
+    "value": "Con la extensión, haz clic derecho en una página de producto para guardar un precio y un enlace. Se excluyen las páginas de pago y finalización de compra.",
+    "source_hash": "50b28cccefdd6cac"
+  },
+  "LikeButtonMacOS::Words": {
+    "value": "Palabras",
+    "source_hash": "7d845672e602a2ed"
+  },
+  "LikeButtonMacOS::Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.": {
+    "value": "Escribe una copia .md simple junto a los enlaces recién indexados dentro de tus carpetas de reacciones para que las páginas guardadas sigan siendo legibles si la URL original deja de funcionar o se borran las cachés.",
+    "source_hash": "ef5e37f462082be0"
+  },
+  "LikeButtonMacOS::X Likes Archive (like.js)": {
+    "value": "Colección de Me gusta de X (like.js)",
+    "source_hash": "9dbc4f04e2fc9a90"
+  },
+  "LikeButtonMacOS::YYYY-MM-DD Reaction - Title": {
+    "value": "YYYY-MM-DD Reacción - Título",
+    "source_hash": "688f520324d33391"
+  },
+  "LikeButtonMacOS::YYYY-MM-DD Title": {
+    "value": "YYYY-MM-DD Título",
+    "source_hash": "a9297c53ce16a8df"
+  },
+  "LikeButtonMacOS::YYYY-MM/": {
+    "value": "AAAA-MM/",
+    "source_hash": "510f7232f26c865a"
+  },
+  "LikeButtonMacOS::Year-Month (YYYY-MM/)": {
+    "value": "Año-Mes (AAAA-MM/)",
+    "source_hash": "0b6ed1519b20603f"
+  },
+  "LikeButtonMacOS::Yellow": {
+    "value": "Amarillo",
+    "source_hash": "31d0ab4cdf16491d"
+  },
+  "LikeButtonMacOS::Yesterday": {
+    "value": "Ayer",
+    "source_hash": "028b1eff005244b4"
+  },
+  "LikeButtonMacOS::Yesterday, %@": {
+    "value": "Ayer, %@",
+    "source_hash": "b196aab4b09a4c7f"
+  },
+  "LikeButtonMacOS::You can also drop an image or Discord custom emoji URL onto the symbol in the list.": {
+    "value": "También puedes arrastrar una imagen o una URL de emoji personalizado de Discord sobre el símbolo de la lista.",
+    "source_hash": "66100e1daaf50689"
+  },
+  "LikeButtonMacOS::You can change any individual setting later in Settings.": {
+    "value": "Puedes cambiar cualquier ajuste individual más tarde en Configuración.",
+    "source_hash": "62b2672e8a035e82"
+  },
+  "LikeButtonMacOS::Your Button": {
+    "value": "Tu botón",
+    "source_hash": "fd21d4b948250fe0"
+  },
+  "LikeButtonMacOS::Your current setup": {
+    "value": "Tu configuración actual",
+    "source_hash": "98a7f92728f21043"
+  },
+  "LikeButtonMacOS::Your item was saved locally, but the connection dropped after sending. Check %@ in Discord before resending.": {
+    "value": "Tu elemento se guardó localmente, pero la conexión se cortó después de enviarlo. Revisa %@ en Discord antes de reenviar.",
+    "source_hash": "ad678e00d0ddde9b"
+  },
+  "LikeButtonMacOS::Your items could not be moved.": {
+    "value": "No se pudieron mover tus elementos.",
+    "source_hash": "dae798f6ca1bdcf4"
+  },
+  "LikeButtonMacOS::Your items were moved to “%@”, but that folder could not be noted in the settings.": {
+    "value": "Tus elementos se movieron a “%@”, pero esa carpeta no se pudo anotar en la configuración.",
+    "source_hash": "1184d43d76c8cac0"
+  },
+  "LikeButtonMacOS::Your macOS login keychain is locked. Unlock your keychain before sending to Discord.": {
+    "value": "Tu llavero de inicio de sesión de macOS está bloqueado. Desbloquea tu llavero antes de enviar a Discord.",
+    "source_hash": "8ad78b8f796d1771"
+  },
+  "LikeButtonMacOS::Your saves live as ordinary Finder folders. Try a save right away or adjust system options below.": {
+    "value": "Tus guardados viven como carpetas normales de Finder. Prueba guardar ahora mismo o ajusta las opciones del sistema abajo.",
+    "source_hash": "cc5488804be61e83"
+  },
+  "LikeButtonMacOS::a browser": {
+    "value": "un navegador",
+    "source_hash": "4e2236609f49aa84"
+  },
+  "LikeButtonMacOS::a reaction": {
+    "value": "una reacción",
+    "source_hash": "38f851ac3e3123dc"
+  },
+  "LikeButtonMacOS::arXiv": {
+    "value": "arXiv",
+    "source_hash": "dd1ba22347ccda01"
+  },
+  "LikeButtonMacOS::clipboard origin off": {
+    "value": "origen del portapapeles desactivado",
+    "source_hash": "80231da0f78dc589"
+  },
+  "LikeButtonMacOS::e.g. 100": {
+    "value": "p. ej., 100",
+    "source_hash": "789f4b58a4c896c1"
+  },
+  "LikeButtonMacOS::e.g. architecture, beach, document": {
+    "value": "p. ej., arquitectura, playa, documento",
+    "source_hash": "d8893148bd8bfaad"
+  },
+  "LikeButtonMacOS::github.com, x.com, etc.": {
+    "value": "github.com, x.com, entre otros.",
+    "source_hash": "01707b04a05aa8a6"
+  },
+  "LikeButtonMacOS::hides floating button": {
+    "value": "oculta el botón flotante",
+    "source_hash": "608c08316e667f75"
+  },
+  "LikeButtonMacOS::indexing is still in progress": {
+    "value": "la indexación aún está en curso",
+    "source_hash": "0cc41a9664a46fad"
+  },
+  "LikeButtonMacOS::keeps existing items and custom folders": {
+    "value": "conserva los elementos existentes y las carpetas personalizadas",
+    "source_hash": "99df2ed1a1def89e"
+  },
+  "LikeButtonMacOS::macOS Keychain": {
+    "value": "Llavero de macOS",
+    "source_hash": "3841c50e778c0313"
+  },
+  "LikeButtonMacOS::macOS may ask once to let your browser use this folder, the first time it saves there.": {
+    "value": "macOS puede pedir una vez permiso para que tu navegador use esta carpeta, la primera vez que guarde allí.",
+    "source_hash": "b55b38182b503b3b"
+  },
+  "LikeButtonMacOS::notes clipboard origins": {
+    "value": "registra los orígenes del portapapeles",
+    "source_hash": "57306e5f20aaa86d"
+  },
+  "LikeButtonMacOS::octocat (optional when token is saved)": {
+    "value": "octocat (opcional cuando el token está guardado)",
+    "source_hash": "6dcdbc7d850ac109"
+  },
+  "LikeButtonMacOS::opens History as grid": {
+    "value": "abre Historial en cuadrícula",
+    "source_hash": "1189efaa444b662d"
+  },
+  "LikeButtonMacOS::opens History as list": {
+    "value": "abre Historial en lista",
+    "source_hash": "ff830f7f9d3e75f9"
+  },
+  "LikeButtonMacOS::records %lld sites": {
+    "value": "registra %lld sitios",
+    "source_hash": "28e8bd3a6dfa3b35"
+  },
+  "LikeButtonMacOS::records 1 site": {
+    "value": "registra 1 sitio",
+    "source_hash": "f37923603b93596a"
+  },
+  "LikeButtonMacOS::records all %lld sites": {
+    "value": "registra todos los %lld sitios",
+    "source_hash": "308a7bebd49db3da"
+  },
+  "LikeButtonMacOS::removes %lld empty reactions": {
+    "value": "elimina %lld reacciones vacías",
+    "source_hash": "53d42b3c38868e06"
+  },
+  "LikeButtonMacOS::removes 1 empty reaction": {
+    "value": "elimina 1 reacción vacía",
+    "source_hash": "b3142bd60b748cf1"
+  },
+  "LikeButtonMacOS::shows floating button": {
+    "value": "muestra el botón flotante",
+    "source_hash": "1cdb93867ef4c60d"
+  },
+  "LikeButtonMacOS::shows vertical floating button": {
+    "value": "muestra el botón flotante vertical",
+    "source_hash": "65dddaec4885de2e"
+  },
+  "LikeButtonMacOS::space": {
+    "value": "espacio",
+    "source_hash": "f15a33a21fbb45aa"
+  },
+  "LikeButtonMacOS::turns site recording off": {
+    "value": "desactiva el registro del sitio",
+    "source_hash": "139aa63d3e68154e"
+  },
+  "LikeButtonMacOS::“%@” already holds reactions and items.": {
+    "value": "“%@” ya contiene reacciones y elementos.",
+    "source_hash": "0659e323bd613cbb"
+  },
+  "LikeButtonMacOS::“%@” holds other files.": {
+    "value": "“%@” contiene otros archivos.",
+    "source_hash": "5faafa7ae8944561"
+  },
+  "LikeButtonMacOS::“%@” in that folder holds other files too.": {
+    "value": "“%@” en esa carpeta también contiene otros archivos.",
+    "source_hash": "cf352b623b69b576"
+  }
+}

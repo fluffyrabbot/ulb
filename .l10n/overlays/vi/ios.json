@@ -1,4 +1,76 @@
 {
+  "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
+    "value": "%@ đang tạm dừng lưu cho đến khi bạn kết nối lại thư mục hoặc chọn thư mục trên thiết bị để không có gì bị ghi âm thầm vào sai chỗ.",
+    "source_hash": "89a8efb4ac2c726c"
+  },
+  "iOS::%lld items": {
+    "value": "%lld mục",
+    "source_hash": "34f56b05d72a0229"
+  },
+  "iOS::1 item": {
+    "value": "1 mục",
+    "source_hash": "00963946def808a4"
+  },
+  "iOS::Active Folder": {
+    "value": "Thư mục đang dùng",
+    "source_hash": "0beb36e67496de16"
+  },
+  "iOS::All": {
+    "value": "Tất cả",
+    "source_hash": "2fdb669acb12031d"
+  },
+  "iOS::Cancel": {
+    "value": "Hủy",
+    "source_hash": "ef0fe58a414b5465"
+  },
+  "iOS::Choose archive folder, currently %@": {
+    "value": "Chọn thư mục lưu trữ, hiện tại là %@",
+    "source_hash": "1b59d5af56b7d4d1"
+  },
+  "iOS::Choose iCloud Drive or Files Folder…": {
+    "value": "Chọn iCloud Drive hoặc thư mục Tệp…",
+    "source_hash": "896c79ba30ab1860"
+  },
+  "iOS::Content": {
+    "value": "Nội dung",
+    "source_hash": "f2f00644f100b70c"
+  },
+  "iOS::Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "Không thể truy cập thư mục bạn đã chọn: %@ Mở Universal Like Button để kết nối lại thư mục hoặc chuyển sang thư mục trên thiết bị.",
+    "source_hash": "4b751216e0277bc8"
+  },
+  "iOS::Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "Không thể truy cập “%@”: %@ Mở Universal Like Button để kết nối lại thư mục hoặc chuyển sang thư mục trên thiết bị.",
+    "source_hash": "9a9b32e2a0654c75"
+  },
+  "iOS::Could not open folder: %@": {
+    "value": "Không thể mở thư mục: %@",
+    "source_hash": "2f355bea7fcdb35d"
+  },
+  "iOS::Could not save item.": {
+    "value": "Không thể lưu mục.",
+    "source_hash": "43159603acbf4fc5"
+  },
+  "iOS::Could not save the shared item.": {
+    "value": "Không thể lưu mục đã chia sẻ.",
+    "source_hash": "bbecce87c2bb37d7"
+  },
+  "iOS::Done": {
+    "value": "Xong",
+    "source_hash": "e9497ed2251ed7d3"
+  },
+  "iOS::Enter a link or text to save.": {
+    "value": "Nhập liên kết hoặc văn bản để lưu.",
+    "source_hash": "dc49cfc5cbe91b58"
+  },
+  "iOS::Extensions": {
+    "value": "Tiện ích mở rộng",
+    "source_hash": "9d0abc7993216708"
+  },
+  "iOS::Files folder": {
+    "value": "Thư mục Tệp",
+    "source_hash": "684f2ce38e52f589"
+  },
   "iOS::Finished downloading %lld queued media items": {
     "value": "Đã tải xong %lld mục phương tiện trong hàng đợi",
     "source_hash": "f766b33a5d3453c2"
@@ -6,6 +78,18 @@
   "iOS::Finished downloading 1 queued media item": {
     "value": "Đã tải xong 1 mục phương tiện trong hàng đợi",
     "source_hash": "a158e42139adedff"
+  },
+  "iOS::Folder": {
+    "value": "Thư mục",
+    "source_hash": "bdc925ee15ea9f10"
+  },
+  "iOS::Folder Store": {
+    "value": "Kho thư mục",
+    "source_hash": "dea2912a6df533e4"
+  },
+  "iOS::Folder permission expired or the folder is unavailable.": {
+    "value": "Quyền truy cập thư mục đã hết hạn hoặc thư mục không khả dụng.",
+    "source_hash": "71b20d17a106d4a2"
   },
   "iOS::Folder “%@” Needs Reconnection": {
     "value": "Thư mục “%@” cần kết nối lại",
@@ -15,20 +99,180 @@
     "value": "Like Button",
     "source_hash": "332a9d6aa370db09"
   },
+  "iOS::Loading folder…": {
+    "value": "Đang tải thư mục…",
+    "source_hash": "17c1e7509afb8efa"
+  },
+  "iOS::Moved item to Trash": {
+    "value": "Đã chuyển mục vào Thùng rác",
+    "source_hash": "5a908584d5a2e6fc"
+  },
+  "iOS::No Matching Items": {
+    "value": "Không có mục nào khớp",
+    "source_hash": "8bde246f688b37a6"
+  },
+  "iOS::No Saved Items": {
+    "value": "Không có mục đã lưu",
+    "source_hash": "22af5474a77c3472"
+  },
+  "iOS::No reaction folders were found in %@.": {
+    "value": "Không tìm thấy thư mục phản ứng nào trong %@.",
+    "source_hash": "445339e67261e93e"
+  },
+  "iOS::No supported content was found in this share.": {
+    "value": "Không tìm thấy nội dung được hỗ trợ trong lần chia sẻ này.",
+    "source_hash": "2a239802eb849def"
+  },
+  "iOS::Nothing could be saved from that input.": {
+    "value": "Không thể lưu được gì từ nội dung đầu vào đó.",
+    "source_hash": "aff5536cf7b45c4a"
+  },
+  "iOS::On this device": {
+    "value": "Trên thiết bị này",
+    "source_hash": "c78c1490c28d21c9"
+  },
+  "iOS::Open": {
+    "value": "Mở",
+    "source_hash": "1e05393228f1b4d7"
+  },
+  "iOS::Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.": {
+    "value": "Mở Cài đặt > Ứng dụng > Safari > Tiện ích mở rộng và bật Universal Like Button cho Safari để ghi lại phản ứng và lưu mục từ Safari.",
+    "source_hash": "e97bf51fde1b1dc9"
+  },
+  "iOS::Preparing shared content…": {
+    "value": "Đang chuẩn bị nội dung chia sẻ…",
+    "source_hash": "9662e442d4af30e0"
+  },
+  "iOS::Reaction": {
+    "value": "Phản ứng",
+    "source_hash": "e3fbd6b0c4951cc7"
+  },
+  "iOS::Reactions": {
+    "value": "Phản ứng",
+    "source_hash": "29131dc51ac7f005"
+  },
   "iOS::Reconnect Folder…": {
     "value": "Kết nối lại thư mục…",
     "source_hash": "f796b6d680c3f3db"
+  },
+  "iOS::Reconnect saved archive folder": {
+    "value": "Kết nối lại thư mục lưu trữ đã lưu",
+    "source_hash": "467de704ecbaf7e0"
+  },
+  "iOS::Reconnect your folder in Universal Like Button to save.": {
+    "value": "Kết nối lại thư mục của bạn trong Universal Like Button để lưu.",
+    "source_hash": "d26ee268bafbe5aa"
+  },
+  "iOS::Safari Web Extension": {
+    "value": "Tiện ích mở rộng web Safari",
+    "source_hash": "7342b46919a76070"
+  },
+  "iOS::Save": {
+    "value": "Lưu",
+    "source_hash": "c9b1e9e7c38d6e28"
   },
   "iOS::Save Item": {
     "value": "Lưu mục",
     "source_hash": "37e6136f1398da5d"
   },
+  "iOS::Save to %@": {
+    "value": "Lưu vào %@",
+    "source_hash": "fc259dd21fd49150"
+  },
+  "iOS::Save to Like Button": {
+    "value": "Lưu vào Like Button",
+    "source_hash": "4f005815c7b70e26"
+  },
+  "iOS::Saved %lld items to %@": {
+    "value": "Đã lưu %lld mục vào %@",
+    "source_hash": "3978b536d3ebe36a"
+  },
+  "iOS::Saved %lld items to %@; %lld failed.": {
+    "value": "Đã lưu %lld mục vào %@; %lld mục thất bại.",
+    "source_hash": "8cb6b4c1f2cfa96d"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved (%@).": {
+    "value": "Đã lưu %lld trong %lld mục vào %@. Không thể lưu %lld mục (%@).",
+    "source_hash": "1e01dd37f16f5a8e"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved.": {
+    "value": "Đã lưu %lld trong %lld mục vào %@. Không thể lưu %lld mục.",
+    "source_hash": "1003cb3313451653"
+  },
+  "iOS::Saved 1 item to %@; %lld failed.": {
+    "value": "Đã lưu 1 mục vào %@; %lld mục thất bại.",
+    "source_hash": "f4ae3a25997e5d53"
+  },
+  "iOS::Saved Items": {
+    "value": "Mục đã lưu",
+    "source_hash": "d14b302d58ccc9a0"
+  },
+  "iOS::Saved to %@": {
+    "value": "Đã lưu vào %@",
+    "source_hash": "1d57824abb404b9a"
+  },
   "iOS::Search saved items": {
     "value": "Tìm kiếm mục đã lưu",
     "source_hash": "0bac5452c0eec94a"
   },
+  "iOS::Setup": {
+    "value": "Thiết lập",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "iOS::Share": {
+    "value": "Chia sẻ",
+    "source_hash": "3bb953a6a66d008d"
+  },
+  "iOS::Share Sheet": {
+    "value": "Bảng chia sẻ",
+    "source_hash": "e1a152edec205b12"
+  },
+  "iOS::Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.": {
+    "value": "Chia sẻ liên kết, ảnh, video, tệp hoặc sản phẩm từ bất kỳ ứng dụng nào và chọn Lưu vào Like Button để đưa chúng vào thư mục phản ứng của bạn.",
+    "source_hash": "abd08770d58df34a"
+  },
+  "iOS::Shared image": {
+    "value": "Ảnh đã chia sẻ",
+    "source_hash": "6fc62501bd70494e"
+  },
+  "iOS::Switch to on-device archive folder": {
+    "value": "Chuyển sang thư mục lưu trữ trên thiết bị",
+    "source_hash": "d66e3c2a051d3e07"
+  },
+  "iOS::Switched to on-device folder": {
+    "value": "Đã chuyển sang thư mục trên thiết bị",
+    "source_hash": "2bcf01a3ce7f39c3"
+  },
+  "iOS::Title (optional)": {
+    "value": "Tiêu đề (tùy chọn)",
+    "source_hash": "77bd11fd2ab396c7"
+  },
+  "iOS::Trash": {
+    "value": "Thùng rác",
+    "source_hash": "bcb50561e1b7c0bc"
+  },
+  "iOS::Try a different search term or reaction filter.": {
+    "value": "Hãy thử từ khóa tìm kiếm hoặc bộ lọc phản ứng khác.",
+    "source_hash": "94d49e0c91306c57"
+  },
+  "iOS::URL or text": {
+    "value": "URL hoặc văn bản",
+    "source_hash": "71473ed51e18a2ed"
+  },
   "iOS::Use On-Device Folder": {
     "value": "Dùng thư mục trên thiết bị",
     "source_hash": "44d3cdfbf8975c2d"
+  },
+  "iOS::Use the Share Sheet, Safari Web Extension, or + to save into this folder.": {
+    "value": "Dùng Bảng chia sẻ, Tiện ích mở rộng web Safari hoặc + để lưu vào thư mục này.",
+    "source_hash": "28b567bcaea42e4d"
+  },
+  "iOS::Using %@": {
+    "value": "Đang dùng %@",
+    "source_hash": "45e30f9ad31bfd3e"
+  },
+  "iOS::iCloud Drive folder": {
+    "value": "Thư mục iCloud Drive",
+    "source_hash": "f816aaa3db5acbfd"
   }
 }

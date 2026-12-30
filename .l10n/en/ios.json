@@ -1,6 +1,181 @@
 {
   "chunk": "ios",
   "entries": {
+    "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
+      "id": "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.",
+      "kind": "string",
+      "source": "%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.",
+      "source_hash": "89a8efb4ac2c726c",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place."
+    },
+    "iOS::%lld items": {
+      "id": "iOS::%lld items",
+      "kind": "string",
+      "source": "%lld items",
+      "source_hash": "34f56b05d72a0229",
+      "placeholders": [
+        "%1:int"
+      ],
+      "table": "iOS",
+      "native_key": "%lld items"
+    },
+    "iOS::1 item": {
+      "id": "iOS::1 item",
+      "kind": "string",
+      "source": "1 item",
+      "source_hash": "00963946def808a4",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "1 item"
+    },
+    "iOS::Active Folder": {
+      "id": "iOS::Active Folder",
+      "kind": "string",
+      "source": "Active Folder",
+      "source_hash": "0beb36e67496de16",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Active Folder"
+    },
+    "iOS::All": {
+      "id": "iOS::All",
+      "kind": "string",
+      "source": "All",
+      "source_hash": "2fdb669acb12031d",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "All"
+    },
+    "iOS::Cancel": {
+      "id": "iOS::Cancel",
+      "kind": "string",
+      "source": "Cancel",
+      "source_hash": "ef0fe58a414b5465",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Cancel"
+    },
+    "iOS::Choose archive folder, currently %@": {
+      "id": "iOS::Choose archive folder, currently %@",
+      "kind": "string",
+      "source": "Choose archive folder, currently %@",
+      "source_hash": "1b59d5af56b7d4d1",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Choose archive folder, currently %@"
+    },
+    "iOS::Choose iCloud Drive or Files Folder…": {
+      "id": "iOS::Choose iCloud Drive or Files Folder…",
+      "kind": "string",
+      "source": "Choose iCloud Drive or Files Folder…",
+      "source_hash": "896c79ba30ab1860",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Choose iCloud Drive or Files Folder…"
+    },
+    "iOS::Content": {
+      "id": "iOS::Content",
+      "kind": "string",
+      "source": "Content",
+      "source_hash": "f2f00644f100b70c",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Content"
+    },
+    "iOS::Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+      "id": "iOS::Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.",
+      "kind": "string",
+      "source": "Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.",
+      "source_hash": "4b751216e0277bc8",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder."
+    },
+    "iOS::Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+      "id": "iOS::Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.",
+      "kind": "string",
+      "source": "Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.",
+      "source_hash": "9a9b32e2a0654c75",
+      "placeholders": [
+        "%1:str",
+        "%2:str"
+      ],
+      "table": "iOS",
+      "native_key": "Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder."
+    },
+    "iOS::Could not open folder: %@": {
+      "id": "iOS::Could not open folder: %@",
+      "kind": "string",
+      "source": "Could not open folder: %@",
+      "source_hash": "2f355bea7fcdb35d",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Could not open folder: %@"
+    },
+    "iOS::Could not save item.": {
+      "id": "iOS::Could not save item.",
+      "kind": "string",
+      "source": "Could not save item.",
+      "source_hash": "43159603acbf4fc5",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Could not save item."
+    },
+    "iOS::Could not save the shared item.": {
+      "id": "iOS::Could not save the shared item.",
+      "kind": "string",
+      "source": "Could not save the shared item.",
+      "source_hash": "bbecce87c2bb37d7",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Could not save the shared item."
+    },
+    "iOS::Done": {
+      "id": "iOS::Done",
+      "kind": "string",
+      "source": "Done",
+      "source_hash": "e9497ed2251ed7d3",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Done"
+    },
+    "iOS::Enter a link or text to save.": {
+      "id": "iOS::Enter a link or text to save.",
+      "kind": "string",
+      "source": "Enter a link or text to save.",
+      "source_hash": "dc49cfc5cbe91b58",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Enter a link or text to save."
+    },
+    "iOS::Extensions": {
+      "id": "iOS::Extensions",
+      "kind": "string",
+      "source": "Extensions",
+      "source_hash": "9d0abc7993216708",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Extensions"
+    },
+    "iOS::Files folder": {
+      "id": "iOS::Files folder",
+      "kind": "string",
+      "source": "Files folder",
+      "source_hash": "684f2ce38e52f589",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Files folder"
+    },
     "iOS::Finished downloading %lld queued media items": {
       "id": "iOS::Finished downloading %lld queued media items",
       "kind": "string",
@@ -22,6 +197,33 @@
       "table": "iOS",
       "native_key": "Finished downloading 1 queued media item",
       "comment": "Status message shown after draining one Safari-queued media item on iOS."
+    },
+    "iOS::Folder": {
+      "id": "iOS::Folder",
+      "kind": "string",
+      "source": "Folder",
+      "source_hash": "bdc925ee15ea9f10",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Folder"
+    },
+    "iOS::Folder Store": {
+      "id": "iOS::Folder Store",
+      "kind": "string",
+      "source": "Folder Store",
+      "source_hash": "dea2912a6df533e4",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Folder Store"
+    },
+    "iOS::Folder permission expired or the folder is unavailable.": {
+      "id": "iOS::Folder permission expired or the folder is unavailable.",
+      "kind": "string",
+      "source": "Folder permission expired or the folder is unavailable.",
+      "source_hash": "71b20d17a106d4a2",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Folder permission expired or the folder is unavailable."
     },
     "iOS::Folder “%@” Needs Reconnection": {
       "id": "iOS::Folder “%@” Needs Reconnection",
@@ -45,6 +247,125 @@
       "native_key": "Like Button",
       "comment": "Navigation title of the iOS store browser."
     },
+    "iOS::Loading folder…": {
+      "id": "iOS::Loading folder…",
+      "kind": "string",
+      "source": "Loading folder…",
+      "source_hash": "17c1e7509afb8efa",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Loading folder…"
+    },
+    "iOS::Moved item to Trash": {
+      "id": "iOS::Moved item to Trash",
+      "kind": "string",
+      "source": "Moved item to Trash",
+      "source_hash": "5a908584d5a2e6fc",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Moved item to Trash"
+    },
+    "iOS::No Matching Items": {
+      "id": "iOS::No Matching Items",
+      "kind": "string",
+      "source": "No Matching Items",
+      "source_hash": "8bde246f688b37a6",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "No Matching Items"
+    },
+    "iOS::No Saved Items": {
+      "id": "iOS::No Saved Items",
+      "kind": "string",
+      "source": "No Saved Items",
+      "source_hash": "22af5474a77c3472",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "No Saved Items"
+    },
+    "iOS::No reaction folders were found in %@.": {
+      "id": "iOS::No reaction folders were found in %@.",
+      "kind": "string",
+      "source": "No reaction folders were found in %@.",
+      "source_hash": "445339e67261e93e",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "No reaction folders were found in %@."
+    },
+    "iOS::No supported content was found in this share.": {
+      "id": "iOS::No supported content was found in this share.",
+      "kind": "string",
+      "source": "No supported content was found in this share.",
+      "source_hash": "2a239802eb849def",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "No supported content was found in this share."
+    },
+    "iOS::Nothing could be saved from that input.": {
+      "id": "iOS::Nothing could be saved from that input.",
+      "kind": "string",
+      "source": "Nothing could be saved from that input.",
+      "source_hash": "aff5536cf7b45c4a",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Nothing could be saved from that input."
+    },
+    "iOS::On this device": {
+      "id": "iOS::On this device",
+      "kind": "string",
+      "source": "On this device",
+      "source_hash": "c78c1490c28d21c9",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "On this device"
+    },
+    "iOS::Open": {
+      "id": "iOS::Open",
+      "kind": "string",
+      "source": "Open",
+      "source_hash": "1e05393228f1b4d7",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Open"
+    },
+    "iOS::Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.": {
+      "id": "iOS::Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.",
+      "kind": "string",
+      "source": "Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.",
+      "source_hash": "e97bf51fde1b1dc9",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari."
+    },
+    "iOS::Preparing shared content…": {
+      "id": "iOS::Preparing shared content…",
+      "kind": "string",
+      "source": "Preparing shared content…",
+      "source_hash": "9662e442d4af30e0",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Preparing shared content…"
+    },
+    "iOS::Reaction": {
+      "id": "iOS::Reaction",
+      "kind": "string",
+      "source": "Reaction",
+      "source_hash": "e3fbd6b0c4951cc7",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Reaction"
+    },
+    "iOS::Reactions": {
+      "id": "iOS::Reactions",
+      "kind": "string",
+      "source": "Reactions",
+      "source_hash": "29131dc51ac7f005",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Reactions"
+    },
     "iOS::Reconnect Folder…": {
       "id": "iOS::Reconnect Folder…",
       "kind": "string",
@@ -54,6 +375,42 @@
       "table": "iOS",
       "native_key": "Reconnect Folder…",
       "comment": "Primary recovery button prompting the user to re-select their archive folder."
+    },
+    "iOS::Reconnect saved archive folder": {
+      "id": "iOS::Reconnect saved archive folder",
+      "kind": "string",
+      "source": "Reconnect saved archive folder",
+      "source_hash": "467de704ecbaf7e0",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Reconnect saved archive folder"
+    },
+    "iOS::Reconnect your folder in Universal Like Button to save.": {
+      "id": "iOS::Reconnect your folder in Universal Like Button to save.",
+      "kind": "string",
+      "source": "Reconnect your folder in Universal Like Button to save.",
+      "source_hash": "d26ee268bafbe5aa",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Reconnect your folder in Universal Like Button to save."
+    },
+    "iOS::Safari Web Extension": {
+      "id": "iOS::Safari Web Extension",
+      "kind": "string",
+      "source": "Safari Web Extension",
+      "source_hash": "7342b46919a76070",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Safari Web Extension"
+    },
+    "iOS::Save": {
+      "id": "iOS::Save",
+      "kind": "string",
+      "source": "Save",
+      "source_hash": "c9b1e9e7c38d6e28",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Save"
     },
     "iOS::Save Item": {
       "id": "iOS::Save Item",
@@ -65,6 +422,112 @@
       "native_key": "Save Item",
       "comment": "Toolbar button opening the quick save sheet on iOS."
     },
+    "iOS::Save to %@": {
+      "id": "iOS::Save to %@",
+      "kind": "string",
+      "source": "Save to %@",
+      "source_hash": "fc259dd21fd49150",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Save to %@"
+    },
+    "iOS::Save to Like Button": {
+      "id": "iOS::Save to Like Button",
+      "kind": "string",
+      "source": "Save to Like Button",
+      "source_hash": "4f005815c7b70e26",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Save to Like Button"
+    },
+    "iOS::Saved %lld items to %@": {
+      "id": "iOS::Saved %lld items to %@",
+      "kind": "string",
+      "source": "Saved %lld items to %@",
+      "source_hash": "3978b536d3ebe36a",
+      "placeholders": [
+        "%1:int",
+        "%2:str"
+      ],
+      "table": "iOS",
+      "native_key": "Saved %lld items to %@"
+    },
+    "iOS::Saved %lld items to %@; %lld failed.": {
+      "id": "iOS::Saved %lld items to %@; %lld failed.",
+      "kind": "string",
+      "source": "Saved %lld items to %@; %lld failed.",
+      "source_hash": "8cb6b4c1f2cfa96d",
+      "placeholders": [
+        "%1:int",
+        "%2:str",
+        "%3:int"
+      ],
+      "table": "iOS",
+      "native_key": "Saved %lld items to %@; %lld failed."
+    },
+    "iOS::Saved %lld of %lld items to %@. %lld could not be saved (%@).": {
+      "id": "iOS::Saved %lld of %lld items to %@. %lld could not be saved (%@).",
+      "kind": "string",
+      "source": "Saved %lld of %lld items to %@. %lld could not be saved (%@).",
+      "source_hash": "1e01dd37f16f5a8e",
+      "placeholders": [
+        "%1:int",
+        "%2:int",
+        "%3:str",
+        "%4:int",
+        "%5:str"
+      ],
+      "table": "iOS",
+      "native_key": "Saved %lld of %lld items to %@. %lld could not be saved (%@)."
+    },
+    "iOS::Saved %lld of %lld items to %@. %lld could not be saved.": {
+      "id": "iOS::Saved %lld of %lld items to %@. %lld could not be saved.",
+      "kind": "string",
+      "source": "Saved %lld of %lld items to %@. %lld could not be saved.",
+      "source_hash": "1003cb3313451653",
+      "placeholders": [
+        "%1:int",
+        "%2:int",
+        "%3:str",
+        "%4:int"
+      ],
+      "table": "iOS",
+      "native_key": "Saved %lld of %lld items to %@. %lld could not be saved."
+    },
+    "iOS::Saved 1 item to %@; %lld failed.": {
+      "id": "iOS::Saved 1 item to %@; %lld failed.",
+      "kind": "string",
+      "source": "Saved 1 item to %@; %lld failed.",
+      "source_hash": "f4ae3a25997e5d53",
+      "placeholders": [
+        "%1:str",
+        "%2:int"
+      ],
+      "table": "iOS",
+      "native_key": "Saved 1 item to %@; %lld failed."
+    },
+    "iOS::Saved Items": {
+      "id": "iOS::Saved Items",
+      "kind": "string",
+      "source": "Saved Items",
+      "source_hash": "d14b302d58ccc9a0",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Saved Items"
+    },
+    "iOS::Saved to %@": {
+      "id": "iOS::Saved to %@",
+      "kind": "string",
+      "source": "Saved to %@",
+      "source_hash": "1d57824abb404b9a",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Saved to %@"
+    },
     "iOS::Search saved items": {
       "id": "iOS::Search saved items",
       "kind": "string",
@@ -75,6 +538,105 @@
       "native_key": "Search saved items",
       "comment": "Search field prompt in the iOS store browser."
     },
+    "iOS::Setup": {
+      "id": "iOS::Setup",
+      "kind": "string",
+      "source": "Setup",
+      "source_hash": "6a2d9c9f832a2551",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Setup"
+    },
+    "iOS::Share": {
+      "id": "iOS::Share",
+      "kind": "string",
+      "source": "Share",
+      "source_hash": "3bb953a6a66d008d",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Share"
+    },
+    "iOS::Share Sheet": {
+      "id": "iOS::Share Sheet",
+      "kind": "string",
+      "source": "Share Sheet",
+      "source_hash": "e1a152edec205b12",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Share Sheet"
+    },
+    "iOS::Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.": {
+      "id": "iOS::Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.",
+      "kind": "string",
+      "source": "Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.",
+      "source_hash": "abd08770d58df34a",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders."
+    },
+    "iOS::Shared image": {
+      "id": "iOS::Shared image",
+      "kind": "string",
+      "source": "Shared image",
+      "source_hash": "6fc62501bd70494e",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Shared image"
+    },
+    "iOS::Switch to on-device archive folder": {
+      "id": "iOS::Switch to on-device archive folder",
+      "kind": "string",
+      "source": "Switch to on-device archive folder",
+      "source_hash": "d66e3c2a051d3e07",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Switch to on-device archive folder"
+    },
+    "iOS::Switched to on-device folder": {
+      "id": "iOS::Switched to on-device folder",
+      "kind": "string",
+      "source": "Switched to on-device folder",
+      "source_hash": "2bcf01a3ce7f39c3",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Switched to on-device folder"
+    },
+    "iOS::Title (optional)": {
+      "id": "iOS::Title (optional)",
+      "kind": "string",
+      "source": "Title (optional)",
+      "source_hash": "77bd11fd2ab396c7",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Title (optional)"
+    },
+    "iOS::Trash": {
+      "id": "iOS::Trash",
+      "kind": "string",
+      "source": "Trash",
+      "source_hash": "bcb50561e1b7c0bc",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Trash"
+    },
+    "iOS::Try a different search term or reaction filter.": {
+      "id": "iOS::Try a different search term or reaction filter.",
+      "kind": "string",
+      "source": "Try a different search term or reaction filter.",
+      "source_hash": "94d49e0c91306c57",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Try a different search term or reaction filter."
+    },
+    "iOS::URL or text": {
+      "id": "iOS::URL or text",
+      "kind": "string",
+      "source": "URL or text",
+      "source_hash": "71473ed51e18a2ed",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "URL or text"
+    },
     "iOS::Use On-Device Folder": {
       "id": "iOS::Use On-Device Folder",
       "kind": "string",
@@ -84,6 +646,35 @@
       "table": "iOS",
       "native_key": "Use On-Device Folder",
       "comment": "Destructive recovery button switching away from an unreachable bookmark to the local app container."
+    },
+    "iOS::Use the Share Sheet, Safari Web Extension, or + to save into this folder.": {
+      "id": "iOS::Use the Share Sheet, Safari Web Extension, or + to save into this folder.",
+      "kind": "string",
+      "source": "Use the Share Sheet, Safari Web Extension, or + to save into this folder.",
+      "source_hash": "28b567bcaea42e4d",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "Use the Share Sheet, Safari Web Extension, or + to save into this folder."
+    },
+    "iOS::Using %@": {
+      "id": "iOS::Using %@",
+      "kind": "string",
+      "source": "Using %@",
+      "source_hash": "45e30f9ad31bfd3e",
+      "placeholders": [
+        "%1:str"
+      ],
+      "table": "iOS",
+      "native_key": "Using %@"
+    },
+    "iOS::iCloud Drive folder": {
+      "id": "iOS::iCloud Drive folder",
+      "kind": "string",
+      "source": "iCloud Drive folder",
+      "source_hash": "f816aaa3db5acbfd",
+      "placeholders": [],
+      "table": "iOS",
+      "native_key": "iCloud Drive folder"
     }
   }
 }

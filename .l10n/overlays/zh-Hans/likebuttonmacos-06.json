@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Last applied setup": {
+    "value": "上次应用的设置",
+    "source_hash": "47f23dfcf6d78867"
+  },
+  "LikeButtonMacOS::Last applied setup · %@": {
+    "value": "上次应用的设置 · %@",
+    "source_hash": "57b00e021eae72e7"
+  },
+  "LikeButtonMacOS::Latest": {
+    "value": "最新",
+    "source_hash": "6336cf343e1ada78"
+  },
+  "LikeButtonMacOS::Layout": {
+    "value": "布局",
+    "source_hash": "1c1fd314eafa32bd"
+  },
+  "LikeButtonMacOS::Left Arrow": {
+    "value": "左箭头",
+    "source_hash": "f7bf7888f7af6543"
+  },
+  "LikeButtonMacOS::License": {
+    "value": "许可证",
+    "source_hash": "fe8664c8a9a1af14"
+  },
+  "LikeButtonMacOS::License key": {
+    "value": "许可证密钥",
+    "source_hash": "9645cae98bc8472a"
+  },
+  "LikeButtonMacOS::License keys are not used in this build.": {
+    "value": "此版本不使用许可证密钥。",
+    "source_hash": "b7e1ee23d424d23e"
+  },
+  "LikeButtonMacOS::Light": {
+    "value": "浅色",
+    "source_hash": "4dd41abaea19719d"
+  },
+  "LikeButtonMacOS::Like and Love": {
+    "value": "喜欢与喜爱",
+    "source_hash": "1671a612fdefe1ee"
+  },
+  "LikeButtonMacOS::Likes": {
+    "value": "点赞",
+    "source_hash": "93106de9e6199339"
+  },
+  "LikeButtonMacOS::Link": {
+    "value": "链接",
+    "source_hash": "0b125f84cd347f5d"
+  },
+  "LikeButtonMacOS::Link Card": {
+    "value": "链接卡片",
+    "source_hash": "c1413c4e9d2627b9"
+  },
+  "LikeButtonMacOS::Link Fallback": {
+    "value": "链接后备",
+    "source_hash": "cfe7e69f0816c0c7"
+  },
+  "LikeButtonMacOS::Link Only": {
+    "value": "仅链接",
+    "source_hash": "2f5d899551efec0f"
+  },
+  "LikeButtonMacOS::Link with repository title and description only (repository is not cloned).": {
+    "value": "仅包含仓库标题和说明的链接（不会克隆仓库）。",
+    "source_hash": "9d9d94ed56f638e9"
+  },
+  "LikeButtonMacOS::Link with video title and address only (video file is not downloaded).": {
+    "value": "仅包含视频标题和地址的链接（不会下载视频文件）。",
+    "source_hash": "0ae81e0ec8be602b"
+  },
+  "LikeButtonMacOS::Linked Page Text": {
+    "value": "链接页面文本",
+    "source_hash": "97ca84caf858c96d"
+  },
+  "LikeButtonMacOS::Linked page": {
+    "value": "链接的页面",
+    "source_hash": "6acf7d5f635c8412"
+  },
+  "LikeButtonMacOS::Links": {
+    "value": "链接",
+    "source_hash": "cbaca615dd2e6705"
+  },
+  "LikeButtonMacOS::Links & Documents": {
+    "value": "链接与文档",
+    "source_hash": "8e3b19b87e103d8e"
+  },
+  "LikeButtonMacOS::List": {
+    "value": "列表",
+    "source_hash": "583928a2f2f737cf"
+  },
+  "LikeButtonMacOS::List, sorted by %@": {
+    "value": "列表，按 %@ 排序",
+    "source_hash": "dd75b7853cb43c54"
+  },
+  "LikeButtonMacOS::Loading History…": {
+    "value": "正在加载历史记录…",
+    "source_hash": "c96f8ecfdc4cd922"
+  },
+  "LikeButtonMacOS::Loading reaction counts…": {
+    "value": "正在加载反应计数…",
+    "source_hash": "f899db79d5194a3a"
+  },
+  "LikeButtonMacOS::Loading…": {
+    "value": "正在加载…",
+    "source_hash": "cb04bb6b73607015"
+  },
+  "LikeButtonMacOS::Local Image": {
+    "value": "本地图片",
+    "source_hash": "7f2f54e71ac859d1"
+  },
+  "LikeButtonMacOS::Local Images + Text": {
+    "value": "本地图片 + 文本",
+    "source_hash": "7c257bd7d4dea4f3"
+  },
+  "LikeButtonMacOS::Local Media + Text": {
+    "value": "本地媒体 + 文本",
+    "source_hash": "aeebbf68aaf2478b"
+  },
+  "LikeButtonMacOS::Local Only": {
+    "value": "仅本地",
+    "source_hash": "21d50d6e7a8ff50d"
+  },
+  "LikeButtonMacOS::Logical Projections": {
+    "value": "逻辑投影",
+    "source_hash": "9c4c0f9cfa47158f"
+  },
+  "LikeButtonMacOS::Lowest Price": {
+    "value": "最低价格",
+    "source_hash": "b398b4e172275197"
+  },
+  "LikeButtonMacOS::Maintenance": {
+    "value": "维护",
+    "source_hash": "ae5b2252c81c378e"
+  },
+  "LikeButtonMacOS::Make Archive-Only Bucket": {
+    "value": "设为仅归档分桶",
+    "source_hash": "c332f3c8ab08c3c5"
+  },
+  "LikeButtonMacOS::Manage…": {
+    "value": "管理…",
+    "source_hash": "19afbe0b807894fd"
+  },
+  "LikeButtonMacOS::Markdown": {
+    "value": "Markdown 格式",
+    "source_hash": "3c0a913d47232416"
+  },
+  "LikeButtonMacOS::Markdown & Obsidian Export": {
+    "value": "Markdown 与 Obsidian 导出",
+    "source_hash": "22607004790129fc"
+  },
+  "LikeButtonMacOS::Markdown Export": {
+    "value": "Markdown 导出",
+    "source_hash": "6d103fea613cd075"
+  },
+  "LikeButtonMacOS::Markdown and Obsidian export, on-device OCR search, and opt-in saved link search unlock with a Pro license in Settings → General.": {
+    "value": "在“设置”→“通用”中获取 Pro 许可证，即可解锁 Markdown 与 Obsidian 导出、设备端 OCR 搜索，以及可选择开启的已保存链接搜索。",
+    "source_hash": "c11619a34215633f"
+  },
+  "LikeButtonMacOS::Matched in %@": {
+    "value": "匹配于 %@",
+    "source_hash": "a3eed0d9900cab8a"
+  },
+  "LikeButtonMacOS::Maximum Price": {
+    "value": "最高价格",
+    "source_hash": "a6e13d32ea27cd6a"
+  },
+  "LikeButtonMacOS::Maximum folder depth: %lld": {
+    "value": "最大文件夹深度：%lld",
+    "source_hash": "0fb7298cc021de60"
+  },
+  "LikeButtonMacOS::Media": {
+    "value": "媒体",
+    "source_hash": "6290ded5f0f4187e"
+  },
+  "LikeButtonMacOS::Media could not be downloaded.": {
+    "value": "无法下载媒体。",
+    "source_hash": "5112b7248954f7c6"
+  },
+  "LikeButtonMacOS::Media files": {
+    "value": "媒体文件",
+    "source_hash": "d88b0eca0826e751"
+  },
+  "LikeButtonMacOS::Media, Links & Selection": {
+    "value": "媒体、链接与选择",
+    "source_hash": "52b045885764c23b"
+  },
+  "LikeButtonMacOS::Message %@": {
+    "value": "消息 %@",
+    "source_hash": "892c64d15d0968b5"
+  },
+  "LikeButtonMacOS::Message transcript, local copies of attachments, or canonical message link.": {
+    "value": "消息记录、附件本地副本或规范消息链接。",
+    "source_hash": "9db3171aa3166cda"
+  },
+  "LikeButtonMacOS::Minimum Width": {
+    "value": "最小宽度",
+    "source_hash": "267324f1dfbbf10b"
+  },
+  "LikeButtonMacOS::Mint": {
+    "value": "薄荷绿",
+    "source_hash": "d8d80f8beb1adaa4"
+  },
+  "LikeButtonMacOS::Month": {
+    "value": "月",
+    "source_hash": "d97c507a7927799c"
+  },
+  "LikeButtonMacOS::More options for %@": {
+    "value": "%@ 的更多选项",
+    "source_hash": "0f49f8d90a173e49"
+  },
+  "LikeButtonMacOS::More…": {
+    "value": "更多…",
+    "source_hash": "a9da26e968b0f9a6"
+  },
+  "LikeButtonMacOS::Most buttons have a Like or a Love. Yours does not have to. %@": {
+    "value": "大多数按钮都有“喜欢”或“喜爱”。你的不必如此。%@",
+    "source_hash": "8b8ef880b92bb147"
+  },
+  "LikeButtonMacOS::Mount mode": {
+    "value": "挂载模式",
+    "source_hash": "d978e35526ab9c86"
+  },
+  "LikeButtonMacOS::Move %lld Copies to Trash": {
+    "value": "将 %lld 个副本移到废纸篓",
+    "source_hash": "57941efa7246da15"
+  },
+  "LikeButtonMacOS::Move %lld Files to Trash": {
+    "value": "将 %lld 个文件移到废纸篓",
+    "source_hash": "85a470c31c1713c0"
+  },
+  "LikeButtonMacOS::Move %lld Items to %@": {
+    "value": "将 %lld 个项目移到 %@",
+    "source_hash": "98dc02fbae326f13"
+  },
+  "LikeButtonMacOS::Move 1 Copy to Trash": {
+    "value": "将 1 个副本移到废纸篓",
+    "source_hash": "867135cca8f178fd"
+  },
+  "LikeButtonMacOS::Move 1 Item to %@": {
+    "value": "将 1 个项目移到 %@",
+    "source_hash": "f1a5c6d3e4bd2ef7"
+  },
+  "LikeButtonMacOS::Move Down": {
+    "value": "下移",
+    "source_hash": "5749a420f173dcf3"
+  },
+  "LikeButtonMacOS::Move Folder to the Trash": {
+    "value": "将文件夹移到废纸篓",
+    "source_hash": "b2c76fadb6c3418a"
+  },
+  "LikeButtonMacOS::Move Items": {
+    "value": "移动项目",
+    "source_hash": "2de74c6faa40363c"
+  },
+  "LikeButtonMacOS::Move To": {
+    "value": "移到",
+    "source_hash": "64969550d90e155e"
+  },
+  "LikeButtonMacOS::Move Up": {
+    "value": "上移",
+    "source_hash": "7907d296fe8a6ae4"
+  },
+  "LikeButtonMacOS::Move its items to another reaction first, or move the folder with its items to the Trash, from where they can be put back.": {
+    "value": "请先将其中的项目移到其他反应，或将文件夹及其项目一起移到废纸篓，之后可从中恢复。",
+    "source_hash": "8a03f6b3c352a0c6"
+  },
+  "LikeButtonMacOS::Move selected items to any reaction or archive bucket (Command-Shift-M)": {
+    "value": "将所选项目移到任意反应或归档分桶（Command-Shift-M）",
+    "source_hash": "2849ed1daac176a0"
+  },
+  "LikeButtonMacOS::Move to %@": {
+    "value": "移到 %@",
+    "source_hash": "dabe945bf3113426"
+  },
+  "LikeButtonMacOS::Move to %@ and go on (%lld)": {
+    "value": "移到 %@ 并继续（%lld）",
+    "source_hash": "03135fb5e44b813f"
+  },
+  "LikeButtonMacOS::Move to %@, archive-only bucket": {
+    "value": "移到 %@（仅归档分桶）",
+    "source_hash": "3dc00694d27987c5"
+  },
+  "LikeButtonMacOS::Move to %@, shortcut %lld": {
+    "value": "移到 %@，快捷键 %lld",
+    "source_hash": "b9bc09e7cbbea04a"
+  },
+  "LikeButtonMacOS::Move to Trash": {
+    "value": "移到废纸篓",
+    "source_hash": "528a54dcb3f4e02e"
+  },
+  "LikeButtonMacOS::Move to Trash (Delete)": {
+    "value": "移到废纸篓（删除）",
+    "source_hash": "df91d1842822a87a"
+  },
+  "LikeButtonMacOS::Move your items to “%@”?": {
+    "value": "要将你的项目移到“%@”吗？",
+    "source_hash": "92ca77e2f80308e9"
+  },
+  "LikeButtonMacOS::Moved %@ to %@.": {
+    "value": "已将 %@ 移到 %@。",
+    "source_hash": "239c979752431736"
+  },
+  "LikeButtonMacOS::Moved or removed": {
+    "value": "已移动或移除",
+    "source_hash": "c5d61ae4540a72d8"
+  },
+  "LikeButtonMacOS::Moved reviewed item to %@.": {
+    "value": "已将审核的项目移到 %@。",
+    "source_hash": "ad8b5f7b4536d405"
+  },
+  "LikeButtonMacOS::Moving your items…": {
+    "value": "正在移动你的项目…",
+    "source_hash": "70f671e4c644ee66"
+  },
+  "LikeButtonMacOS::Multiple matching copies (%lld)": {
+    "value": "多个匹配副本（%lld）",
+    "source_hash": "165ae7444a2246c5"
+  },
+  "LikeButtonMacOS::Name": {
+    "value": "名称",
+    "source_hash": "a0cdc805b9efe6e9"
+  },
+  "LikeButtonMacOS::Name (e.g. Design Inspo)": {
+    "value": "名称（例如 Design Inspo）",
+    "source_hash": "b177d0783d214d8e"
+  },
+  "LikeButtonMacOS::Near duplicate": {
+    "value": "近似重复项",
+    "source_hash": "a952123841b62f33"
+  },
+  "LikeButtonMacOS::New Archive Bucket": {
+    "value": "新建归档分桶",
+    "source_hash": "25fdeded76242273"
+  },
+  "LikeButtonMacOS::New Archive-Only Bucket": {
+    "value": "新建仅归档分桶",
+    "source_hash": "194eb0e9bd67ba4a"
+  },
+  "LikeButtonMacOS::New Discord webhook URL": {
+    "value": "新建 Discord webhook URL",
+    "source_hash": "511067d1f9e784b5"
+  },
+  "LikeButtonMacOS::New Reaction": {
+    "value": "新建反应",
+    "source_hash": "18613fb651873e4f"
+  },
+  "LikeButtonMacOS::New Smart Search": {
+    "value": "新建智能搜索",
+    "source_hash": "c9550b6aa5fa804e"
+  },
+  "LikeButtonMacOS::New Smart Search…": {
+    "value": "新建智能搜索…",
+    "source_hash": "f1b0146caf203920"
+  },
+  "LikeButtonMacOS::New saves: %@": {
+    "value": "新保存的项目：%@",
+    "source_hash": "ff492ee317f6907a"
+  },
+  "LikeButtonMacOS::Newest": {
+    "value": "最新",
+    "source_hash": "b0584c9d21797169"
+  },
+  "LikeButtonMacOS::Newest First": {
+    "value": "最新优先",
+    "source_hash": "f87dd7d819560110"
+  },
+  "LikeButtonMacOS::Next File": {
+    "value": "下一个文件",
+    "source_hash": "b9e2eb612ba9c014"
+  },
+  "LikeButtonMacOS::Next Item": {
+    "value": "下一个项目",
+    "source_hash": "827f5524f7787a00"
+  },
+  "LikeButtonMacOS::No Application Recorded": {
+    "value": "未记录应用",
+    "source_hash": "a2201757248b3173"
+  },
+  "LikeButtonMacOS::No Discord webhooks configured yet.": {
+    "value": "尚未配置 Discord webhook。",
+    "source_hash": "c4a621bd02ddf146"
+  },
+  "LikeButtonMacOS::No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.": {
+    "value": "尚未配置 Discord webhook。在下方添加频道或线程 webhook，即可从历史和审核中手动发送，或启用可选的拖放发送反应绑定。",
+    "source_hash": "d3f5ccdd851e4c42"
+  },
+  "LikeButtonMacOS::No Duplicates Remaining": {
+    "value": "没有剩余的重复项",
+    "source_hash": "a41cdbb9b0e73cb8"
+  },
+  "LikeButtonMacOS::No Emoji": {
+    "value": "无表情符号",
+    "source_hash": "be2f72ab75feb562"
+  },
+  "LikeButtonMacOS::No Matching Images": {
+    "value": "没有匹配的图片",
+    "source_hash": "8d3c199d06de7bf8"
+  },
+  "LikeButtonMacOS::No Matching Items": {
+    "value": "没有匹配的项目",
+    "source_hash": "8bde246f688b37a6"
+  },
+  "LikeButtonMacOS::No Named Vaults Yet": {
+    "value": "尚无命名保管库",
+    "source_hash": "6bedbde62e042cf3"
+  },
+  "LikeButtonMacOS::No Saved Products": {
+    "value": "没有已保存的商品",
+    "source_hash": "70c7e77f1872b810"
+  },
+  "LikeButtonMacOS::No Search Results": {
+    "value": "没有搜索结果",
+    "source_hash": "0cd45df49825e1be"
+  },
+  "LikeButtonMacOS::No Selection": {
+    "value": "未选择",
+    "source_hash": "94c8643c73dc0014"
+  },
+  "LikeButtonMacOS::No Web Address": {
+    "value": "无网址",
+    "source_hash": "e2a59eab804a840c"
+  },
+  "LikeButtonMacOS::No built-in reaction matches that search. You can create a custom reaction in Settings → Reactions.": {
+    "value": "没有内置反应与该搜索匹配。你可以在“设置”→“反应”中创建自定义反应。",
+    "source_hash": "adf3c363052007a5"
+  },
+  "LikeButtonMacOS::No extension has contacted the app yet.": {
+    "value": "还没有扩展联系过此应用。",
+    "source_hash": "5242bf3d951f23c9"
+  },
+  "LikeButtonMacOS::No external libraries mounted": {
+    "value": "未挂载外部资料库",
+    "source_hash": "fc4b953ad321e67b"
+  },
+  "LikeButtonMacOS::No file chosen": {
+    "value": "未选择文件",
+    "source_hash": "0d92ca428ac3ad72"
+  },
+  "LikeButtonMacOS::No folder chosen": {
+    "value": "未选择文件夹",
+    "source_hash": "273901061c80dec1"
+  },
+  "LikeButtonMacOS::No folder selected": {
+    "value": "未选择文件夹",
+    "source_hash": "b093532e2c8bb45f"
+  },
+  "LikeButtonMacOS::No images yet": {
+    "value": "还没有图片",
+    "source_hash": "5546f29fd11c995a"
+  },
+  "LikeButtonMacOS::No incomplete saves": {
+    "value": "没有未完成的保存",
+    "source_hash": "e4b7d942ac9bd98d"
+  },
+  "LikeButtonMacOS::No indexed images match the active visual filters.": {
+    "value": "没有索引图片与当前视觉筛选条件匹配。",
+    "source_hash": "1654dfb324ca057d"
+  },
+  "LikeButtonMacOS::No indexed items match the active entity filter.": {
+    "value": "没有索引项目与当前实体筛选条件匹配。",
+    "source_hash": "5fab554263790d48"
+  },
+  "LikeButtonMacOS::No items in this section match “%@”.": {
+    "value": "此分区中没有与“%@”匹配的项目。",
+    "source_hash": "3d5173d77f137ab3"
+  },
+  "LikeButtonMacOS::No links yet": {
+    "value": "还没有链接",
+    "source_hash": "1019a33d764b624a"
+  },
+  "LikeButtonMacOS::No local images scanned": {
+    "value": "未扫描本地图片",
+    "source_hash": "e17d95af258e3afe"
+  },
+  "LikeButtonMacOS::No matching items": {
+    "value": "没有匹配的项目",
+    "source_hash": "51f2d52c6e2041ff"
+  },
+  "LikeButtonMacOS::No matching reactions or archive buckets.": {
+    "value": "没有匹配的反应或归档分桶。",
+    "source_hash": "610486b9d74df97c"
+  }
+}

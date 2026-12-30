@@ -1,0 +1,482 @@
+{
+  "LikeButtonMacOS::Saved Search": {
+    "value": "已儲存的搜尋",
+    "source_hash": "6502d3325d1af4b3"
+  },
+  "LikeButtonMacOS::Saved This Week": {
+    "value": "本週已儲存",
+    "source_hash": "69ecb4715bd8e936"
+  },
+  "LikeButtonMacOS::Saved items": {
+    "value": "已儲存的項目",
+    "source_hash": "d676b563175529d9"
+  },
+  "LikeButtonMacOS::Saved links": {
+    "value": "已儲存的連結",
+    "source_hash": "8f94da023021c25e"
+  },
+  "LikeButtonMacOS::Saved locally, but could not send to %@.": {
+    "value": "已儲存在本機，但無法傳送到 %@。",
+    "source_hash": "502b0b062e033f5b"
+  },
+  "LikeButtonMacOS::Saved “%@” to %@/": {
+    "value": "已將「%@」儲存到 %@/",
+    "source_hash": "0a55485ba1d92b1e"
+  },
+  "LikeButtonMacOS::Saves": {
+    "value": "儲存",
+    "source_hash": "e08cb550d388a70c"
+  },
+  "LikeButtonMacOS::Saves from the browser extension, floating button, clipboard, Services, and imports appear here.": {
+    "value": "從瀏覽器擴充功能、浮動按鈕、剪貼簿、服務和匯入的儲存項目會顯示在這裡。",
+    "source_hash": "7e5b0043bfd4bab4"
+  },
+  "LikeButtonMacOS::Saves locally and sends to %@": {
+    "value": "儲存在本機並傳送到 %@",
+    "source_hash": "ce3af41431df3839"
+  },
+  "LikeButtonMacOS::Saves the clipboard": {
+    "value": "儲存剪貼簿",
+    "source_hash": "2bae3aec08a90ec8"
+  },
+  "LikeButtonMacOS::Saving Offline Snapshot…": {
+    "value": "正在儲存離線快照…",
+    "source_hash": "f492916676f65f95"
+  },
+  "LikeButtonMacOS::Saving Snapshot…": {
+    "value": "正在儲存快照…",
+    "source_hash": "a7bd5fd58c7f89da"
+  },
+  "LikeButtonMacOS::Scanning & Privacy Boundaries": {
+    "value": "掃描與隱私權界線",
+    "source_hash": "9cb0699061f651ec"
+  },
+  "LikeButtonMacOS::Scene": {
+    "value": "場景",
+    "source_hash": "ade054104766e83a"
+  },
+  "LikeButtonMacOS::Scene Label": {
+    "value": "場景標籤",
+    "source_hash": "3687cd5d9f74fb8a"
+  },
+  "LikeButtonMacOS::Scene labels appear as images finish indexing.": {
+    "value": "圖片完成索引後，就會出現場景標籤。",
+    "source_hash": "931a94ead286a994"
+  },
+  "LikeButtonMacOS::Scene: %@": {
+    "value": "場景：%@",
+    "source_hash": "c3c39b927574014a"
+  },
+  "LikeButtonMacOS::Scenes": {
+    "value": "場景",
+    "source_hash": "f4a7a3ef65c7d42d"
+  },
+  "LikeButtonMacOS::Search": {
+    "value": "搜尋",
+    "source_hash": "f108aad0c46ab5a6"
+  },
+  "LikeButtonMacOS::Search & Indexing": {
+    "value": "搜尋與索引",
+    "source_hash": "98c749b19d6ec8ba"
+  },
+  "LikeButtonMacOS::Search & Order": {
+    "value": "搜尋與排序",
+    "source_hash": "028068b2525f5016"
+  },
+  "LikeButtonMacOS::Search Match": {
+    "value": "搜尋相符",
+    "source_hash": "7dd19a08d1513f62"
+  },
+  "LikeButtonMacOS::Search Order": {
+    "value": "搜尋順序",
+    "source_hash": "240c5ce1e1f1ade4"
+  },
+  "LikeButtonMacOS::Search all %lld reactions": {
+    "value": "搜尋全部 %lld 個反應",
+    "source_hash": "9c2e573f7da17b6e"
+  },
+  "LikeButtonMacOS::Search icons": {
+    "value": "搜尋圖示",
+    "source_hash": "093050dfc7713b3f"
+  },
+  "LikeButtonMacOS::Search may be incomplete — %@.": {
+    "value": "搜尋結果可能不完整 — %@。",
+    "source_hash": "a15252a6e297d894"
+  },
+  "LikeButtonMacOS::Search order": {
+    "value": "搜尋順序",
+    "source_hash": "1d524e7f8b050d12"
+  },
+  "LikeButtonMacOS::Searching…": {
+    "value": "搜尋中…",
+    "source_hash": "ef8ffede5273f9ff"
+  },
+  "LikeButtonMacOS::Select Copies to Trash": {
+    "value": "選取要移到垃圾桶的副本",
+    "source_hash": "1aef4c8ce00308f1"
+  },
+  "LikeButtonMacOS::Select an item to inspect its details, extracted text, and related saves.": {
+    "value": "選取項目即可查看詳細內容、擷取出的文字和相關的儲存項目。",
+    "source_hash": "9d593cdfcdcbf7aa"
+  },
+  "LikeButtonMacOS::Selected Text": {
+    "value": "選取的文字",
+    "source_hash": "089efc44945b73a0"
+  },
+  "LikeButtonMacOS::Selected subfolders & top-level files": {
+    "value": "選取的子資料夾與頂層檔案",
+    "source_hash": "9189ee133bf9a7e0"
+  },
+  "LikeButtonMacOS::Send": {
+    "value": "傳送",
+    "source_hash": "3fa05f3b226ccaa5"
+  },
+  "LikeButtonMacOS::Send %@ to Discord": {
+    "value": "將 %@ 傳送到 Discord",
+    "source_hash": "78acebb3221fbf45"
+  },
+  "LikeButtonMacOS::Send Selection as Discord Digest…": {
+    "value": "將選取項目以 Discord 摘要傳送…",
+    "source_hash": "1225c19d67823a0d"
+  },
+  "LikeButtonMacOS::Send Test": {
+    "value": "傳送測試",
+    "source_hash": "afda55d0c3e4f38c"
+  },
+  "LikeButtonMacOS::Send sitting digest to Discord…": {
+    "value": "將本次使用摘要傳送到 Discord…",
+    "source_hash": "056136dbe6409f07"
+  },
+  "LikeButtonMacOS::Send to Discord": {
+    "value": "傳送到 Discord",
+    "source_hash": "7c387ff6d2f6fcec"
+  },
+  "LikeButtonMacOS::Send to Discord…": {
+    "value": "傳送到 Discord…",
+    "source_hash": "5103f0527879c67f"
+  },
+  "LikeButtonMacOS::Send to Discord… (Shift-Command-D)": {
+    "value": "傳送到 Discord…（Shift-Command-D）",
+    "source_hash": "7892b1ee0b50efd6"
+  },
+  "LikeButtonMacOS::Sending the first %lld of %lld selected items. Saved-source metadata is stripped from uploaded PNG/JPEG images.": {
+    "value": "正在傳送前 %lld 個項目（共選取 %lld 個）。上傳的 PNG/JPEG 圖片會移除儲存來源的中繼資料。",
+    "source_hash": "779e1f115fd0a5df"
+  },
+  "LikeButtonMacOS::Sending to %@…": {
+    "value": "正在傳送到 %@…",
+    "source_hash": "ee4da3df0e025b65"
+  },
+  "LikeButtonMacOS::Server (optional)": {
+    "value": "伺服器（選填）",
+    "source_hash": "5b009f6f002fae3b"
+  },
+  "LikeButtonMacOS::Server label (optional)": {
+    "value": "伺服器標籤（選填）",
+    "source_hash": "950bbfbf8f4b73c2"
+  },
+  "LikeButtonMacOS::Services": {
+    "value": "服務",
+    "source_hash": "800470374047ccf1"
+  },
+  "LikeButtonMacOS::Session": {
+    "value": "工作階段",
+    "source_hash": "f0b84b2db23b631c"
+  },
+  "LikeButtonMacOS::Set as Keeper": {
+    "value": "設為保留項目",
+    "source_hash": "f403062dedf0f47c"
+  },
+  "LikeButtonMacOS::Settings…": {
+    "value": "設定…",
+    "source_hash": "461a154794e01cff"
+  },
+  "LikeButtonMacOS::Setup": {
+    "value": "初始設定",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "LikeButtonMacOS::Setup offered from a link: %@": {
+    "value": "從連結提供的初始設定：%@",
+    "source_hash": "4344229c8691773d"
+  },
+  "LikeButtonMacOS::Setup options": {
+    "value": "初始設定選項",
+    "source_hash": "feafd9daa2ccf61f"
+  },
+  "LikeButtonMacOS::Share Disk Blocks": {
+    "value": "共用磁碟區塊",
+    "source_hash": "7cdf58af2ca67168"
+  },
+  "LikeButtonMacOS::Shared disk blocks across %lld duplicate files in this cluster (%@ reclaimed).": {
+    "value": "此群組中有 %lld 個重複檔案共用磁碟區塊（已回收 %@）。",
+    "source_hash": "6a0e37619a1b00cc"
+  },
+  "LikeButtonMacOS::Shared disk blocks across 1 duplicate file in this cluster (%@ reclaimed).": {
+    "value": "此群組中有 1 個重複檔案共用磁碟區塊（已回收 %@）。",
+    "source_hash": "3b8aa654ae8286ba"
+  },
+  "LikeButtonMacOS::Shopping & Wishlists": {
+    "value": "購物與願望清單",
+    "source_hash": "35c9da63ef209cf7"
+  },
+  "LikeButtonMacOS::Show": {
+    "value": "顯示",
+    "source_hash": "5dd157f8ea8fecb4"
+  },
+  "LikeButtonMacOS::Show %@ in Finder": {
+    "value": "在 Finder 中顯示 %@",
+    "source_hash": "ae2c2db3f5313427"
+  },
+  "LikeButtonMacOS::Show %@ in History": {
+    "value": "在歷史記錄中顯示 %@",
+    "source_hash": "af8070c6cd5bab58"
+  },
+  "LikeButtonMacOS::Show All %lld": {
+    "value": "顯示全部 %lld",
+    "source_hash": "c8d60a28a38371a4"
+  },
+  "LikeButtonMacOS::Show All Items": {
+    "value": "顯示全部項目",
+    "source_hash": "1164252125573765"
+  },
+  "LikeButtonMacOS::Show Button": {
+    "value": "顯示按鈕",
+    "source_hash": "c58b243e43c388eb"
+  },
+  "LikeButtonMacOS::Show Capture Activity": {
+    "value": "顯示擷取活動",
+    "source_hash": "d9bf15237cb12ba7"
+  },
+  "LikeButtonMacOS::Show Capture Activity (%lld retrying)": {
+    "value": "顯示擷取活動（%lld 個重試中）",
+    "source_hash": "97e468b23264680b"
+  },
+  "LikeButtonMacOS::Show Card": {
+    "value": "顯示卡片",
+    "source_hash": "a3815ccca3f9734e"
+  },
+  "LikeButtonMacOS::Show Extracted Page Text": {
+    "value": "顯示擷取的頁面文字",
+    "source_hash": "ca6d7d1870db8d0c"
+  },
+  "LikeButtonMacOS::Show Fewer": {
+    "value": "顯示較少",
+    "source_hash": "4817e400b153506f"
+  },
+  "LikeButtonMacOS::Show History": {
+    "value": "顯示歷史記錄",
+    "source_hash": "b9e87479b9a1049f"
+  },
+  "LikeButtonMacOS::Show Inspector (Command-I)": {
+    "value": "顯示檢視器（Command-I）",
+    "source_hash": "33af2bb0008c30a0"
+  },
+  "LikeButtonMacOS::Show Offline Copy": {
+    "value": "顯示離線副本",
+    "source_hash": "40b022f1f21c6737"
+  },
+  "LikeButtonMacOS::Show Offline Snapshot": {
+    "value": "顯示離線快照",
+    "source_hash": "54fa1a30a7681bcf"
+  },
+  "LikeButtonMacOS::Show in Finder": {
+    "value": "在 Finder 中顯示",
+    "source_hash": "09956f761173aa74"
+  },
+  "LikeButtonMacOS::Show items in": {
+    "value": "顯示項目於",
+    "source_hash": "e14432d7b7f317f1"
+  },
+  "LikeButtonMacOS::Show on": {
+    "value": "顯示於",
+    "source_hash": "536aca752ebf183b"
+  },
+  "LikeButtonMacOS::Show reactions as": {
+    "value": "將反應顯示為",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "LikeButtonMacOS::Showing bounded inert preview · Copy copies extracted text": {
+    "value": "顯示有限範圍的靜態預覽 · 複製會複製擷取出的文字",
+    "source_hash": "68034245c9a66743"
+  },
+  "LikeButtonMacOS::Showing first 40 of %lld cues · Copy copies full transcript": {
+    "value": "顯示前 40 個字幕片段，共 %lld 個 · 複製會複製完整逐字稿",
+    "source_hash": "6919cc4bdc1d0f6e"
+  },
+  "LikeButtonMacOS::Showing preview · Copy copies full text": {
+    "value": "顯示預覽 · 複製會複製全文",
+    "source_hash": "9a52e8ef18c56bfa"
+  },
+  "LikeButtonMacOS::Showing preview — use Copy Text or Open Link for the full page.": {
+    "value": "顯示預覽 — 使用「複製文字」或「開啟連結」查看完整頁面。",
+    "source_hash": "a9da86f2e7dcc46b"
+  },
+  "LikeButtonMacOS::Shown": {
+    "value": "已顯示",
+    "source_hash": "afc7b1292e50fd92"
+  },
+  "LikeButtonMacOS::Sidecar (%@)": {
+    "value": "附屬檔（%@）",
+    "source_hash": "ae72179c285f8441"
+  },
+  "LikeButtonMacOS::Similar": {
+    "value": "相似",
+    "source_hash": "f8d743d93d2ce821"
+  },
+  "LikeButtonMacOS::Site": {
+    "value": "網站",
+    "source_hash": "f8f151eebcd0fe6a"
+  },
+  "LikeButtonMacOS::Site - Title": {
+    "value": "網站 - 標題",
+    "source_hash": "bc66bf06ff57daef"
+  },
+  "LikeButtonMacOS::Site Recording": {
+    "value": "網站記錄",
+    "source_hash": "93617b6659909816"
+  },
+  "LikeButtonMacOS::Site Recording Settings…": {
+    "value": "網站記錄設定…",
+    "source_hash": "65b938fad376e05a"
+  },
+  "LikeButtonMacOS::Site Rules": {
+    "value": "網站規則",
+    "source_hash": "66e2029d3f4f917e"
+  },
+  "LikeButtonMacOS::Site reaction": {
+    "value": "網站反應",
+    "source_hash": "c76fe04f331f786c"
+  },
+  "LikeButtonMacOS::Site record · kept by default": {
+    "value": "網站記錄 · 預設保留",
+    "source_hash": "f01b0d95b0f5d66e"
+  },
+  "LikeButtonMacOS::Site recording is on": {
+    "value": "網站記錄已開啟",
+    "source_hash": "5ee18193cdd81c54"
+  },
+  "LikeButtonMacOS::Site recording is turned off.": {
+    "value": "網站記錄已關閉。",
+    "source_hash": "73d67aaea1f5aec8"
+  },
+  "LikeButtonMacOS::Site/": {
+    "value": "網站/",
+    "source_hash": "a3462c303c3313bb"
+  },
+  "LikeButtonMacOS::Sitting Digest": {
+    "value": "本次使用摘要",
+    "source_hash": "75d64c8ac0aaac12"
+  },
+  "LikeButtonMacOS::Size": {
+    "value": "大小",
+    "source_hash": "0269f439b4ad9e06"
+  },
+  "LikeButtonMacOS::Smaller": {
+    "value": "較小",
+    "source_hash": "fa068fee643a81ab"
+  },
+  "LikeButtonMacOS::Smart Search": {
+    "value": "智慧搜尋",
+    "source_hash": "ffc89ab607893aa1"
+  },
+  "LikeButtonMacOS::Smart Searches": {
+    "value": "智慧搜尋",
+    "source_hash": "b96b1e3656d30354"
+  },
+  "LikeButtonMacOS::Some items are not shown: %@.": {
+    "value": "部分項目未顯示：%@。",
+    "source_hash": "7ab71a843a6ce8cd"
+  },
+  "LikeButtonMacOS::Some items could not be read": {
+    "value": "部分項目無法讀取",
+    "source_hash": "333e068fc9330bea"
+  },
+  "LikeButtonMacOS::Sort": {
+    "value": "排序",
+    "source_hash": "d3e303f09e21dde3"
+  },
+  "LikeButtonMacOS::Sort by %@": {
+    "value": "依 %@ 排序",
+    "source_hash": "b1a6d08c56f29420"
+  },
+  "LikeButtonMacOS::Sorted ascending": {
+    "value": "已依遞增排序",
+    "source_hash": "6ba521fe49b8cf02"
+  },
+  "LikeButtonMacOS::Sorted descending": {
+    "value": "已依遞減排序",
+    "source_hash": "1b40dac1c53c2f49"
+  },
+  "LikeButtonMacOS::Source": {
+    "value": "來源",
+    "source_hash": "70131e0852639db0"
+  },
+  "LikeButtonMacOS::Source file": {
+    "value": "來源檔案",
+    "source_hash": "c554956160191536"
+  },
+  "LikeButtonMacOS::Source file or folder": {
+    "value": "來源檔案或資料夾",
+    "source_hash": "75a2b4e3d84d1646"
+  },
+  "LikeButtonMacOS::Sources": {
+    "value": "來源",
+    "source_hash": "e7aef65044803647"
+  },
+  "LikeButtonMacOS::Space": {
+    "value": "空白鍵",
+    "source_hash": "68227e694529f4ac"
+  },
+  "LikeButtonMacOS::Speech": {
+    "value": "語音",
+    "source_hash": "9131d3b157bbde58"
+  },
+  "LikeButtonMacOS::Square": {
+    "value": "正方形",
+    "source_hash": "67f2d7f5595b4d3a"
+  },
+  "LikeButtonMacOS::Standard": {
+    "value": "標準",
+    "source_hash": "225cf8447d097b11"
+  },
+  "LikeButtonMacOS::Standard (Date + Title)": {
+    "value": "標準（日期 + 標題）",
+    "source_hash": "28bc20ab592caa7d"
+  },
+  "LikeButtonMacOS::Starred GitHub Repos": {
+    "value": "已加星的 GitHub 儲存庫",
+    "source_hash": "c0acc48660583211"
+  },
+  "LikeButtonMacOS::Stars": {
+    "value": "星標",
+    "source_hash": "9c07a59166467a84"
+  },
+  "LikeButtonMacOS::Start Saving": {
+    "value": "開始儲存",
+    "source_hash": "4d7b9e0fd475e880"
+  },
+  "LikeButtonMacOS::Start with No Items": {
+    "value": "從沒有項目開始",
+    "source_hash": "0bed2b80cb77ff2b"
+  },
+  "LikeButtonMacOS::Start with how you say yes: Like, Love, or both.": {
+    "value": "從你表達喜歡的方式開始：Like、Love 或兩者都用。",
+    "source_hash": "5841d1c35dc7b3f3"
+  },
+  "LikeButtonMacOS::Start with nothing and pick each reaction.": {
+    "value": "從空白開始，逐一挑選每個反應。",
+    "source_hash": "882a43c86519f305"
+  },
+  "LikeButtonMacOS::Starter Templates": {
+    "value": "入門範本",
+    "source_hash": "b106adb33b39ff2e"
+  },
+  "LikeButtonMacOS::Starting backfill…": {
+    "value": "正在開始回填…",
+    "source_hash": "97e2f1b79b472c79"
+  },
+  "LikeButtonMacOS::Status": {
+    "value": "狀態",
+    "source_hash": "529c3dc9da952683"
+  }
+}

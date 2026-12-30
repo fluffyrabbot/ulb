@@ -1,4 +1,76 @@
 {
+  "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
+    "value": "%@ El guardado está en pausa hasta que reconectes tu carpeta o elijas la carpeta local, para que nada se escriba en silencio en el lugar equivocado.",
+    "source_hash": "89a8efb4ac2c726c"
+  },
+  "iOS::%lld items": {
+    "value": "%lld elementos",
+    "source_hash": "34f56b05d72a0229"
+  },
+  "iOS::1 item": {
+    "value": "1 elemento",
+    "source_hash": "00963946def808a4"
+  },
+  "iOS::Active Folder": {
+    "value": "Carpeta activa",
+    "source_hash": "0beb36e67496de16"
+  },
+  "iOS::All": {
+    "value": "Todos",
+    "source_hash": "2fdb669acb12031d"
+  },
+  "iOS::Cancel": {
+    "value": "Cancelar",
+    "source_hash": "ef0fe58a414b5465"
+  },
+  "iOS::Choose archive folder, currently %@": {
+    "value": "Elegir carpeta de colección, actualmente %@",
+    "source_hash": "1b59d5af56b7d4d1"
+  },
+  "iOS::Choose iCloud Drive or Files Folder…": {
+    "value": "Elegir iCloud Drive o la carpeta Archivos…",
+    "source_hash": "896c79ba30ab1860"
+  },
+  "iOS::Content": {
+    "value": "Contenido",
+    "source_hash": "f2f00644f100b70c"
+  },
+  "iOS::Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "No se pudo acceder a la carpeta seleccionada: %@ Abre Universal Like Button para reconectar la carpeta o cambiar a la carpeta local.",
+    "source_hash": "4b751216e0277bc8"
+  },
+  "iOS::Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "No se pudo acceder a “%@”: %@ Abre Universal Like Button para reconectar la carpeta o cambiar a la carpeta local.",
+    "source_hash": "9a9b32e2a0654c75"
+  },
+  "iOS::Could not open folder: %@": {
+    "value": "No se pudo abrir la carpeta: %@",
+    "source_hash": "2f355bea7fcdb35d"
+  },
+  "iOS::Could not save item.": {
+    "value": "No se pudo guardar el elemento.",
+    "source_hash": "43159603acbf4fc5"
+  },
+  "iOS::Could not save the shared item.": {
+    "value": "No se pudo guardar el elemento compartido.",
+    "source_hash": "bbecce87c2bb37d7"
+  },
+  "iOS::Done": {
+    "value": "Listo",
+    "source_hash": "e9497ed2251ed7d3"
+  },
+  "iOS::Enter a link or text to save.": {
+    "value": "Ingresa un enlace o texto para guardar.",
+    "source_hash": "dc49cfc5cbe91b58"
+  },
+  "iOS::Extensions": {
+    "value": "Extensiones",
+    "source_hash": "9d0abc7993216708"
+  },
+  "iOS::Files folder": {
+    "value": "Carpeta de Archivos",
+    "source_hash": "684f2ce38e52f589"
+  },
   "iOS::Finished downloading %lld queued media items": {
     "value": "Se terminaron de descargar %lld elementos multimedia en cola",
     "source_hash": "f766b33a5d3453c2"
@@ -6,6 +78,18 @@
   "iOS::Finished downloading 1 queued media item": {
     "value": "Se terminó de descargar 1 elemento multimedia en cola",
     "source_hash": "a158e42139adedff"
+  },
+  "iOS::Folder": {
+    "value": "Carpeta",
+    "source_hash": "bdc925ee15ea9f10"
+  },
+  "iOS::Folder Store": {
+    "value": "Almacén de carpetas",
+    "source_hash": "dea2912a6df533e4"
+  },
+  "iOS::Folder permission expired or the folder is unavailable.": {
+    "value": "El permiso de la carpeta expiró o la carpeta no está disponible.",
+    "source_hash": "71b20d17a106d4a2"
   },
   "iOS::Folder “%@” Needs Reconnection": {
     "value": "La carpeta “%@” necesita reconectarse",
@@ -15,20 +99,180 @@
     "value": "Like Button",
     "source_hash": "332a9d6aa370db09"
   },
+  "iOS::Loading folder…": {
+    "value": "Cargando carpeta…",
+    "source_hash": "17c1e7509afb8efa"
+  },
+  "iOS::Moved item to Trash": {
+    "value": "Se movió el elemento a la Papelera",
+    "source_hash": "5a908584d5a2e6fc"
+  },
+  "iOS::No Matching Items": {
+    "value": "No hay elementos que coincidan",
+    "source_hash": "8bde246f688b37a6"
+  },
+  "iOS::No Saved Items": {
+    "value": "No hay elementos guardados",
+    "source_hash": "22af5474a77c3472"
+  },
+  "iOS::No reaction folders were found in %@.": {
+    "value": "No se encontraron carpetas de reacciones en %@.",
+    "source_hash": "445339e67261e93e"
+  },
+  "iOS::No supported content was found in this share.": {
+    "value": "No se encontró contenido compatible en esta compartición.",
+    "source_hash": "2a239802eb849def"
+  },
+  "iOS::Nothing could be saved from that input.": {
+    "value": "No se pudo guardar nada de esa entrada.",
+    "source_hash": "aff5536cf7b45c4a"
+  },
+  "iOS::On this device": {
+    "value": "En este dispositivo",
+    "source_hash": "c78c1490c28d21c9"
+  },
+  "iOS::Open": {
+    "value": "Abrir",
+    "source_hash": "1e05393228f1b4d7"
+  },
+  "iOS::Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.": {
+    "value": "Abre Configuración > Apps > Safari > Extensiones y activa Universal Like Button para Safari para registrar reacciones y capturar elementos desde Safari.",
+    "source_hash": "e97bf51fde1b1dc9"
+  },
+  "iOS::Preparing shared content…": {
+    "value": "Preparando contenido compartido…",
+    "source_hash": "9662e442d4af30e0"
+  },
+  "iOS::Reaction": {
+    "value": "Reacción",
+    "source_hash": "e3fbd6b0c4951cc7"
+  },
+  "iOS::Reactions": {
+    "value": "Reacciones",
+    "source_hash": "29131dc51ac7f005"
+  },
   "iOS::Reconnect Folder…": {
     "value": "Reconectar carpeta…",
     "source_hash": "f796b6d680c3f3db"
+  },
+  "iOS::Reconnect saved archive folder": {
+    "value": "Reconectar carpeta de colección guardada",
+    "source_hash": "467de704ecbaf7e0"
+  },
+  "iOS::Reconnect your folder in Universal Like Button to save.": {
+    "value": "Reconecta tu carpeta en Universal Like Button para guardar.",
+    "source_hash": "d26ee268bafbe5aa"
+  },
+  "iOS::Safari Web Extension": {
+    "value": "Extensión web de Safari",
+    "source_hash": "7342b46919a76070"
+  },
+  "iOS::Save": {
+    "value": "Guardar",
+    "source_hash": "c9b1e9e7c38d6e28"
   },
   "iOS::Save Item": {
     "value": "Guardar elemento",
     "source_hash": "37e6136f1398da5d"
   },
+  "iOS::Save to %@": {
+    "value": "Guardar en %@",
+    "source_hash": "fc259dd21fd49150"
+  },
+  "iOS::Save to Like Button": {
+    "value": "Guardar en Like Button",
+    "source_hash": "4f005815c7b70e26"
+  },
+  "iOS::Saved %lld items to %@": {
+    "value": "Se guardaron %lld elementos en %@",
+    "source_hash": "3978b536d3ebe36a"
+  },
+  "iOS::Saved %lld items to %@; %lld failed.": {
+    "value": "Se guardaron %lld elementos en %@; %lld fallaron.",
+    "source_hash": "8cb6b4c1f2cfa96d"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved (%@).": {
+    "value": "Se guardaron %lld de %lld elementos en %@. %lld no se pudieron guardar (%@).",
+    "source_hash": "1e01dd37f16f5a8e"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved.": {
+    "value": "Se guardaron %lld de %lld elementos en %@. %lld no se pudieron guardar.",
+    "source_hash": "1003cb3313451653"
+  },
+  "iOS::Saved 1 item to %@; %lld failed.": {
+    "value": "Se guardó 1 elemento en %@; %lld fallaron.",
+    "source_hash": "f4ae3a25997e5d53"
+  },
+  "iOS::Saved Items": {
+    "value": "Elementos guardados",
+    "source_hash": "d14b302d58ccc9a0"
+  },
+  "iOS::Saved to %@": {
+    "value": "Guardado en %@",
+    "source_hash": "1d57824abb404b9a"
+  },
   "iOS::Search saved items": {
     "value": "Buscar elementos guardados",
     "source_hash": "0bac5452c0eec94a"
   },
+  "iOS::Setup": {
+    "value": "Configuración",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "iOS::Share": {
+    "value": "Compartir",
+    "source_hash": "3bb953a6a66d008d"
+  },
+  "iOS::Share Sheet": {
+    "value": "Hoja de compartir",
+    "source_hash": "e1a152edec205b12"
+  },
+  "iOS::Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.": {
+    "value": "Comparte enlaces, imágenes, videos, archivos o productos desde cualquier app y elige Guardar en Like Button para clasificarlos en tus carpetas de reacciones.",
+    "source_hash": "abd08770d58df34a"
+  },
+  "iOS::Shared image": {
+    "value": "Imagen compartida",
+    "source_hash": "6fc62501bd70494e"
+  },
+  "iOS::Switch to on-device archive folder": {
+    "value": "Cambiar a carpeta de colección local",
+    "source_hash": "d66e3c2a051d3e07"
+  },
+  "iOS::Switched to on-device folder": {
+    "value": "Se cambió a la carpeta local",
+    "source_hash": "2bcf01a3ce7f39c3"
+  },
+  "iOS::Title (optional)": {
+    "value": "Título (opcional)",
+    "source_hash": "77bd11fd2ab396c7"
+  },
+  "iOS::Trash": {
+    "value": "Papelera",
+    "source_hash": "bcb50561e1b7c0bc"
+  },
+  "iOS::Try a different search term or reaction filter.": {
+    "value": "Prueba con otro término de búsqueda o filtro de reacciones.",
+    "source_hash": "94d49e0c91306c57"
+  },
+  "iOS::URL or text": {
+    "value": "URL o texto",
+    "source_hash": "71473ed51e18a2ed"
+  },
   "iOS::Use On-Device Folder": {
     "value": "Usar carpeta local",
     "source_hash": "44d3cdfbf8975c2d"
+  },
+  "iOS::Use the Share Sheet, Safari Web Extension, or + to save into this folder.": {
+    "value": "Usa la Hoja de compartir, la Extensión web de Safari o + para guardar en esta carpeta.",
+    "source_hash": "28b567bcaea42e4d"
+  },
+  "iOS::Using %@": {
+    "value": "Usando %@",
+    "source_hash": "45e30f9ad31bfd3e"
+  },
+  "iOS::iCloud Drive folder": {
+    "value": "Carpeta de iCloud Drive",
+    "source_hash": "f816aaa3db5acbfd"
   }
 }

@@ -1,4 +1,76 @@
 {
+  "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
+    "value": "%@ 的保存已暂停，直到你重新连接文件夹或选择设备上的文件夹，以免内容被无提示地写入错误的位置。",
+    "source_hash": "89a8efb4ac2c726c"
+  },
+  "iOS::%lld items": {
+    "value": "%lld 个项目",
+    "source_hash": "34f56b05d72a0229"
+  },
+  "iOS::1 item": {
+    "value": "1 个项目",
+    "source_hash": "00963946def808a4"
+  },
+  "iOS::Active Folder": {
+    "value": "当前文件夹",
+    "source_hash": "0beb36e67496de16"
+  },
+  "iOS::All": {
+    "value": "全部",
+    "source_hash": "2fdb669acb12031d"
+  },
+  "iOS::Cancel": {
+    "value": "取消",
+    "source_hash": "ef0fe58a414b5465"
+  },
+  "iOS::Choose archive folder, currently %@": {
+    "value": "选择归档文件夹（当前为 %@）",
+    "source_hash": "1b59d5af56b7d4d1"
+  },
+  "iOS::Choose iCloud Drive or Files Folder…": {
+    "value": "选择 iCloud Drive 或“文件”文件夹…",
+    "source_hash": "896c79ba30ab1860"
+  },
+  "iOS::Content": {
+    "value": "内容",
+    "source_hash": "f2f00644f100b70c"
+  },
+  "iOS::Could not access your selected folder: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "无法访问你选择的文件夹：%@ 打开 Universal Like Button 重新连接文件夹，或切换到设备上的文件夹。",
+    "source_hash": "4b751216e0277bc8"
+  },
+  "iOS::Could not access “%@”: %@ Open Universal Like Button to reconnect the folder or switch to the on-device folder.": {
+    "value": "无法访问“%@”：%@ 打开 Universal Like Button 重新连接文件夹，或切换到设备上的文件夹。",
+    "source_hash": "9a9b32e2a0654c75"
+  },
+  "iOS::Could not open folder: %@": {
+    "value": "无法打开文件夹：%@",
+    "source_hash": "2f355bea7fcdb35d"
+  },
+  "iOS::Could not save item.": {
+    "value": "无法保存项目。",
+    "source_hash": "43159603acbf4fc5"
+  },
+  "iOS::Could not save the shared item.": {
+    "value": "无法保存分享的项目。",
+    "source_hash": "bbecce87c2bb37d7"
+  },
+  "iOS::Done": {
+    "value": "完成",
+    "source_hash": "e9497ed2251ed7d3"
+  },
+  "iOS::Enter a link or text to save.": {
+    "value": "输入要保存的链接或文本。",
+    "source_hash": "dc49cfc5cbe91b58"
+  },
+  "iOS::Extensions": {
+    "value": "扩展",
+    "source_hash": "9d0abc7993216708"
+  },
+  "iOS::Files folder": {
+    "value": "“文件”文件夹",
+    "source_hash": "684f2ce38e52f589"
+  },
   "iOS::Finished downloading %lld queued media items": {
     "value": "已下载完 %lld 个排队中的媒体项目",
     "source_hash": "f766b33a5d3453c2"
@@ -6,6 +78,18 @@
   "iOS::Finished downloading 1 queued media item": {
     "value": "已下载完 1 个排队中的媒体项目",
     "source_hash": "a158e42139adedff"
+  },
+  "iOS::Folder": {
+    "value": "文件夹",
+    "source_hash": "bdc925ee15ea9f10"
+  },
+  "iOS::Folder Store": {
+    "value": "文件夹存储",
+    "source_hash": "dea2912a6df533e4"
+  },
+  "iOS::Folder permission expired or the folder is unavailable.": {
+    "value": "文件夹权限已过期，或文件夹不可用。",
+    "source_hash": "71b20d17a106d4a2"
   },
   "iOS::Folder “%@” Needs Reconnection": {
     "value": "文件夹“%@”需要重新连接",
@@ -15,20 +99,180 @@
     "value": "Like Button",
     "source_hash": "332a9d6aa370db09"
   },
+  "iOS::Loading folder…": {
+    "value": "正在加载文件夹…",
+    "source_hash": "17c1e7509afb8efa"
+  },
+  "iOS::Moved item to Trash": {
+    "value": "已将项目移到废纸篓",
+    "source_hash": "5a908584d5a2e6fc"
+  },
+  "iOS::No Matching Items": {
+    "value": "没有匹配的项目",
+    "source_hash": "8bde246f688b37a6"
+  },
+  "iOS::No Saved Items": {
+    "value": "没有已保存的项目",
+    "source_hash": "22af5474a77c3472"
+  },
+  "iOS::No reaction folders were found in %@.": {
+    "value": "在 %@ 中未找到反应文件夹。",
+    "source_hash": "445339e67261e93e"
+  },
+  "iOS::No supported content was found in this share.": {
+    "value": "此次分享中未找到支持的内容。",
+    "source_hash": "2a239802eb849def"
+  },
+  "iOS::Nothing could be saved from that input.": {
+    "value": "无法从该输入保存任何内容。",
+    "source_hash": "aff5536cf7b45c4a"
+  },
+  "iOS::On this device": {
+    "value": "在此设备上",
+    "source_hash": "c78c1490c28d21c9"
+  },
+  "iOS::Open": {
+    "value": "打开",
+    "source_hash": "1e05393228f1b4d7"
+  },
+  "iOS::Open Settings > Apps > Safari > Extensions and enable Universal Like Button for Safari to record reactions and capture items from Safari.": {
+    "value": "打开“设置”>“App”>“Safari”>“扩展”，并启用 Universal Like Button for Safari，以记录反应并从 Safari 捕获项目。",
+    "source_hash": "e97bf51fde1b1dc9"
+  },
+  "iOS::Preparing shared content…": {
+    "value": "正在准备分享内容…",
+    "source_hash": "9662e442d4af30e0"
+  },
+  "iOS::Reaction": {
+    "value": "反应",
+    "source_hash": "e3fbd6b0c4951cc7"
+  },
+  "iOS::Reactions": {
+    "value": "反应",
+    "source_hash": "29131dc51ac7f005"
+  },
   "iOS::Reconnect Folder…": {
     "value": "重新连接文件夹…",
     "source_hash": "f796b6d680c3f3db"
+  },
+  "iOS::Reconnect saved archive folder": {
+    "value": "重新连接已保存的归档文件夹",
+    "source_hash": "467de704ecbaf7e0"
+  },
+  "iOS::Reconnect your folder in Universal Like Button to save.": {
+    "value": "在 Universal Like Button 中重新连接文件夹以保存。",
+    "source_hash": "d26ee268bafbe5aa"
+  },
+  "iOS::Safari Web Extension": {
+    "value": "Safari 网页扩展",
+    "source_hash": "7342b46919a76070"
+  },
+  "iOS::Save": {
+    "value": "保存",
+    "source_hash": "c9b1e9e7c38d6e28"
   },
   "iOS::Save Item": {
     "value": "保存项目",
     "source_hash": "37e6136f1398da5d"
   },
+  "iOS::Save to %@": {
+    "value": "保存到 %@",
+    "source_hash": "fc259dd21fd49150"
+  },
+  "iOS::Save to Like Button": {
+    "value": "保存到 Like Button",
+    "source_hash": "4f005815c7b70e26"
+  },
+  "iOS::Saved %lld items to %@": {
+    "value": "已将 %lld 个项目保存到 %@",
+    "source_hash": "3978b536d3ebe36a"
+  },
+  "iOS::Saved %lld items to %@; %lld failed.": {
+    "value": "已将 %lld 个项目保存到 %@；%lld 个失败。",
+    "source_hash": "8cb6b4c1f2cfa96d"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved (%@).": {
+    "value": "已将 %lld/%lld 个项目保存到 %@。%lld 个无法保存（%@）。",
+    "source_hash": "1e01dd37f16f5a8e"
+  },
+  "iOS::Saved %lld of %lld items to %@. %lld could not be saved.": {
+    "value": "已将 %lld/%lld 个项目保存到 %@。%lld 个无法保存。",
+    "source_hash": "1003cb3313451653"
+  },
+  "iOS::Saved 1 item to %@; %lld failed.": {
+    "value": "已将 1 个项目保存到 %@；%lld 个失败。",
+    "source_hash": "f4ae3a25997e5d53"
+  },
+  "iOS::Saved Items": {
+    "value": "已保存的项目",
+    "source_hash": "d14b302d58ccc9a0"
+  },
+  "iOS::Saved to %@": {
+    "value": "已保存到 %@",
+    "source_hash": "1d57824abb404b9a"
+  },
   "iOS::Search saved items": {
     "value": "搜索已保存的项目",
     "source_hash": "0bac5452c0eec94a"
   },
+  "iOS::Setup": {
+    "value": "设置",
+    "source_hash": "6a2d9c9f832a2551"
+  },
+  "iOS::Share": {
+    "value": "分享",
+    "source_hash": "3bb953a6a66d008d"
+  },
+  "iOS::Share Sheet": {
+    "value": "分享面板",
+    "source_hash": "e1a152edec205b12"
+  },
+  "iOS::Share links, images, videos, files, or products from any app and pick Save to Like Button to file them into your reaction folders.": {
+    "value": "从任意 App 分享链接、图片、视频、文件或商品，然后选择“保存到 Like Button”将它们归类到你的反应文件夹。",
+    "source_hash": "abd08770d58df34a"
+  },
+  "iOS::Shared image": {
+    "value": "分享的图片",
+    "source_hash": "6fc62501bd70494e"
+  },
+  "iOS::Switch to on-device archive folder": {
+    "value": "切换到设备上的归档文件夹",
+    "source_hash": "d66e3c2a051d3e07"
+  },
+  "iOS::Switched to on-device folder": {
+    "value": "已切换到设备上的文件夹",
+    "source_hash": "2bcf01a3ce7f39c3"
+  },
+  "iOS::Title (optional)": {
+    "value": "标题（可选）",
+    "source_hash": "77bd11fd2ab396c7"
+  },
+  "iOS::Trash": {
+    "value": "废纸篓",
+    "source_hash": "bcb50561e1b7c0bc"
+  },
+  "iOS::Try a different search term or reaction filter.": {
+    "value": "换一个搜索词或反应筛选试试。",
+    "source_hash": "94d49e0c91306c57"
+  },
+  "iOS::URL or text": {
+    "value": "URL 或文本",
+    "source_hash": "71473ed51e18a2ed"
+  },
   "iOS::Use On-Device Folder": {
     "value": "使用设备上的文件夹",
     "source_hash": "44d3cdfbf8975c2d"
+  },
+  "iOS::Use the Share Sheet, Safari Web Extension, or + to save into this folder.": {
+    "value": "使用分享面板、Safari 网页扩展或 + 将内容保存到此文件夹。",
+    "source_hash": "28b567bcaea42e4d"
+  },
+  "iOS::Using %@": {
+    "value": "正在使用 %@",
+    "source_hash": "45e30f9ad31bfd3e"
+  },
+  "iOS::iCloud Drive folder": {
+    "value": "iCloud Drive 文件夹",
+    "source_hash": "f816aaa3db5acbfd"
   }
 }
