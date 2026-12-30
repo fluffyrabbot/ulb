@@ -49,9 +49,11 @@ public struct WebURL: Hashable, Codable, Sendable, CustomStringConvertible {
         try container.encode(url.absoluteString)
     }
 
-    /// Lowercases a host name and removes a leading `"www."`.
+    /// Lowercases a host name, removes trailing DNS root dots, and removes a leading `"www."`.
     public static func normalizeSiteHost(_ host: String) -> String {
-        self.host(host.lowercased(), withoutPrefixes: ["www."])
+        var lower = host.lowercased()
+        while lower.hasSuffix(".") { lower.removeLast() }
+        return self.host(lower, withoutPrefixes: ["www."])
     }
 
     /// Resolves common host aliases (such as `twitter.com` → `x.com`, `youtu.be` → `youtube.com`,

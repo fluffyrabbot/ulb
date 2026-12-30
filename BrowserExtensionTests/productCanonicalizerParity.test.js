@@ -39,17 +39,25 @@ async function loadCaptureProductHelpers() {
   const productCode = await readFile(path.join(repoRoot, "BrowserExtension/captureProduct.js"), "utf8");
   vm.runInContext(commonCode, context, { filename: "siteScriptCommon.js" });
   vm.runInContext(productCode, context, { filename: "captureProduct.js" });
-  return context.universalLikeButtonCaptureProduct;
+  return {
+    captureProduct: context.universalLikeButtonCaptureProduct,
+    common: context.universalLikeButtonCommon,
+  };
 }
 
 test("JS captureProduct canonicalizeProductURL matches shared Swift-JS fixture corpus", async () => {
-  const { canonicalizeProductURL } = await loadCaptureProductHelpers();
+  const { captureProduct: { canonicalizeProductURL }, common: { isCheckoutOrPaymentURL } } = await loadCaptureProductHelpers();
   const fixturePath = path.join(__dirname, "fixtures/product-url-canonicalizer-cases.json");
   const fixture = JSON.parse(await readFile(fixturePath, "utf8"));
 
   for (const entry of fixture.canonicalize) {
     const actual = canonicalizeProductURL(entry.input, entry.stripFragment);
     assert.equal(actual, entry.expected, `Canonicalization mismatch for '${entry.name}'`);
+  }
+
+  for (const entry of fixture.checkout) {
+    const actual = isCheckoutOrPaymentURL(entry.url);
+    assert.equal(actual, entry.expected, `Checkout guard mismatch for '${entry.url}'`);
   }
 });
 

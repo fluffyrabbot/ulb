@@ -87,7 +87,9 @@ public enum PortableFileName {
             }
         }
         var result = String(scalars)
-        while result.unicodeScalars.first == "." { result.unicodeScalars.removeFirst() }
+        while let first = result.unicodeScalars.first, first == "." || first == " " {
+            result.unicodeScalars.removeFirst()
+        }
         result = String(result.prefix(maximumLength))
         while result.unicodeScalars.last == " " { result.unicodeScalars.removeLast() }
         return result
@@ -120,6 +122,21 @@ public enum PortableFileName {
         if extensionPart.isEmpty {
             while let last = whole.unicodeScalars.last, last == "." || last == " " {
                 whole.unicodeScalars.removeLast()
+            }
+        }
+        if isDeviceName(whole) {
+            let escapedStem: String
+            if let dot = boundedStem.firstIndex(of: ".") {
+                escapedStem = "\(boundedStem[..<dot])_\(boundedStem[dot...])"
+            } else {
+                escapedStem = "\(boundedStem)_"
+            }
+            let reboundedStem = truncatedToUTF8Bytes(escapedStem, limit: budget)
+            whole = "\(reboundedStem)\(suffix)\(extensionPart)"
+            if extensionPart.isEmpty {
+                while let last = whole.unicodeScalars.last, last == "." || last == " " {
+                    whole.unicodeScalars.removeLast()
+                }
             }
         }
         if whole.utf8.count > effectiveMax {

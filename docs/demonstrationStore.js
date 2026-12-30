@@ -177,7 +177,7 @@ export function fileNameSafe(string) {
       lastWasSpace = false;
     }
   }
-  result = result.replace(/^\.+/, "");
+  result = result.replace(/^[. ]+/, "");
   return graphemes(result).slice(0, MAXIMUM_ITEM_TITLE_LENGTH).join("").replace(/ +$/, "");
 }
 
@@ -226,7 +226,7 @@ export function titleOf(capture) {
 
 /** The site an address is of: its host in lower case, without a leading `www.`; null for none. */
 export function siteOf(address) {
-  const host = (address ? webAddress(address) : null)?.hostname.toLowerCase() ?? "";
+  const host = ((address ? webAddress(address) : null)?.hostname.toLowerCase() ?? "").replace(/\.+$/, "");
   if (host === "") return null;
   return host.startsWith("www.") ? host.slice(4) : host;
 }
@@ -262,8 +262,13 @@ export function extensionFor(capture) {
 /** The first of `stem`, `stem 2`, `stem 3`… that no file in `names` has, with its extension. */
 export function freeName(names, stem, extension) {
   // With no extension the stem is the whole name, and ends with no dot or space, which
-  // Windows would drop.
-  const named = (stem) => (extension ? `${stem}.${extension}` : stem.replace(/[. ]+$/, ""));
+  // Windows would drop. Avoid Windows reserved device names on every platform.
+  const escapeDeviceName = (name) => {
+    if (!isWindowsDeviceName(name)) return name;
+    const dot = name.indexOf(".");
+    return dot === -1 ? `${name}_` : `${name.slice(0, dot)}_${name.slice(dot)}`;
+  };
+  const named = (stem) => escapeDeviceName(extension ? `${stem}.${extension}` : stem.replace(/[. ]+$/, ""));
   const taken = new Set(names.map((name) => name.toLowerCase()));
   let candidate = named(stem);
   for (let number = 2; taken.has(candidate.toLowerCase()); number += 1) candidate = named(`${stem} ${number}`);

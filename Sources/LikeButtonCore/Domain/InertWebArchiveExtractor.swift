@@ -83,15 +83,25 @@ public enum InertWebArchiveExtractor: Sendable {
     /// `NativeMessageFraming`'s 64 MiB incoming native-messaging limit).
     public static let maximumBoundedCaptureBytes = 16 * 1024 * 1024
 
+    private static let inertCharsetMetaTag = #"<meta charset="utf-8">"#
+
     private static let inertCSPMetaTag =
         #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';">"#
 
+    private static let rawTextContainerTags: Set<String> = [
+        "script", "style", "title", "textarea", "iframe", "noscript", "xmp", "noembed", "noframes",
+    ]
+
     private static let droppedContainerTags: Set<String> = [
-        "script", "style", "noscript", "template", "svg", "iframe", "object", "embed", "math",
+        "script", "style", "noscript", "template", "svg", "iframe", "object", "math", "xmp", "noembed", "noframes",
     ]
 
     private static let sanitizeDroppedContainerTags: Set<String> = [
-        "script", "iframe", "object", "embed", "noscript",
+        "script", "iframe", "object", "noscript", "xmp", "noembed", "noframes",
+    ]
+
+    private static let droppedVoidTags: Set<String> = [
+        "embed",
     ]
 
     private static let countedActiveTags: Set<String> = [
@@ -272,12 +282,34 @@ public enum InertWebArchiveExtractor: Sendable {
 
     private enum HTMLToken {
         case tag(Substring)
+        case rawText(tagName: String, content: Substring)
         case text(Substring)
+    }
+
+    private enum OpenTagScanState {
+        case tagName
+        case beforeAttrName
+        case attrName
+        case afterAttrName
+        case beforeAttrValue
+        case quotedAttrValue(UnicodeScalar)
+        case unquotedAttrValue
+    }
+
+    private static func isASCIILetter(_ scalar: UnicodeScalar) -> Bool {
+        (scalar.value >= 0x41 && scalar.value <= 0x5A) || (scalar.value >= 0x61 && scalar.value <= 0x7A)
+    }
+
+    private static func isASCIIWhitespace(_ scalar: UnicodeScalar) -> Bool {
+        scalar == " " || scalar == "\t" || scalar == "\n" || scalar == "\r" || scalar == "\u{0C}"
+    }
+
+    private static func asciiLowercased(_ scalar: UnicodeScalar) -> UInt32 {
+        (scalar.value >= 0x41 && scalar.value <= 0x5A) ? (scalar.value + 0x20) : scalar.value
     }
 
     private static func forEachHTMLToken(
         in html: String,
-        isSkipping: () -> Bool,
         _ body: (HTMLToken) -> Void
     ) {
         let scalars = html.unicodeScalars
@@ -287,12 +319,20 @@ public enum InertWebArchiveExtractor: Sendable {
         while i < end {
             if scalars[i] == "<" {
                 let n1 = scalars.index(after: i)
-                if n1 < end, scalars[n1] == "!" {
+                guard n1 < end else {
+                    body(.text(html[i..<end]))
+                    i = end
+                    continue
+                }
+
+                let c1 = scalars[n1]
+
+                // HTML comment <!-- ... -->
+                if c1 == "!" {
                     let n2 = scalars.index(after: n1)
                     if n2 < end, scalars[n2] == "-" {
                         let n3 = scalars.index(after: n2)
                         if n3 < end, scalars[n3] == "-" {
-                            // HTML comment <!-- ... -->
                             var c = scalars.index(after: n3)
                             var closed = false
                             while c < end {
@@ -315,28 +355,191 @@ public enum InertWebArchiveExtractor: Sendable {
                     }
                 }
 
-                // Locate closing '>' respecting single/double quotes when not inside a raw skipped container.
-                let tagStart = n1
-                var j = tagStart
-                var quote: UnicodeScalar?
-                let skipping = isSkipping()
-                while j < end {
-                    let c = scalars[j]
-                    if let q = quote {
-                        if c == q { quote = nil }
-                    } else if !skipping, (c == "\"" || c == "'") {
-                        quote = c
-                    } else if c == ">" {
-                        break
+                // Declarations (<!...) and processing instructions (<?...) always end at the first '>'.
+                if c1 == "!" || c1 == "?" {
+                    var j = n1
+                    while j < end, scalars[j] != ">" {
+                        j = scalars.index(after: j)
                     }
-                    j = scalars.index(after: j)
-                }
-                if j >= end {
-                    break
+                    if j < end {
+                        body(.tag(html[n1..<j]))
+                        i = scalars.index(after: j)
+                    } else {
+                        i = end
+                    }
+                    continue
                 }
 
-                body(.tag(html[tagStart..<j]))
-                i = scalars.index(after: j)
+                // Closing tags (</letter...) and malformed closing bogus comments (</...) end at the first '>'.
+                if c1 == "/" {
+                    let n2 = scalars.index(after: n1)
+                    var j = n1
+                    while j < end, scalars[j] != ">" {
+                        j = scalars.index(after: j)
+                    }
+                    if n2 < end, isASCIILetter(scalars[n2]), j < end {
+                        body(.tag(html[n1..<j]))
+                    }
+                    i = j < end ? scalars.index(after: j) : end
+                    continue
+                }
+
+                // Opening tag: must begin with an ASCII letter; quotes open only at the start of an attribute value.
+                if isASCIILetter(c1) {
+                    let tagStart = n1
+                    var j = tagStart
+                    var state: OpenTagScanState = .tagName
+                    while j < end {
+                        let c = scalars[j]
+                        switch state {
+                        case .tagName:
+                            if c == ">" {
+                                break
+                            } else if c == "/" || isASCIIWhitespace(c) || c.properties.isWhitespace {
+                                state = .beforeAttrName
+                            }
+                            j = scalars.index(after: j)
+                        case .beforeAttrName:
+                            if c == ">" {
+                                break
+                            } else if c == "/" || isASCIIWhitespace(c) || c.properties.isWhitespace {
+                                j = scalars.index(after: j)
+                            } else {
+                                state = .attrName
+                                j = scalars.index(after: j)
+                            }
+                        case .attrName:
+                            if c == ">" {
+                                break
+                            } else if c == "=" {
+                                state = .beforeAttrValue
+                                j = scalars.index(after: j)
+                            } else if c == "/" {
+                                state = .beforeAttrName
+                                j = scalars.index(after: j)
+                            } else if isASCIIWhitespace(c) || c.properties.isWhitespace {
+                                state = .afterAttrName
+                                j = scalars.index(after: j)
+                            } else {
+                                j = scalars.index(after: j)
+                            }
+                        case .afterAttrName:
+                            if c == ">" {
+                                break
+                            } else if c == "=" {
+                                state = .beforeAttrValue
+                                j = scalars.index(after: j)
+                            } else if c == "/" {
+                                state = .beforeAttrName
+                                j = scalars.index(after: j)
+                            } else if isASCIIWhitespace(c) || c.properties.isWhitespace {
+                                j = scalars.index(after: j)
+                            } else {
+                                state = .attrName
+                                j = scalars.index(after: j)
+                            }
+                        case .beforeAttrValue:
+                            if c == ">" {
+                                break
+                            } else if isASCIIWhitespace(c) || c.properties.isWhitespace {
+                                j = scalars.index(after: j)
+                            } else if c == "\"" || c == "'" {
+                                state = .quotedAttrValue(c)
+                                j = scalars.index(after: j)
+                            } else {
+                                state = .unquotedAttrValue
+                                j = scalars.index(after: j)
+                            }
+                        case .quotedAttrValue(let q):
+                            if c == q {
+                                state = .beforeAttrName
+                            }
+                            j = scalars.index(after: j)
+                        case .unquotedAttrValue:
+                            if c == ">" {
+                                break
+                            } else if isASCIIWhitespace(c) || c.properties.isWhitespace {
+                                state = .beforeAttrName
+                            }
+                            j = scalars.index(after: j)
+                        }
+                        if case .quotedAttrValue = state {
+                            continue
+                        }
+                        if j < end, scalars[j] == ">" {
+                            break
+                        }
+                    }
+
+                    guard j < end else {
+                        i = end
+                        break
+                    }
+
+                    let tagSlice = html[tagStart..<j]
+                    body(.tag(tagSlice))
+                    i = scalars.index(after: j)
+
+                    let parsed = parseTagHeader(String(tagSlice))
+                    if !parsed.isClosing, !parsed.isSelfClosing, rawTextContainerTags.contains(parsed.name) {
+                        let expectedName = Array(parsed.name.unicodeScalars.map(\.value))
+                        let rawStart = i
+                        var p = rawStart
+                        var foundClose = false
+                        while p < end {
+                            if scalars[p] == "<" {
+                                let slashIdx = scalars.index(after: p)
+                                if slashIdx < end, scalars[slashIdx] == "/" {
+                                    var k = scalars.index(after: slashIdx)
+                                    var matched = true
+                                    for expectedScalar in expectedName {
+                                        if k >= end || asciiLowercased(scalars[k]) != expectedScalar {
+                                            matched = false
+                                            break
+                                        }
+                                        k = scalars.index(after: k)
+                                    }
+                                    if matched,
+                                       k == end || scalars[k] == ">" || scalars[k] == "/" || isASCIIWhitespace(scalars[k])
+                                    {
+                                        if rawStart < p {
+                                            body(.rawText(tagName: parsed.name, content: html[rawStart..<p]))
+                                        }
+                                        var closeEnd = k
+                                        while closeEnd < end, scalars[closeEnd] != ">" {
+                                            closeEnd = scalars.index(after: closeEnd)
+                                        }
+                                        if closeEnd < end {
+                                            body(.tag(html[slashIdx..<closeEnd]))
+                                            i = scalars.index(after: closeEnd)
+                                        } else {
+                                            body(.tag(html[slashIdx..<end]))
+                                            i = end
+                                        }
+                                        foundClose = true
+                                        break
+                                    }
+                                }
+                            }
+                            p = scalars.index(after: p)
+                        }
+                        if !foundClose {
+                            if rawStart < end {
+                                body(.rawText(tagName: parsed.name, content: html[rawStart..<end]))
+                            }
+                            i = end
+                        }
+                    }
+                    continue
+                }
+
+                // Any other '<' (e.g. "1 < 2") is literal text.
+                let textStart = i
+                i = n1
+                while i < end, scalars[i] != "<" {
+                    i = scalars.index(after: i)
+                }
+                body(.text(html[textStart..<i]))
             } else {
                 let textStart = i
                 while i < end, scalars[i] != "<" {
@@ -384,7 +587,7 @@ public enum InertWebArchiveExtractor: Sendable {
             }
         }
 
-        forEachHTMLToken(in: html, isSkipping: { skippedTag != nil }) { token in
+        forEachHTMLToken(in: html) { token in
             switch token {
             case .tag(let rawTagSlice):
                 let parsed = parseTagHeader(String(rawTagSlice))
@@ -419,6 +622,10 @@ public enum InertWebArchiveExtractor: Sendable {
                     omittedResources += 1
                 }
 
+                if droppedVoidTags.contains(parsed.name) {
+                    return
+                }
+
                 if droppedContainerTags.contains(parsed.name) {
                     if !parsed.isSelfClosing {
                         skippedTag = parsed.name
@@ -432,7 +639,7 @@ public enum InertWebArchiveExtractor: Sendable {
                 } else if blockBreakTags.contains(parsed.name) {
                     appendText("\n")
                 }
-            case .text(let rawSlice):
+            case .rawText(_, let rawSlice), .text(let rawSlice):
                 if skippedTag == nil {
                     let decoded = decodeEntities(String(rawSlice))
                     appendText(decoded)
@@ -453,22 +660,82 @@ public enum InertWebArchiveExtractor: Sendable {
 
     // MARK: - Linear HTML Sanitizer
 
+    private static func isDoctypeDeclaration(_ rawTag: String) -> Bool {
+        let trimmed = rawTag.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard trimmed.hasPrefix("!doctype") else { return false }
+        let rest = trimmed.dropFirst("!doctype".count)
+        return rest.isEmpty || rest.first?.isWhitespace == true
+    }
+
+    private static func isDroppedMetaTag(_ attributesRaw: String) -> Bool {
+        for (name, value) in parseAttributes(attributesRaw) {
+            let lowerName = name.lowercased()
+            if lowerName == "charset" {
+                return true
+            }
+            if lowerName == "http-equiv" {
+                let decoded = decodeAttributeEntitiesForSecurityCheck(value)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if decoded == "refresh"
+                    || decoded == "content-security-policy"
+                    || decoded == "content-type"
+                {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private static func stripActiveHTML(_ html: String) -> (html: String, strippedCount: Int) {
         var result = ""
-        result.reserveCapacity(html.utf8.count + inertCSPMetaTag.utf8.count + 32)
+        result.reserveCapacity(html.utf8.count + inertCharsetMetaTag.utf8.count + inertCSPMetaTag.utf8.count + 48)
         var strippedCount = 0
-        var injectedCSP = false
+        var injectedHeaderMeta = false
+        var seenNonWhitespace = false
         var skippedTag: String?
 
-        forEachHTMLToken(in: html, isSkipping: { skippedTag != nil }) { token in
+        func ensureHeaderMetaInjected() {
+            guard !injectedHeaderMeta else { return }
+            result.append(inertCharsetMetaTag)
+            result.append("\n")
+            result.append(inertCSPMetaTag)
+            result.append("\n")
+            injectedHeaderMeta = true
+        }
+
+        forEachHTMLToken(in: html) { token in
             switch token {
             case .tag(let rawTagSlice):
                 let rawTag = String(rawTagSlice)
                 let parsed = parseTagHeader(rawTag)
+
+                if parsed.rawPrefixIsDeclaration {
+                    if !seenNonWhitespace, !injectedHeaderMeta, isDoctypeDeclaration(rawTag) {
+                        result.append("<!DOCTYPE html>\n")
+                        ensureHeaderMetaInjected()
+                        seenNonWhitespace = true
+                    } else {
+                        strippedCount += 1
+                    }
+                    return
+                }
+
+                seenNonWhitespace = true
+                ensureHeaderMetaInjected()
+
                 if let activeSkip = skippedTag {
                     if parsed.isClosing, parsed.name == activeSkip {
                         skippedTag = nil
                     }
+                    return
+                }
+
+                guard !parsed.name.isEmpty else { return }
+
+                if !parsed.isClosing, droppedVoidTags.contains(parsed.name) {
+                    strippedCount += 1
                     return
                 }
 
@@ -480,26 +747,21 @@ public enum InertWebArchiveExtractor: Sendable {
                     return
                 }
 
-                if parsed.name == "base" {
+                if parsed.name == "base" || parsed.name == "animate" || parsed.name == "set" {
                     strippedCount += 1
                     return
                 }
 
-                if parsed.name == "meta" {
-                    let lowerAttrs = parsed.attributesRaw.lowercased()
-                    if lowerAttrs.contains("http-equiv") && (lowerAttrs.contains("refresh") || lowerAttrs.contains("content-security-policy")) {
-                        strippedCount += 1
-                        return
-                    }
-                }
-
-                if parsed.isClosing {
-                    result.append("</\(parsed.name)>")
+                if parsed.name == "meta", !parsed.isClosing, isDroppedMetaTag(parsed.attributesRaw) {
+                    strippedCount += 1
                     return
                 }
 
-                if parsed.rawPrefixIsDeclaration {
-                    result.append("<\(rawTag)>")
+                if parsed.isClosing {
+                    if sanitizeDroppedContainerTags.contains(parsed.name) || droppedVoidTags.contains(parsed.name) {
+                        return
+                    }
+                    result.append("</\(parsed.name)>")
                     return
                 }
 
@@ -511,22 +773,31 @@ public enum InertWebArchiveExtractor: Sendable {
                     result.append(cleanAttrs)
                 }
                 result.append(parsed.isSelfClosing ? "/>" : ">")
-
-                if parsed.name == "head", !injectedCSP {
-                    result.append("\n")
-                    result.append(inertCSPMetaTag)
-                    injectedCSP = true
+            case .rawText(let tagName, let rawSlice):
+                if skippedTag == nil {
+                    seenNonWhitespace = true
+                    ensureHeaderMetaInjected()
+                    let text = String(rawSlice)
+                    if tagName == "style" {
+                        result.append(text.replacingOccurrences(of: "<", with: "\\3c "))
+                    } else {
+                        result.append(text.replacingOccurrences(of: "<", with: "&lt;"))
+                    }
                 }
             case .text(let rawSlice):
                 if skippedTag == nil {
-                    result.append(contentsOf: rawSlice)
+                    if !seenNonWhitespace, rawSlice.unicodeScalars.allSatisfy(\.properties.isWhitespace) {
+                        result.append(contentsOf: rawSlice)
+                    } else {
+                        seenNonWhitespace = true
+                        ensureHeaderMetaInjected()
+                        result.append(String(rawSlice).replacingOccurrences(of: "<", with: "&lt;"))
+                    }
                 }
             }
         }
 
-        if !injectedCSP {
-            result = "\(inertCSPMetaTag)\n\(result)"
-        }
+        ensureHeaderMetaInjected()
         return (result, strippedCount)
     }
 
@@ -571,7 +842,7 @@ public enum InertWebArchiveExtractor: Sendable {
 
     private static func hasExternalResourceReference(in attributesRaw: String) -> Bool {
         let lower = attributesRaw.lowercased()
-        guard lower.contains("src") || lower.contains("href") || lower.contains("srcset") else { return false }
+        guard lower.contains("src") || lower.contains("href") || lower.contains("srcset") || lower.contains("poster") else { return false }
         for (attrName, attrValue) in parseAttributes(attributesRaw) {
             let key = attrName.lowercased()
             guard key == "src" || key == "href" || key == "srcset" || key == "poster" else { continue }
@@ -583,24 +854,44 @@ public enum InertWebArchiveExtractor: Sendable {
         return false
     }
 
+    private static func isSafeAttributeName(_ name: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        return name.unicodeScalars.allSatisfy { scalar in
+            !scalar.properties.isWhitespace
+                && scalar.properties.generalCategory != .control
+                && scalar != "\""
+                && scalar != "'"
+                && scalar != "<"
+                && scalar != ">"
+                && scalar != "/"
+                && scalar != "="
+                && scalar != "`"
+        }
+    }
+
     private static func sanitizeAttributes(_ attributesRaw: String) -> (String, Int) {
         guard !attributesRaw.isEmpty else { return ("", 0) }
         var kept: [String] = []
         var stripped = 0
         for (name, value) in parseAttributes(attributesRaw) {
+            guard isSafeAttributeName(name) else {
+                stripped += 1
+                continue
+            }
             let lowerName = name.lowercased()
             // Drop all inline event handlers (onclick, onerror, onload, etc.)
             if lowerName.hasPrefix("on") {
                 stripped += 1
                 continue
             }
-            // Drop dangerous URI schemes in URL-bearing attributes
+            // Drop dangerous URI schemes in URL-bearing attributes (including entity-obfuscated forms).
             if ["href", "src", "xlink:href", "action", "formaction", "poster", "srcdoc", "data"].contains(lowerName) {
                 if lowerName == "srcdoc" {
                     stripped += 1
                     continue
                 }
-                let collapsed = value.unicodeScalars
+                let decodedValue = decodeAttributeEntitiesForSecurityCheck(value)
+                let collapsed = decodedValue.unicodeScalars
                     .filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0) }
                     .map(String.init)
                     .joined()
@@ -610,7 +901,15 @@ public enum InertWebArchiveExtractor: Sendable {
                     continue
                 }
             }
-            let escaped = value.replacingOccurrences(of: "\"", with: "&quot;")
+            var escaped = ""
+            escaped.reserveCapacity(value.count)
+            for scalar in value.unicodeScalars {
+                if scalar == "\"" {
+                    escaped.append("&quot;")
+                } else {
+                    escaped.unicodeScalars.append(scalar)
+                }
+            }
             kept.append("\(name)=\"\(escaped)\"")
         }
         return (kept.joined(separator: " "), stripped)
@@ -618,36 +917,39 @@ public enum InertWebArchiveExtractor: Sendable {
 
     private static func parseAttributes(_ raw: String) -> [(name: String, value: String)] {
         var result: [(String, String)] = []
-        let chars = Array(raw)
-        let count = chars.count
+        let scalars = Array(raw.unicodeScalars)
+        let count = scalars.count
         var i = 0
         while i < count {
-            while i < count, chars[i].isWhitespace { i += 1 }
+            while i < count, scalars[i].properties.isWhitespace || scalars[i] == "/" { i += 1 }
             guard i < count else { break }
             let nameStart = i
-            while i < count, !chars[i].isWhitespace, chars[i] != "=" { i += 1 }
-            let name = String(chars[nameStart..<i])
-            guard !name.isEmpty else { break }
-            while i < count, chars[i].isWhitespace { i += 1 }
-            if i < count, chars[i] == "=" {
+            while i < count, !scalars[i].properties.isWhitespace, scalars[i] != "/", scalars[i] != "=" { i += 1 }
+            let name = String(String.UnicodeScalarView(scalars[nameStart..<i]))
+            if name.isEmpty {
                 i += 1
-                while i < count, chars[i].isWhitespace { i += 1 }
+                continue
+            }
+            while i < count, scalars[i].properties.isWhitespace { i += 1 }
+            if i < count, scalars[i] == "=" {
+                i += 1
+                while i < count, scalars[i].properties.isWhitespace { i += 1 }
                 guard i < count else {
                     result.append((name, ""))
                     break
                 }
                 let value: String
-                if chars[i] == "\"" || chars[i] == "'" {
-                    let q = chars[i]
+                if scalars[i] == "\"" || scalars[i] == "'" {
+                    let q = scalars[i]
                     i += 1
                     let valStart = i
-                    while i < count, chars[i] != q { i += 1 }
-                    value = String(chars[valStart..<i])
+                    while i < count, scalars[i] != q { i += 1 }
+                    value = String(String.UnicodeScalarView(scalars[valStart..<i]))
                     if i < count { i += 1 }
                 } else {
                     let valStart = i
-                    while i < count, !chars[i].isWhitespace { i += 1 }
-                    value = String(chars[valStart..<i])
+                    while i < count, !scalars[i].properties.isWhitespace { i += 1 }
+                    value = String(String.UnicodeScalarView(scalars[valStart..<i]))
                 }
                 result.append((name, value))
             } else {
@@ -655,6 +957,89 @@ public enum InertWebArchiveExtractor: Sendable {
             }
         }
         return result
+    }
+
+    /// Single-pass HTML5-faithful entity decoder for security checks on attribute values:
+    /// decodes arbitrary-length numeric references (decimal/hex, optional semicolon, arbitrary zero-padding)
+    /// and key named references (`&colon;`, `&Tab;`, `&NewLine;`, `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`).
+    private static func decodeAttributeEntitiesForSecurityCheck(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var out = ""
+        out.reserveCapacity(text.count)
+        let scalars = Array(text.unicodeScalars)
+        let count = scalars.count
+        var i = 0
+        while i < count {
+            if scalars[i] == "&", i + 1 < count {
+                if scalars[i + 1] == "#" {
+                    var j = i + 2
+                    let isHex = j < count && (scalars[j] == "x" || scalars[j] == "X")
+                    if isHex { j += 1 }
+                    let digitsStart = j
+                    var codePoint: UInt32 = 0
+                    var overflow = false
+                    while j < count {
+                        let v = scalars[j].value
+                        let digit: UInt32?
+                        if v >= 0x30 && v <= 0x39 {
+                            digit = v - 0x30
+                        } else if isHex && v >= 0x41 && v <= 0x46 {
+                            digit = v - 0x41 + 10
+                        } else if isHex && v >= 0x61 && v <= 0x66 {
+                            digit = v - 0x61 + 10
+                        } else {
+                            digit = nil
+                        }
+                        guard let d = digit else { break }
+                        if !overflow {
+                            let base: UInt32 = isHex ? 16 : 10
+                            if codePoint > (0x10FFFF - d) / base {
+                                overflow = true
+                            } else {
+                                codePoint = codePoint * base + d
+                            }
+                        }
+                        j += 1
+                    }
+                    if j > digitsStart {
+                        if j < count, scalars[j] == ";" { j += 1 }
+                        if !overflow, let scalar = UnicodeScalar(codePoint) {
+                            out.unicodeScalars.append(scalar)
+                        } else {
+                            out.unicodeScalars.append("\u{FFFD}")
+                        }
+                        i = j
+                        continue
+                    }
+                } else if isASCIILetter(scalars[i + 1]) {
+                    var j = i + 1
+                    let limit = min(count, i + 16)
+                    while j < limit, isASCIILetter(scalars[j]) { j += 1 }
+                    if j < count, scalars[j] == ";" {
+                        let named = String(String.UnicodeScalarView(scalars[(i + 1)..<j])).lowercased()
+                        let replacement: UnicodeScalar? = switch named {
+                        case "colon": ":"
+                        case "tab": "\t"
+                        case "newline": "\n"
+                        case "amp": "&"
+                        case "lt": "<"
+                        case "gt": ">"
+                        case "quot": "\""
+                        case "apos": "'"
+                        default: nil
+                        }
+                        if let replacement {
+                            out.unicodeScalars.append(replacement)
+                            i = j + 1
+                            continue
+                        }
+                    }
+                }
+            }
+            out.unicodeScalars.append(scalars[i])
+            i += 1
+        }
+        return out
     }
 
     // MARK: - Entity Decoding, Encoding, and Whitespace Normalization

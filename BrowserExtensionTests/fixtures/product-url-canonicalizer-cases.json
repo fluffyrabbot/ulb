@@ -49,6 +49,12 @@
       "expected": "https://shop.example.org/item/42?color=navy"
     },
     {
+      "name": "Amazon US trailing-dot FQDN dp canonicalizes cleanly",
+      "input": "https://www.amazon.com./dp/b09xs7jwhh?utm_source=x",
+      "stripFragment": false,
+      "expected": "https://www.amazon.com/dp/B09XS7JWHH"
+    },
+    {
       "name": "Generic URL preserves hashbang SPA route even when stripFragment is true",
       "input": "https://shop.example.org/app?utm_term=promo#!/sku/99",
       "stripFragment": true,
@@ -57,8 +63,13 @@
   ],
   "checkout": [
     { "url": "https://checkout.stripe.com/c/pay/cs_test_123", "expected": true },
+    { "url": "https://checkout.stripe.com./c/pay/cs_test_123", "expected": true },
+    { "url": "https://www.paypal.com./checkoutnow?token=abc", "expected": true },
     { "url": "https://www.amazon.com/gp/cart/view.html", "expected": true },
+    { "url": "https://www.amazon.com./gp/buy/spc/handlers/display.html", "expected": true },
     { "url": "https://store.example.com/en-us/checkout/shipping", "expected": true },
+    { "url": "https://shop.example/products/../checkout", "expected": true },
+    { "url": "https://shop.example/checkout/../products/x", "expected": false },
     { "url": "https://store.example.com/app#/cart", "expected": true },
     { "url": "https://www.amazon.com/dp/B09XS7JWHH", "expected": false },
     { "url": "https://store.example.com/products/travel-pack", "expected": false }

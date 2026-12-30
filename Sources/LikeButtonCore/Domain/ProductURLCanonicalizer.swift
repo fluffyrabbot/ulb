@@ -48,16 +48,40 @@ public enum ProductURLCanonicalizer: Sendable {
     /// Returns `true` when `url` points to a checkout, cart, billing, or payment surface.
     public static func isCheckoutOrPaymentURL(_ url: URL) -> Bool {
         guard let web = WebURL(url) else { return false }
-        let host = web.host
+        let host = CaptureBarConfiguration.normalizeHost(web.host) ?? web.host
         if checkoutPaymentHosts.contains(host) { return true }
-        let path = url.path(percentEncoded: false)
+        let path = removeDotSegments(url.path(percentEncoded: false))
         if isCheckoutPath(path, onHost: host) {
             return true
         }
-        if let fragmentPath = hashRoutePath(from: url), isCheckoutPath(fragmentPath, onHost: host) {
+        if let fragmentPath = hashRoutePath(from: url),
+           isCheckoutPath(removeDotSegments(fragmentPath), onHost: host)
+        {
             return true
         }
         return false
+    }
+
+    private static func removeDotSegments(_ path: String) -> String {
+        guard path.contains("/.") || path == "." || path == ".." else { return path }
+        let hasLeadingSlash = path.hasPrefix("/")
+        let trailingSlash = path.hasSuffix("/") || path.hasSuffix("/.") || path.hasSuffix("/..")
+        var output: [Substring] = []
+        for segment in path.split(separator: "/", omittingEmptySubsequences: false) {
+            switch segment {
+            case "", ".":
+                continue
+            case "..":
+                if !output.isEmpty { output.removeLast() }
+            default:
+                output.append(segment)
+            }
+        }
+        var result = (hasLeadingSlash ? "/" : "") + output.joined(separator: "/")
+        if trailingSlash && !result.hasSuffix("/") {
+            result.append("/")
+        }
+        return result
     }
 
     private static func hashRoutePath(from url: URL) -> String? {
@@ -98,7 +122,7 @@ public enum ProductURLCanonicalizer: Sendable {
               url.user() == nil,
               url.password() == nil
         else { return url }
-        let host = web.host
+        let host = CaptureBarConfiguration.normalizeHost(web.host) ?? web.host
         let path = url.path(percentEncoded: false)
 
         if let amazonMatch = host.wholeMatch(of: /^(?:www\.|m\.|smile\.)?amazon\.([a-z]{2,3}(?:\.[a-z]{2})?)$/) {
