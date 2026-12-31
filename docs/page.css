@@ -99,13 +99,20 @@ button, input { font: inherit; color: inherit; }
 /* Masthead */
 
 .masthead {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
   max-width: 1120px; margin: 0 auto; padding: 18px var(--gutter);
 }
 .masthead-name { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap; }
 .masthead-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 18px; font-size: 15px; }
 .masthead-links a { color: var(--text-secondary); text-decoration: none; }
 .masthead-links a:hover { color: var(--text); }
+.lang-switch {
+  flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px;
+  font-size: 13px; padding-top: 6px; border-top: 1px solid var(--hairline);
+}
+.lang-switch a { color: var(--text-secondary); text-decoration: none; white-space: nowrap; }
+.lang-switch a:hover { color: var(--text); }
+.lang-switch a[aria-current="page"] { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Sections */
 

@@ -6,7 +6,7 @@ export const BROWSER_CAPTURE = {
   fileName: "great-wave.jpg",
   source: "artic.edu",
   address: "https://www.artic.edu/artworks/24645",
-  picture: "samples/great-wave.jpg",
+  picture: new URL("../samples/great-wave.jpg", import.meta.url).href,
 };
 
 /**
@@ -157,7 +157,7 @@ export function saveExamples(store, now = new Date()) {
       fileName: "cosmic-cliffs.jpg",
       source: "science.nasa.gov",
       address: "https://science.nasa.gov/asset/webb/cosmic-cliffs-in-the-carina-nebula/",
-      picture: "samples/cosmic-cliffs.jpg",
+      picture: new URL("../samples/cosmic-cliffs.jpg", import.meta.url).href,
     },
     minutesAgo(21),
   );
