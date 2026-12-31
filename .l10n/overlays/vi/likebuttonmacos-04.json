@@ -164,7 +164,7 @@
     "source_hash": "da2c78797b24532e"
   },
   "LikeButtonMacOS::Do not record reactions given on sites or note clipboard origins; save only what you explicitly drop, copy or file.": {
-    "value": "Không ghi lại phản ứng đã đưa trên trang web hay ghi nguồn bảng tạm; chỉ lưu những gì bạn chủ động thả, sao chép hoặc xếp.",
+    "value": "Không ghi phản ứng trên web hay nguồn nội dung đã sao chép. Chỉ lưu những gì bạn chủ động thả, sao chép hoặc phân loại.",
     "source_hash": "fc61020b22ce5ae9"
   },
   "LikeButtonMacOS::Document": {
@@ -232,7 +232,7 @@
     "source_hash": "50603677cfa4e746"
   },
   "LikeButtonMacOS::Durable offline Markdown snapshot": {
-    "value": "Ảnh chụp nhanh Markdown ngoại tuyến bền vững",
+    "value": "Bản sao Markdown ngoại tuyến được lưu lâu dài",
     "source_hash": "7c630e1a6cf9f770"
   },
   "LikeButtonMacOS::Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches.": {
@@ -272,7 +272,7 @@
     "source_hash": "9662ee76bc867985"
   },
   "LikeButtonMacOS::Emoji button · Grid by day · Records reactions on 5 sites": {
-    "value": "Nút emoji · Lưới theo ngày · Lưu phản ứng trên 5 trang",
+    "value": "Nút emoji · Lưới theo ngày · Ghi phản ứng trên 5 trang web",
     "source_hash": "893305320ca38cde"
   },
   "LikeButtonMacOS::Enter a Discord custom emoji URL (https://cdn.discordapp.com/emojis/<id>.png, .webp, or .gif).": {
@@ -320,7 +320,7 @@
     "source_hash": "46ea99cd1535364f"
   },
   "LikeButtonMacOS::Excluded by default so private DMs are not captured automatically or noted in clipboard origin.": {
-    "value": "Được loại trừ theo mặc định để tin nhắn riêng tư không bị tự động lưu hoặc ghi vào nguồn bảng tạm.",
+    "value": "Theo mặc định, ứng dụng không tự động lưu tin nhắn trực tiếp và cũng không ghi nhận chúng là nguồn của nội dung đã sao chép.",
     "source_hash": "539293b3d3d0fd70"
   },
   "LikeButtonMacOS::Export to Markdown…": {
@@ -412,7 +412,7 @@
     "source_hash": "0b37cc10e177347e"
   },
   "LikeButtonMacOS::File Reviewed Item": {
-    "value": "Xếp mục đang xem xét",
+    "value": "Phân loại mục đang xem lại",
     "source_hash": "5adb705204b738af"
   },
   "LikeButtonMacOS::File into Archive-Only bucket": {

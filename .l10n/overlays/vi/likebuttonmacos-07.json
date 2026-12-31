@@ -84,7 +84,7 @@
     "source_hash": "46dfd96c0c731e70"
   },
   "LikeButtonMacOS::Note where copies come from": {
-    "value": "Ghi chú nơi bản sao đến từ",
+    "value": "Ghi lại nguồn nội dung đã sao chép",
     "source_hash": "577718c86008aff0"
   },
   "LikeButtonMacOS::Nothing chosen yet": {
@@ -148,15 +148,15 @@
     "source_hash": "a7f87c2e2d210440"
   },
   "LikeButtonMacOS::Offline Markdown snapshots only": {
-    "value": "Chỉ ảnh chụp nhanh Markdown ngoại tuyến",
+    "value": "Chỉ các bản sao Markdown ngoại tuyến",
     "source_hash": "880d3295030f5e8d"
   },
   "LikeButtonMacOS::Offline Snapshot": {
-    "value": "Ảnh chụp nhanh ngoại tuyến",
+    "value": "Bản sao ngoại tuyến",
     "source_hash": "9f39f10ec1cab727"
   },
   "LikeButtonMacOS::Offline Snapshots": {
-    "value": "Ảnh chụp nhanh ngoại tuyến",
+    "value": "Các bản sao ngoại tuyến",
     "source_hash": "6a8f8ba39997fe68"
   },
   "LikeButtonMacOS::Offline copy saved": {
@@ -164,7 +164,7 @@
     "source_hash": "d73135b9012b2030"
   },
   "LikeButtonMacOS::Offline snapshot": {
-    "value": "Ảnh chụp nhanh ngoại tuyến",
+    "value": "Bản sao ngoại tuyến",
     "source_hash": "95e5e8f3e7670c77"
   },
   "LikeButtonMacOS::Older high-signal saves from prior months appear here once your archive matures.": {
@@ -432,7 +432,7 @@
     "source_hash": "138d9014f397fb5e"
   },
   "LikeButtonMacOS::Place of %@": {
-    "value": "Địa điểm của %@",
+    "value": "Vị trí của %@ trong danh sách",
     "source_hash": "65c814e2db7864e1"
   },
   "LikeButtonMacOS::Play": {
@@ -444,7 +444,7 @@
     "source_hash": "5accc9587e9da96f"
   },
   "LikeButtonMacOS::Play inside Review": {
-    "value": "Phát trong phần Xem lại",
+    "value": "Phát trong chế độ Xem lại",
     "source_hash": "a93559d636456856"
   },
   "LikeButtonMacOS::Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.": {

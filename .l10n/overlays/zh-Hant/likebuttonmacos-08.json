@@ -104,11 +104,11 @@
     "source_hash": "0f7544de00d426a6"
   },
   "LikeButtonMacOS::Rate": {
-    "value": "速率",
+    "value": "反應率",
     "source_hash": "eef1b7e7d4803b1b"
   },
   "LikeButtonMacOS::Rates": {
-    "value": "速率",
+    "value": "反應率",
     "source_hash": "88bf19752106a878"
   },
   "LikeButtonMacOS::Raw Markdown": {
@@ -136,7 +136,7 @@
     "source_hash": "39de643bab7a110c"
   },
   "LikeButtonMacOS::Reaction Rates": {
-    "value": "反應速率",
+    "value": "反應率",
     "source_hash": "46a0a5c169ea2969"
   },
   "LikeButtonMacOS::Reactions": {
@@ -212,7 +212,7 @@
     "source_hash": "061bed2e43e0c402"
   },
   "LikeButtonMacOS::Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.": {
-    "value": "在背景記錄全部七個網站上的讚、書籤、推文、星標、釘選與儲存，並隱藏桌面按鈕。",
+    "value": "隱藏桌面按鈕，並在背景記錄你在七個網站上按讚、加入書籤、投贊成票、加上星號、釘選和儲存的操作。",
     "source_hash": "c8ff6e8d65b2634a"
   },
   "LikeButtonMacOS::Recording notice pending": {
@@ -368,15 +368,15 @@
     "source_hash": "8ef350d6e6a06231"
   },
   "LikeButtonMacOS::Review": {
-    "value": "檢閱",
+    "value": "審閱",
     "source_hash": "c67ede75b51dbfdb"
   },
   "LikeButtonMacOS::Review Current View": {
-    "value": "檢閱目前檢視",
+    "value": "審閱目前顯示的項目",
     "source_hash": "2e623fe9bdfc2f5c"
   },
   "LikeButtonMacOS::Review from Here": {
-    "value": "從這裡檢閱",
+    "value": "從這裡開始審閱",
     "source_hash": "9081e5be7d43a01b"
   },
   "LikeButtonMacOS::Revoked": {
@@ -440,7 +440,7 @@
     "source_hash": "ca757c0cc3ae7a9e"
   },
   "LikeButtonMacOS::Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.": {
-    "value": "儲存段落、連結與書籤並附上來源頁面資訊，以便在檢閱模式中用鍵盤進行分揀。",
+    "value": "儲存段落、連結與書籤並附上來源頁面資訊，以便在審閱模式中用鍵盤分類整理。",
     "source_hash": "b64c58cbc05c6cc9"
   },
   "LikeButtonMacOS::Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.": {

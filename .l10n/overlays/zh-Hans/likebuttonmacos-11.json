@@ -348,7 +348,7 @@
     "source_hash": "dd1ba22347ccda01"
   },
   "LikeButtonMacOS::clipboard origin off": {
-    "value": "不记录剪贴板来源",
+    "value": "不记录复制内容的来源",
     "source_hash": "80231da0f78dc589"
   },
   "LikeButtonMacOS::e.g. 100": {
@@ -384,7 +384,7 @@
     "source_hash": "b55b38182b503b3b"
   },
   "LikeButtonMacOS::notes clipboard origins": {
-    "value": "记录剪贴板来源",
+    "value": "记录复制内容的来源",
     "source_hash": "57306e5f20aaa86d"
   },
   "LikeButtonMacOS::octocat (optional when token is saved)": {

@@ -84,7 +84,7 @@
     "source_hash": "46dfd96c0c731e70"
   },
   "LikeButtonMacOS::Note where copies come from": {
-    "value": "Indicar de dónde vienen las copias",
+    "value": "Registrar el origen de lo que copias",
     "source_hash": "577718c86008aff0"
   },
   "LikeButtonMacOS::Nothing chosen yet": {
@@ -236,7 +236,7 @@
     "source_hash": "2dcc45abdcea3b62"
   },
   "LikeButtonMacOS::Open Safari Settings…": {
-    "value": "Abrir ajustes de Safari…",
+    "value": "Abrir Configuración de Safari…",
     "source_hash": "25713a73ff5bff6e"
   },
   "LikeButtonMacOS::Open Source": {
@@ -248,7 +248,7 @@
     "source_hash": "7be37a6b7591b6a5"
   },
   "LikeButtonMacOS::Open System Settings": {
-    "value": "Abrir ajustes del sistema",
+    "value": "Abrir Configuración del Sistema",
     "source_hash": "44c0467340a8c081"
   },
   "LikeButtonMacOS::Open Universal Like Button when you sign in": {
@@ -444,7 +444,7 @@
     "source_hash": "5accc9587e9da96f"
   },
   "LikeButtonMacOS::Play inside Review": {
-    "value": "Reproducir dentro de Revisión",
+    "value": "Reproducir en el modo Revisión",
     "source_hash": "a93559d636456856"
   },
   "LikeButtonMacOS::Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.": {

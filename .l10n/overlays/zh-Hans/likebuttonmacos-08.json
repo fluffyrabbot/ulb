@@ -56,7 +56,7 @@
     "source_hash": "b166ee6ac9dcdfcd"
   },
   "LikeButtonMacOS::Products Under $100": {
-    "value": "低于 $100 的商品",
+    "value": "不超过 $100 的商品",
     "source_hash": "0a3976b9e3b3a4a6"
   },
   "LikeButtonMacOS::Products only": {
@@ -104,11 +104,11 @@
     "source_hash": "0f7544de00d426a6"
   },
   "LikeButtonMacOS::Rate": {
-    "value": "频率",
+    "value": "反应率",
     "source_hash": "eef1b7e7d4803b1b"
   },
   "LikeButtonMacOS::Rates": {
-    "value": "频率",
+    "value": "反应率",
     "source_hash": "88bf19752106a878"
   },
   "LikeButtonMacOS::Raw Markdown": {
@@ -136,7 +136,7 @@
     "source_hash": "39de643bab7a110c"
   },
   "LikeButtonMacOS::Reaction Rates": {
-    "value": "反应频率",
+    "value": "反应率",
     "source_hash": "46a0a5c169ea2969"
   },
   "LikeButtonMacOS::Reactions": {

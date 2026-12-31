@@ -464,7 +464,7 @@
     "source_hash": "838c24f56972c215"
   },
   "LikeButtonMacOS::Account Backfill": {
-    "value": "Relleno de cuenta",
+    "value": "Importar historial de la cuenta",
     "source_hash": "aaa6ffd7a9890659"
   },
   "LikeButtonMacOS::Action required": {

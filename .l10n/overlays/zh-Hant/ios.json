@@ -1,6 +1,6 @@
 {
   "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
-    "value": "%@ 的儲存功能已暫停，請重新連結資料夾或改用裝置上的資料夾，以免資料在未提示的情況下寫入錯誤位置。",
+    "value": "%@ 儲存已暫停，請重新連結資料夾或改用裝置上的資料夾，以免資料在未提示的情況下寫入錯誤位置。",
     "source_hash": "89a8efb4ac2c726c"
   },
   "iOS::%lld items": {

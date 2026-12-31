@@ -1,6 +1,6 @@
 {
   "LikeButtonMacOS::Change individual reactions in Settings without applying a preset.": {
-    "value": "Cambia reacciones individuales en Ajustes sin aplicar un preajuste.",
+    "value": "Cambia reacciones individuales en Configuración sin aplicar un preajuste.",
     "source_hash": "c5b15080aaae4eb1"
   },
   "LikeButtonMacOS::Change individual reactions without applying a setup.": {
@@ -416,7 +416,7 @@
     "source_hash": "bcd7b00adc522f96"
   },
   "LikeButtonMacOS::Couldn’t open Safari Settings automatically. Open Safari → Settings → Extensions and enable Universal Like Button.": {
-    "value": "No se pudo abrir Ajustes de Safari automáticamente. Abre Safari → Ajustes → Extensiones y activa Universal Like Button.",
+    "value": "No se pudo abrir Configuración de Safari automáticamente. Abre Safari → Configuración → Extensiones y activa Universal Like Button.",
     "source_hash": "6799b30691a52a81"
   },
   "LikeButtonMacOS::Couldn’t register this app. %@": {
@@ -440,7 +440,7 @@
     "source_hash": "91a78b30e01ad45a"
   },
   "LikeButtonMacOS::Counts the posts you see on X, Bluesky and Reddit in the browser, and the ones you react to there, for the share you react to. A post is seen once most of it has been on the screen for a second, and counts once a day.": {
-    "value": "Cuenta las publicaciones que ves en X, Bluesky y Reddit en el navegador, y a las que reaccionas allí, para la proporción de tus reacciones. Una publicación se cuenta como vista cuando la mayor parte ha estado en pantalla durante un segundo y se cuenta una vez al día.",
+    "value": "Para calcular tu tasa de reacción, la app cuenta cuántas publicaciones ves en X, Bluesky y Reddit en el navegador y a cuántas de ellas reaccionas. Una publicación se cuenta como vista cuando la mayor parte ha estado en pantalla durante un segundo y se cuenta una vez al día.",
     "source_hash": "960cfa8d6263d73c"
   },
   "LikeButtonMacOS::Currency": {

@@ -464,7 +464,7 @@
     "source_hash": "838c24f56972c215"
   },
   "LikeButtonMacOS::Account Backfill": {
-    "value": "帳號回填",
+    "value": "匯入帳號歷史記錄",
     "source_hash": "aaa6ffd7a9890659"
   },
   "LikeButtonMacOS::Action required": {

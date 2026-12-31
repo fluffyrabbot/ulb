@@ -68,7 +68,7 @@
     "source_hash": "6bd15ea45c967842"
   },
   "LikeButtonMacOS::Update URL": {
-    "value": "URL de actualización",
+    "value": "Actualizar URL",
     "source_hash": "b76595e77f766957"
   },
   "LikeButtonMacOS::Update Webhook URL for %@": {
@@ -348,7 +348,7 @@
     "source_hash": "dd1ba22347ccda01"
   },
   "LikeButtonMacOS::clipboard origin off": {
-    "value": "origen del portapapeles desactivado",
+    "value": "no registra el origen de lo que copias",
     "source_hash": "80231da0f78dc589"
   },
   "LikeButtonMacOS::e.g. 100": {
@@ -384,7 +384,7 @@
     "source_hash": "b55b38182b503b3b"
   },
   "LikeButtonMacOS::notes clipboard origins": {
-    "value": "registra los orígenes del portapapeles",
+    "value": "registra el origen de lo que copias",
     "source_hash": "57306e5f20aaa86d"
   },
   "LikeButtonMacOS::octocat (optional when token is saved)": {

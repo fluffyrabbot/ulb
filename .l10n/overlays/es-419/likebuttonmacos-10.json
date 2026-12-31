@@ -276,7 +276,7 @@
     "source_hash": "bcd4231d3c882631"
   },
   "LikeButtonMacOS::The rates start again from nothing. What is recorded in the history stays.": {
-    "value": "Las tasas vuelven a empezar desde cero. Lo que está registrado en el historial se mantiene.",
+    "value": "Las tasas de reacción se calcularán desde cero. Se conservará lo guardado en el historial.",
     "source_hash": "98f0910f8489f1c1"
   },
   "LikeButtonMacOS::The reaction was removed, but the Context Packs that shared it could not be changed: %@": {

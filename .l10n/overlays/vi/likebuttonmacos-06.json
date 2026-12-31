@@ -304,7 +304,7 @@
     "source_hash": "c5d61ae4540a72d8"
   },
   "LikeButtonMacOS::Moved reviewed item to %@.": {
-    "value": "Đã chuyển mục đã xem sang %@.",
+    "value": "Đã chuyển mục vừa xem lại vào %@.",
     "source_hash": "ad8b5f7b4536d405"
   },
   "LikeButtonMacOS::Moving your items…": {
@@ -380,7 +380,7 @@
     "source_hash": "c4a621bd02ddf146"
   },
   "LikeButtonMacOS::No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.": {
-    "value": "Chưa cấu hình webhook Discord nào. Thêm webhook của kênh hoặc chuỗi bên dưới để gửi thủ công từ Lịch sử và Xem xét, hoặc các liên kết phản ứng thả-để-gửi tùy chọn.",
+    "value": "Bạn chưa thiết lập webhook Discord nào. Thêm webhook của kênh hoặc luồng bên dưới để gửi thủ công từ Lịch sử và chế độ Xem lại, hoặc liên kết webhook với một phản ứng để gửi khi thả.",
     "source_hash": "d3f5ccdd851e4c42"
   },
   "LikeButtonMacOS::No Duplicates Remaining": {

@@ -96,8 +96,8 @@
     "source_hash": "fb3c870b9b4e8f40"
   },
   "home::attr.aria_label.051": {
-    "value": "El almacén",
-    "source_hash": "b9dc3d3d041535ef"
+    "value": "La carpeta del almacén tal como la muestra Finder",
+    "source_hash": "4415c9a11e9c9cdc"
   },
   "home::attr.aria_label.059": {
     "value": "La ventana de Historial",
@@ -114,6 +114,10 @@
   "home::attr.aria_label.107": {
     "value": "Mostrar reacciones como",
     "source_hash": "2457b0083ab4cb58"
+  },
+  "home::attr.placeholder.001": {
+    "value": "Buscar",
+    "source_hash": "f108aad0c46ab5a6"
   },
   "home::button.018": {
     "value": "Copiar clave de licencia",
@@ -216,27 +220,27 @@
     "source_hash": "90202a92c758ac1e"
   },
   "home::h3.068": {
-    "value": "<span data-icon=\"bookmark\"></span> Bluesky",
+    "value": "<span data-icon=\"bookmark\"></span>Bluesky",
     "source_hash": "9847326e02b9167d"
   },
   "home::h3.070": {
-    "value": "<span data-icon=\"thumb-up\"></span> Reddit",
+    "value": "<span data-icon=\"thumb-up\"></span>Reddit",
     "source_hash": "4dcd2b22e1f121ce"
   },
   "home::h3.072": {
-    "value": "<span data-icon=\"pin\"></span> Pinterest",
+    "value": "<span data-icon=\"pin\"></span>Pinterest",
     "source_hash": "ec42908f8170c9e8"
   },
   "home::h3.074": {
-    "value": "<span data-icon=\"movie\"></span> YouTube",
+    "value": "<span data-icon=\"movie\"></span>YouTube",
     "source_hash": "fe40a26a745a7ebf"
   },
   "home::h3.076": {
-    "value": "<span data-icon=\"brand-github\"></span> GitHub",
+    "value": "<span data-icon=\"brand-github\"></span>GitHub",
     "source_hash": "15fe5d17617b4c93"
   },
   "home::h3.078": {
-    "value": "<span data-icon=\"brand-discord\"></span> Discord",
+    "value": "<span data-icon=\"brand-discord\"></span>Discord",
     "source_hash": "3911d509ad34d350"
   },
   "home::h3.094": {
@@ -316,7 +320,7 @@
     "source_hash": "16d4f0f78aabd2f1"
   },
   "home::li.063": {
-    "value": "<strong>Modo de revisión:</strong> presiona <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, luego <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> para mover o copiar, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> para enviar a la Papelera y <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> para deshacer.",
+    "value": "<strong>Modo Revisión:</strong> presiona <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, luego <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> para mover o copiar, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> para enviar a la Papelera y <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> para deshacer.",
     "source_hash": "b5745a4337401100"
   },
   "home::li.064": {
@@ -328,15 +332,15 @@
     "source_hash": "96a405e414c84e34"
   },
   "home::li.081": {
-    "value": "Arrastra un sitio sobre otro en Dados en otro lugar para explorarlos juntos sin dejar de tener carpetas separadas en el disco.",
+    "value": "Arrastra un sitio sobre otro en “Mis reacciones en la web” para explorarlos juntos sin dejar de tener carpetas separadas en el disco.",
     "source_hash": "fe7af1a277cb05fc"
   },
   "home::li.082": {
-    "value": "Un interruptor desactiva el registro de sitios en todas partes. Contar publicaciones vistas permanece desactivado de forma predeterminada y solo cuenta totales diarios.",
+    "value": "Un interruptor desactiva el registro de sitios en todas partes. “Contar publicaciones vistas” permanece desactivado de forma predeterminada y solo cuenta totales diarios.",
     "source_hash": "67d9a2068178cb41"
   },
   "home::li.085": {
-    "value": "<strong>Siete sitios de fábrica:</strong> permite el acceso opcional a <strong>Todos los sitios</strong> para la barra del puntero en el resto. Los editores interactivos como Figma, Google Docs y Miro se omiten de forma predeterminada: mantén presionada <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Opción</kbd> para saltarlos una vez o haz clic en <strong>Ocultar en el sitio</strong>.",
+    "value": "<strong>Siete sitios de fábrica:</strong> permite el acceso opcional a <strong>Todos los sitios</strong> para la barra del puntero en el resto. Los editores interactivos como Figma, Google Docs y Miro se omiten de forma predeterminada: mantén presionada <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Opción</kbd> para omitir la barra una vez o haz clic en <strong>Ocultar en el sitio</strong>.",
     "source_hash": "9fbeb0bc0fd71b3a"
   },
   "home::li.086": {
@@ -360,7 +364,7 @@
     "source_hash": "031d0a8b4abecf49"
   },
   "home::li.116": {
-    "value": "El texto web guardado se marca como datos de desconfianza y los archivos expulsados de la nube nunca se descargan durante las lecturas.",
+    "value": "El texto web guardado se marca como datos no confiables, y los archivos que solo están en la nube nunca se descargan durante las lecturas.",
     "source_hash": "6d861f39993e0289"
   },
   "home::li.117": {
@@ -384,7 +388,7 @@
     "source_hash": "07dd0905ec65af6b"
   },
   "home::li.131": {
-    "value": "Puente de bóveda de Obsidian y Markdown (<code>export-markdown</code>) y instantáneas <code>.md</code> sin conexión",
+    "value": "Puente de bóveda de Obsidian y Markdown (<code>export-markdown</code>) e instantáneas <code>.md</code> sin conexión",
     "source_hash": "6c87e4d7ac066dcc"
   },
   "home::li.132": {
@@ -412,11 +416,11 @@
     "source_hash": "aa85a4bdb3df517f"
   },
   "home::li.153": {
-    "value": "<strong>Permisos de la extensión (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> se comunica directamente con la app local o con <code>like-button-host</code> en tu computadora: no existe ningún servidor de desarrollador. <code>contextMenus</code> agrega el menú <em>Guardar con reacción</em> al hacer clic derecho, y <code>scripting</code> inyecta ayudantes de captura bajo demanda solo cuando los invocas. <code>alarms</code> vacía los recuentos diarios de publicaciones en lotes (cuando está activado), reintenta conexiones de host desconectadas, reenvía las reacciones guardadas sin conexión una vez por minuto hasta que se registran y comprueba actualizaciones de <code>manifest.json</code> sin empaquetar solo en instalaciones de desarrollador. <code>storage</code> refleja los interruptores de la app local, mantiene una cola de reintentos desconectada de hasta 500 reacciones pendientes por hasta una semana (excluyendo direcciones de adjuntos de Discord firmadas) y almacena resúmenes FNV-1a volátiles de impresiones de publicaciones solo de sesión, limitados a 10,000 claves por día; nunca URL de navegación en texto plano.",
+    "value": "<strong>Permisos de la extensión (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> se comunica directamente con la app local o con <code>like-button-host</code> en tu computadora: no existe ningún servidor de desarrollador. <code>contextMenus</code> agrega el menú <em>Guardar con reacción</em> al hacer clic derecho, y <code>scripting</code> inyecta ayudantes de captura bajo demanda solo cuando los invocas. <code>alarms</code> envía los recuentos diarios de publicaciones en lotes (cuando está activado), reintenta conexiones de host desconectadas, reenvía las reacciones guardadas sin conexión una vez por minuto hasta que se registran y comprueba actualizaciones de <code>manifest.json</code> sin empaquetar solo en instalaciones de desarrollador. <code>storage</code> refleja los interruptores de la app local, mantiene una cola de reintentos desconectada de hasta 500 reacciones pendientes por hasta una semana (excluyendo direcciones de adjuntos de Discord firmadas) y almacena resúmenes FNV-1a volátiles de impresiones de publicaciones solo de sesión, limitados a 10,000 claves por día; nunca URL de navegación en texto plano.",
     "source_hash": "8be8e9ed70526426"
   },
   "home::li.154": {
-    "value": "<strong>Comprobaciones de sitios e interruptores opcionales:</strong> En los sitios donde está activado el registro de reacciones, la extensión comprueba si hay publicaciones y botones de reacción legibles y registra solo días de calendario (nunca direcciones de páginas) en <code>site-checks.json</code>, con una advertencia tras tres días sin un botón funcional. Contar publicaciones vistas permanece desactivado de forma predeterminada (y nunca se ejecuta en Discord). Anotar de dónde vienen las copias permanece desactivado de forma predeterminada, excluye los mensajes directos de Discord y envía solo la dirección, el título y la hora de la página; nunca lo que copiaste.",
+    "value": "<strong>Comprobaciones de sitios e interruptores opcionales:</strong> En los sitios donde está activado el registro de reacciones, la extensión comprueba si hay publicaciones y botones de reacción legibles y registra solo días de calendario (nunca direcciones de páginas) en <code>site-checks.json</code>, con una advertencia tras tres días sin un botón funcional. “Contar publicaciones vistas” permanece desactivado de forma predeterminada (y nunca se ejecuta en Discord). La opción “Registrar el origen de lo que copias” está desactivada de forma predeterminada, excluye los mensajes directos de Discord y envía solo la dirección, el título y la hora de la página; nunca lo que copiaste.",
     "source_hash": "68c416a1a5734ff7"
   },
   "home::li.155": {
@@ -424,11 +428,11 @@
     "source_hash": "eeb88106d7ffa2b5"
   },
   "home::li.156": {
-    "value": "<strong>Secretos del llavero, webhooks y backfill:</strong> Las versiones publicadas comprueban automáticamente un canal de actualizaciones Sparkle firmado (se puede activar en Ajustes → General → Automático) sin enviar historial ni datos de usuario. Las URL opcionales de webhooks de canales/hilos de Discord y los tokens opcionales de la API de Pro Backlog Rescue (estrellas de GitHub, me gusta de Bluesky) viven estrictamente en tu llavero de inicio de sesión de macOS; nunca en carpetas del almacén, <code>settings.json</code>, <code>export</code> o <code>serve-mcp</code>. Las cargas salientes a Discord eliminan los metadatos ULB incrustados en imágenes PNG/JPEG antes de enviarlas directamente a <code>discord.com</code> en un envío explícito o al soltar sobre una reacción vinculada. El Rescate al desplazarse, exclusivo de Pro, se ejecuta solo cuando hay licencia y se inicia explícitamente al desplazarse por una página de Me gusta, Marcadores o Guardados.",
+    "value": "<strong>Secretos del llavero, webhooks e importación del historial de la cuenta:</strong> Las versiones publicadas comprueban automáticamente un canal de actualizaciones Sparkle firmado (se puede activar o desactivar en Configuración → General → Automático) sin enviar historial ni datos de usuario. Las URL opcionales de webhooks de canales/hilos de Discord y los tokens opcionales de la API de Pro Backlog Rescue (estrellas de GitHub, me gusta de Bluesky) viven estrictamente en tu llavero de inicio de sesión de macOS; nunca en carpetas del almacén, <code>settings.json</code>, <code>export</code> o <code>serve-mcp</code>. Las cargas salientes a Discord eliminan los metadatos ULB incrustados en imágenes PNG/JPEG antes de enviarlas directamente a <code>discord.com</code> en un envío explícito o al soltar sobre una reacción vinculada. El Rescate al desplazarse, exclusivo de Pro, se ejecuta solo cuando hay licencia y se inicia explícitamente al desplazarse por una página de Me gusta, Marcadores o Guardados.",
     "source_hash": "8b9efd5dc16112ba"
   },
   "home::li.157": {
-    "value": "<strong>IA local, indexación y pago opcional de Pro:</strong> El OCR de Apple Vision y el reconocimiento de voz locales se ejecutan en el dispositivo. La caché de búsqueda reconstruible vive fuera de tu carpeta del almacén, en Cachés de macOS. La indexación opcional de enlaces legibles y README de GitHub (desactivada de forma predeterminada), las consultas manuales a Wayback Machine, las actualizaciones manuales de precios, las comprobaciones manuales de enlaces y el backfill manual de cuentas usan redirecciones solo HTTPS y bloquean direcciones de red privadas, sin sondeo en segundo plano. Los paquetes de contexto MCP con alcance, los hashes de tokens bearer por cliente y un registro de auditoría de lectura local de solo agregado viven estrictamente en tu Mac, en Application Support (restringido a tu cuenta de usuario y nunca transmitido). El servidor MCP HTTP Streamable opcional permanece desactivado de forma predeterminada, se enlaza estrictamente a <code>127.0.0.1</code>, rechaza encabezados <code>Origin</code>/<code>Host</code> ajenos y requiere un token bearer. Pregunta a tu colección (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) restringe los endpoints locales de Ollama/LM Studio a loopback (<code>127.0.0.1</code> / <code>localhost</code>) a menos que autorices explícitamente un host de LLM remoto. El pago opcional de $19 Pro lo gestiona Polar con entrega de clave por correo desde <code>licenses@memorysynchub.com</code>; la activación verifica claves Ed25519 100 % sin conexión, sin ninguna llamada a un servidor de licencias.",
+    "value": "<strong>IA local, indexación y pago opcional de Pro:</strong> El OCR de Apple Vision y el reconocimiento de voz locales se ejecutan en el dispositivo. La caché de búsqueda reconstruible vive fuera de tu carpeta del almacén, en Cachés de macOS. La indexación opcional de enlaces legibles y README de GitHub (desactivada de forma predeterminada), las consultas manuales a Wayback Machine, las actualizaciones manuales de precios, las comprobaciones manuales de enlaces y el uso manual de “Importar historial de la cuenta” usan redirecciones solo HTTPS y bloquean direcciones de red privadas, sin sondeo en segundo plano. Los paquetes de contexto MCP con alcance, los hashes de tokens bearer por cliente y un registro de auditoría de lectura local de solo agregado viven estrictamente en tu Mac, en Application Support (restringido a tu cuenta de usuario y nunca transmitido). El servidor MCP HTTP Streamable opcional permanece desactivado de forma predeterminada, se enlaza estrictamente a <code>127.0.0.1</code>, rechaza encabezados <code>Origin</code>/<code>Host</code> ajenos y requiere un token bearer. Pregunta a tu colección (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) restringe los endpoints locales de Ollama/LM Studio a loopback (<code>127.0.0.1</code> / <code>localhost</code>) a menos que autorices explícitamente un host de LLM remoto. El pago opcional de $19 Pro lo gestiona Polar con entrega de clave por correo desde <code>licenses@memorysynchub.com</code>; la activación verifica claves Ed25519 100 % sin conexión, sin ninguna llamada a un servidor de licencias.",
     "source_hash": "cf66cee425e67cdb"
   },
   "home::meta.description": {
@@ -468,7 +472,7 @@
     "source_hash": "6125313fca6ccee1"
   },
   "home::p.016": {
-    "value": "Abre esta clave directamente en Universal Like Button en tu Mac o cópiala para pegarla en Ajustes → General → Licencia.",
+    "value": "Abre esta clave directamente en Universal Like Button en tu Mac o cópiala para pegarla en Configuración → General → Licencia.",
     "source_hash": "8a6765f2c26853b4"
   },
   "home::p.019": {
@@ -500,11 +504,11 @@
     "source_hash": "727b49e2869b3a16"
   },
   "home::p.044": {
-    "value": "Tu navegador no puede reproducir video MP4 en línea. <a href=\"demo.mp4\">Descarga el video del recorrido (MP4)</a>.",
+    "value": "Tu navegador no puede reproducir video MP4 dentro de la página. <a href=\"demo.mp4\">Descarga el video del recorrido (MP4)</a>.",
     "source_hash": "43f7e60401aaf00e"
   },
   "home::p.045": {
-    "value": "Arrastrar desde el escritorio, archivado en siete sitios, Quick Look, modo de revisión y búsqueda.",
+    "value": "Arrastrar desde el escritorio, archivado en siete sitios, Quick Look, modo Revisión y búsqueda.",
     "source_hash": "4bf4a2db35a0b05c"
   },
   "home::p.047": {
@@ -548,11 +552,11 @@
     "source_hash": "a08c19dd0e90bf60"
   },
   "home::p.079": {
-    "value": "Haz clic derecho en mensajes, medios o incrustaciones en <code>discord.com</code> para transcripciones y copias locales de adjuntos. La grabación opcional 🔖 omite los mensajes directos de forma predeterminada.",
+    "value": "Haz clic derecho en mensajes, medios o incrustaciones en <code>discord.com</code> para transcripciones y copias locales de adjuntos. El registro opcional 🔖 omite los mensajes directos de forma predeterminada.",
     "source_hash": "9d6ac77f25306932"
   },
   "home::p.084": {
-    "value": "Activa la extensión de Safari incluida en Ajustes de Safari o agrega la extensión de Chromium. Haz clic derecho en cualquier cosa o presiona <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> para guardar directo desde el puntero.",
+    "value": "Activa la extensión de Safari incluida en Configuración de Safari o agrega la extensión de Chromium. Haz clic derecho en cualquier cosa o presiona <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> para guardar directo desde el puntero.",
     "source_hash": "acb73989f04d96f3"
   },
   "home::p.092": {
@@ -592,7 +596,7 @@
     "source_hash": "6a6c2c74889de44c"
   },
   "home::p.141": {
-    "value": "Todo vive en <code>~/Universal Like Button</code> o en cualquier carpeta que elijas. La app obtiene los medios que guardas, comprueba si hay actualizaciones firmadas en GitHub (activable en Ajustes) y publica en Discord solo cuando activas un webhook configurado.",
+    "value": "Todo vive en <code>~/Universal Like Button</code> o en cualquier carpeta que elijas. La app obtiene los medios que guardas, comprueba si hay actualizaciones firmadas en GitHub (puedes activarlo o desactivarlo en Configuración) y publica en Discord solo cuando usas un webhook configurado.",
     "source_hash": "8eaaa753e735bfda"
   },
   "home::p.143": {
@@ -612,7 +616,7 @@
     "source_hash": "68e5320256d57759"
   },
   "home::p.151": {
-    "value": "La indexación de enlaces y README, el backfill de cuentas, las consultas a Wayback, las actualizaciones de precios y las auditorías de enlaces nunca sondean en segundo plano. El pago opcional de Pro se gestiona con Polar mediante <code>licenses@memorysynchub.com</code>; las claves se verifican 100 % sin conexión.",
+    "value": "La indexación de enlaces y README, la opción “Importar historial de la cuenta”, las consultas a Wayback, las actualizaciones de precios y las auditorías de enlaces nunca sondean en segundo plano. El pago opcional de Pro se gestiona con Polar mediante <code>licenses@memorysynchub.com</code>; las claves se verifican 100 % sin conexión.",
     "source_hash": "78032436da7853dc"
   },
   "home::p.158": {
@@ -632,7 +636,7 @@
     "source_hash": "2196260feaddae3b"
   },
   "home::p.167": {
-    "value": "<strong>Safari (incluido):</strong> abre Safari → Ajustes → Extensiones, activa Universal Like Button y permite los sitios que elijas. Mantén abierta la app para Mac mientras guardas.",
+    "value": "<strong>Safari (incluido):</strong> abre Safari → Configuración → Extensiones, activa Universal Like Button y permite los sitios que elijas. Mantén abierta la app para Mac mientras guardas.",
     "source_hash": "b6ea74112034c22b"
   },
   "home::p.168": {
@@ -644,7 +648,7 @@
     "source_hash": "6bc199ce4d1c6723"
   },
   "home::p.172": {
-    "value": "En Linux y Windows, la extensión de navegador y su host nativo (<code>like-button-host</code>) se compilan desde el código fuente y se guardan en <code>Universal Like Button</code> dentro de tu carpeta de inicio, donde tu administrador de archivos es el historial. Todavía no hay ventana de escritorio en esas plataformas.",
+    "value": "En Linux y Windows, la extensión de navegador y su host nativo (<code>like-button-host</code>) se compilan desde el código fuente y guardan tu contenido en <code>Universal Like Button</code> dentro de tu carpeta de inicio, donde tu administrador de archivos es el historial. Todavía no hay ventana de escritorio en esas plataformas.",
     "source_hash": "95c0edb820637883"
   },
   "home::p.173": {
@@ -652,7 +656,7 @@
     "source_hash": "91f9461f03be5ea6"
   },
   "home::p.174": {
-    "value": "Iconos de <a href=\"https://tabler.io/icons\">Tabler</a> e imágenes de animales de <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a> (MIT). Ilustraciones de muestra del Art Institute of Chicago (CC0), NASA y Wikimedia Commons (dominio público). <a data-release-link=\"sourceAddress\" hidden>Origen</a>",
+    "value": "Iconos de <a href=\"https://tabler.io/icons\">Tabler</a> e imágenes de animales de <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a> (MIT). Ilustraciones de muestra del Art Institute of Chicago (CC0), NASA y Wikimedia Commons (dominio público). <a data-release-link=\"sourceAddress\" hidden>Código fuente</a>",
     "source_hash": "ceb0304921c5f9af"
   },
   "home::span.031": {
@@ -672,7 +676,7 @@
     "source_hash": "7b8a77b2fe0611a0"
   },
   "home::span.035": {
-    "value": "<span data-icon=\"file\"></span>galletas-de-mantequilla-dorada.pdf",
+    "value": "<span data-icon=\"file\"></span>Brown-butter-cookies.pdf",
     "source_hash": "e8b6db38dbe78be8"
   },
   "home::span.036": {
@@ -696,7 +700,7 @@
     "source_hash": "80ff0e890c9451df"
   },
   "home::span.089": {
-    "value": "www.artic.edu/artworks/24645",
+    "value": "artic.edu/artworks/24645",
     "source_hash": "beb70c9bca9c34d2"
   },
   "home::span.108": {

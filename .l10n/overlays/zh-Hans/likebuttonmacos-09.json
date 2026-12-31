@@ -456,7 +456,7 @@
     "source_hash": "4d7b9e0fd475e880"
   },
   "LikeButtonMacOS::Start with No Items": {
-    "value": "从空项开始",
+    "value": "不迁移现有项目",
     "source_hash": "0bed2b80cb77ff2b"
   },
   "LikeButtonMacOS::Start with how you say yes: Like, Love, or both.": {
@@ -472,7 +472,7 @@
     "source_hash": "b106adb33b39ff2e"
   },
   "LikeButtonMacOS::Starting backfill…": {
-    "value": "正在开始回填…",
+    "value": "正在准备导入账号历史记录…",
     "source_hash": "97e2f1b79b472c79"
   },
   "LikeButtonMacOS::Status": {

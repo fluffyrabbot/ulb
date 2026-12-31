@@ -76,7 +76,7 @@
     "source_hash": "6ecc7a2d485c1a53"
   },
   "home::attr.alt.091": {
-    "value": "Bản in gỗ mộc của Katsushika Hokusai mang tên Dưới con sóng ngoài khơi Kanagawa (Sóng lớn)",
+    "value": "Tranh khắc gỗ của Katsushika Hokusai mang tên Dưới con sóng ngoài khơi Kanagawa (Sóng lớn)",
     "source_hash": "de5679516cfd9020"
   },
   "home::attr.aria_label.002": {
@@ -96,15 +96,15 @@
     "source_hash": "fb3c870b9b4e8f40"
   },
   "home::attr.aria_label.051": {
-    "value": "Kho lưu",
-    "source_hash": "b9dc3d3d041535ef"
+    "value": "Thư mục lưu như hiển thị trong Finder",
+    "source_hash": "4415c9a11e9c9cdc"
   },
   "home::attr.aria_label.059": {
     "value": "Cửa sổ lịch sử",
     "source_hash": "fb4da1dceca0c1db"
   },
   "home::attr.aria_label.088": {
-    "value": "Cửa sổ trình duyệt hiển thị thanh thu thập tại con trỏ",
+    "value": "Cửa sổ trình duyệt hiển thị thanh lưu con trỏ",
     "source_hash": "a9b72021f113bd66"
   },
   "home::attr.aria_label.090": {
@@ -114,6 +114,10 @@
   "home::attr.aria_label.107": {
     "value": "Hiển thị phản ứng dưới dạng",
     "source_hash": "2457b0083ab4cb58"
+  },
+  "home::attr.placeholder.001": {
+    "value": "Tìm kiếm",
+    "source_hash": "f108aad0c46ab5a6"
   },
   "home::button.018": {
     "value": "Sao chép khóa giấy phép",
@@ -128,7 +132,7 @@
     "source_hash": "99692cbe180cd6ba"
   },
   "home::button.097": {
-    "value": "Thử thu thập bằng bàn phím <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
+    "value": "Thử lưu bằng bàn phím <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
     "source_hash": "6f4aea5879fcca3b"
   },
   "home::button.101": {
@@ -180,7 +184,7 @@
     "source_hash": "4073cf048e9762ec"
   },
   "home::h2.083": {
-    "value": "Tiện ích Safari &amp; thanh thu thập nhấp chuột phải",
+    "value": "Tiện ích mở rộng Safari và thanh lưu khi nhấp chuột phải",
     "source_hash": "5b54608b577652ea"
   },
   "home::h2.098": {
@@ -208,7 +212,7 @@
     "source_hash": "63301221e97e46d7"
   },
   "home::h3.037": {
-    "value": "Từ màn hình của bạn đến thư mục",
+    "value": "Từ màn hình nền của bạn đến thư mục",
     "source_hash": "eaf87c84f416772a"
   },
   "home::h3.041": {
@@ -216,27 +220,27 @@
     "source_hash": "90202a92c758ac1e"
   },
   "home::h3.068": {
-    "value": "<span data-icon=\"bookmark\"></span>Bluesky (mạng xã hội)",
+    "value": "<span data-icon=\"bookmark\"></span>Bluesky",
     "source_hash": "9847326e02b9167d"
   },
   "home::h3.070": {
-    "value": "<span data-icon=\"thumb-up\"></span>Reddit (diễn đàn)",
+    "value": "<span data-icon=\"thumb-up\"></span>Reddit",
     "source_hash": "4dcd2b22e1f121ce"
   },
   "home::h3.072": {
-    "value": "<span data-icon=\"pin\"></span>Pinterest (bảng ghim)",
+    "value": "<span data-icon=\"pin\"></span>Pinterest",
     "source_hash": "ec42908f8170c9e8"
   },
   "home::h3.074": {
-    "value": "<span data-icon=\"movie\"></span>YouTube (video)",
+    "value": "<span data-icon=\"movie\"></span>YouTube",
     "source_hash": "fe40a26a745a7ebf"
   },
   "home::h3.076": {
-    "value": "<span data-icon=\"brand-github\"></span>GitHub (mã nguồn)",
+    "value": "<span data-icon=\"brand-github\"></span>GitHub",
     "source_hash": "15fe5d17617b4c93"
   },
   "home::h3.078": {
-    "value": "<span data-icon=\"brand-discord\"></span>Discord (trò chuyện)",
+    "value": "<span data-icon=\"brand-discord\"></span>Discord",
     "source_hash": "3911d509ad34d350"
   },
   "home::h3.094": {
@@ -284,7 +288,7 @@
     "source_hash": "9fe8b68dc694ab4b"
   },
   "home::h3.150": {
-    "value": "<span data-icon=\"shield-check\"></span>Kết nối mạng tự nguyện &amp; khóa ngoại tuyến",
+    "value": "<span data-icon=\"shield-check\"></span>Chỉ kết nối mạng khi bạn bật &amp; khóa ngoại tuyến",
     "source_hash": "81d99d90acbdd07c"
   },
   "home::h3.161": {
@@ -316,7 +320,7 @@
     "source_hash": "16d4f0f78aabd2f1"
   },
   "home::li.063": {
-    "value": "<strong>Chế độ xem lại:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, sau đó <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> để di chuyển hoặc sao chép, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> để chuyển vào Thùng rác, và <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> để hoàn tác.",
+    "value": "<strong>Chế độ Xem lại:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, sau đó <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> để di chuyển hoặc sao chép, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> để chuyển vào Thùng rác, và <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> để hoàn tác.",
     "source_hash": "b5745a4337401100"
   },
   "home::li.064": {
@@ -328,11 +332,11 @@
     "source_hash": "96a405e414c84e34"
   },
   "home::li.081": {
-    "value": "Kéo một trang web vào trang web khác trong Given Elsewhere để duyệt chúng cùng nhau mà vẫn giữ các thư mục riêng trên ổ đĩa.",
+    "value": "Kéo một trang web vào trang web khác trong “Phản ứng của tôi trên web” để duyệt chúng cùng nhau mà vẫn giữ các thư mục riêng trên ổ đĩa.",
     "source_hash": "fe7af1a277cb05fc"
   },
   "home::li.082": {
-    "value": "Một công tắc tắt ghi nhận trang web ở mọi nơi. Đếm bài đăng đã xem mặc định tắt và chỉ thống kê số lượng hàng ngày.",
+    "value": "Chỉ cần một công tắc để tắt tính năng “Ghi phản ứng trên web” cho tất cả các trang. “Đếm bài đăng đã xem” mặc định tắt và chỉ thống kê số lượng hàng ngày.",
     "source_hash": "67d9a2068178cb41"
   },
   "home::li.085": {
@@ -344,7 +348,7 @@
     "source_hash": "928c49897be3944c"
   },
   "home::li.087": {
-    "value": "<strong>Thu thập bằng bàn phím ở mọi nơi:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> trên bất kỳ thẻ nào (kể cả PDF), dùng <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> để chuyển mục tiêu, và <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> để lưu.",
+    "value": "<strong>Lưu bằng bàn phím ở mọi nơi:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> trên bất kỳ thẻ nào (kể cả PDF), dùng <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> để chuyển mục tiêu, và <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> để lưu.",
     "source_hash": "55c7abe8fe0ba180"
   },
   "home::li.105": {
@@ -360,7 +364,7 @@
     "source_hash": "031d0a8b4abecf49"
   },
   "home::li.116": {
-    "value": "Văn bản web đã lưu được đánh dấu là dữ liệu không đáng tin cậy, và các tệp bị đám mây loại bỏ không bao giờ được tải xuống trong lúc đọc.",
+    "value": "Văn bản web đã lưu được đánh dấu là dữ liệu không đáng tin cậy, và các tệp chỉ còn trên đám mây không bao giờ được tải xuống trong lúc đọc.",
     "source_hash": "6d861f39993e0289"
   },
   "home::li.117": {
@@ -384,7 +388,7 @@
     "source_hash": "07dd0905ec65af6b"
   },
   "home::li.131": {
-    "value": "Cầu nối kho Obsidian &amp; Markdown (<code>export-markdown</code>) &amp; ảnh chụp <code>.md</code> ngoại tuyến",
+    "value": "Cầu nối kho Obsidian &amp; Markdown (<code>export-markdown</code>) &amp; bản sao <code>.md</code> ngoại tuyến",
     "source_hash": "6c87e4d7ac066dcc"
   },
   "home::li.132": {
@@ -396,7 +400,7 @@
     "source_hash": "4b1feb7f9ae4443a"
   },
   "home::li.135": {
-    "value": "Lập chỉ mục liên kết dễ đọc &amp; GitHub README tự nguyện (mặc định tắt)",
+    "value": "Lập chỉ mục liên kết dễ đọc &amp; GitHub README khi bạn bật (mặc định tắt)",
     "source_hash": "8bf89990831ebe93"
   },
   "home::li.136": {
@@ -408,27 +412,27 @@
     "source_hash": "09e0f7d9bbac4e2d"
   },
   "home::li.138": {
-    "value": "Hỏi kho lưu trữ của bạn (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) với LLM cục bộ hoặc từ xa tự nguyện",
+    "value": "Hỏi kho lưu trữ của bạn (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) với LLM cục bộ, hoặc LLM từ xa nếu bạn bật",
     "source_hash": "aa85a4bdb3df517f"
   },
   "home::li.153": {
-    "value": "<strong>Quyền của tiện ích (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> trò chuyện trực tiếp với ứng dụng cục bộ hoặc <code>like-button-host</code> trên máy tính của bạn—không tồn tại máy chủ nhà phát triển nào. <code>contextMenus</code> thêm menu nhấp chuột phải <em>Lưu với phản ứng</em>, và <code>scripting</code> chèn các trợ giúp thu thập theo yêu cầu chỉ khi bạn gọi chúng. <code>alarms</code> xử lý số lượng bài đăng hàng ngày theo lô (khi được bật), thử lại kết nối máy chủ bị ngắt, gửi lại các phản ứng đã lưu khi ngoại tuyến mỗi phút một lần cho đến khi được ghi nhận, và kiểm tra cập nhật <code>manifest.json</code> chưa đóng gói chỉ trong bản cài đặt dành cho nhà phát triển. <code>storage</code> đồng bộ các công tắc của ứng dụng cục bộ, giữ hàng đợi thử lại khi ngắt kết nối tối đa 500 phản ứng đang chờ trong tối đa một tuần (không bao gồm địa chỉ tệp đính kèm Discord đã ký), và lưu trữ các bản tóm tắt FNV-1a của phiên hiển thị bài đăng tạm thời, giới hạn 10.000 khóa mỗi ngày—không bao giờ lưu URL duyệt web dạng văn bản thuần.",
+    "value": "<strong>Quyền của tiện ích (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> trò chuyện trực tiếp với ứng dụng cục bộ hoặc <code>like-button-host</code> trên máy tính của bạn—không tồn tại máy chủ nhà phát triển nào. <code>contextMenus</code> thêm menu nhấp chuột phải <em>Lưu với phản ứng</em>, và <code>scripting</code> chèn các trợ giúp lưu theo yêu cầu chỉ khi bạn gọi chúng. <code>alarms</code> xử lý số lượng bài đăng hàng ngày theo lô (khi được bật), thử lại kết nối bị ngắt với trình hỗ trợ cục bộ, gửi lại các phản ứng đã lưu khi ngoại tuyến mỗi phút một lần cho đến khi được ghi nhận, và kiểm tra cập nhật <code>manifest.json</code> chưa đóng gói chỉ trong bản cài đặt dành cho nhà phát triển. <code>storage</code> đồng bộ các công tắc của ứng dụng cục bộ, giữ hàng đợi thử lại khi ngắt kết nối tối đa 500 phản ứng đang chờ trong tối đa một tuần (không bao gồm địa chỉ tệp đính kèm Discord đã ký), và lưu trữ các bản tóm tắt FNV-1a của phiên hiển thị bài đăng tạm thời, giới hạn 10.000 khóa mỗi ngày—không bao giờ lưu URL duyệt web dạng văn bản thuần.",
     "source_hash": "8be8e9ed70526426"
   },
   "home::li.154": {
-    "value": "<strong>Kiểm tra trang web &amp; công tắc tùy chọn:</strong> Trên các trang web có bật ghi nhận phản ứng, tiện ích kiểm tra xem có bài đăng và nút phản ứng đọc được hay không và chỉ ghi các ngày theo lịch (không bao giờ ghi địa chỉ trang) vào <code>site-checks.json</code>, cảnh báo sau ba ngày không có nút hoạt động. Đếm bài đăng đã xem mặc định tắt (và không bao giờ chạy trên Discord). Ghi lại nơi bản sao đến từ mặc định tắt, loại trừ Tin nhắn trực tiếp Discord và chỉ gửi địa chỉ, tiêu đề và thời gian của trang—không bao giờ gửi những gì bạn đã sao chép.",
+    "value": "<strong>Kiểm tra trang web &amp; công tắc tùy chọn:</strong> Trên các trang có bật tính năng “Ghi phản ứng trên web”, tiện ích kiểm tra xem có bài đăng và nút phản ứng đọc được hay không và chỉ ghi các ngày theo lịch (không bao giờ ghi địa chỉ trang) vào <code>site-checks.json</code>, cảnh báo sau ba ngày không có nút hoạt động. “Đếm bài đăng đã xem” mặc định tắt (và không bao giờ chạy trên Discord). “Ghi lại nguồn nội dung đã sao chép” mặc định tắt, loại trừ Tin nhắn trực tiếp Discord và chỉ gửi địa chỉ, tiêu đề và thời gian của trang—không bao giờ gửi những gì bạn đã sao chép.",
     "source_hash": "68c416a1a5734ff7"
   },
   "home::li.155": {
-    "value": "<strong>Phạm vi trình duyệt &amp; thử lại khi ngoại tuyến:</strong> Script nội dung tĩnh chạy trên bảy trang web được chỉ định (cùng dịch vụ nhúng phân phối của X, <code>cdn.syndication.twimg.com</code>, cho URL video truyền phát) và làm mới các thẻ đang mở trên những trang đó khi tiện ích cập nhật. Thu thập theo yêu cầu dùng <code>activeTab</code> và chỉ đọc mục tiêu dưới con trỏ hoặc vùng chọn cho đến khi bạn chọn một phản ứng. Tệp kê khai khai báo <code>\"incognito\": \"not_allowed\"</code>. Giữ ứng dụng Mac mở khi lưu bằng tiện ích Safari đi kèm. Tiện ích trình duyệt 0.1.132 trở lên có thể xếp hàng một phản ứng trong trình duyệt khi không liên lạc được với ứng dụng và thử lại trong tối đa một tuần.",
+    "value": "<strong>Phạm vi trình duyệt &amp; thử lại khi ngoại tuyến:</strong> Script nội dung tĩnh chạy trên bảy trang web được chỉ định (cùng dịch vụ nhúng phân phối của X, <code>cdn.syndication.twimg.com</code>, cho URL video truyền phát) và làm mới các thẻ đang mở trên những trang đó khi tiện ích cập nhật. Tính năng lưu theo yêu cầu dùng <code>activeTab</code> và chỉ đọc mục tiêu dưới con trỏ hoặc vùng chọn cho đến khi bạn chọn một phản ứng. Tệp kê khai khai báo <code>\"incognito\": \"not_allowed\"</code>. Giữ ứng dụng Mac mở khi lưu bằng tiện ích Safari đi kèm. Tiện ích trình duyệt 0.1.132 trở lên có thể xếp hàng một phản ứng trong trình duyệt khi không liên lạc được với ứng dụng và thử lại trong tối đa một tuần.",
     "source_hash": "eeb88106d7ffa2b5"
   },
   "home::li.156": {
-    "value": "<strong>Bí mật Chuỗi khóa, webhook &amp; bổ sung ngược:</strong> Các bản phát hành kiểm tra tự động một nguồn cập nhật Sparkle có chữ ký (có thể bật tắt trong Cài đặt → Chung → Tự động) mà không gửi lịch sử hay dữ liệu người dùng. URL webhook kênh/luồng Discord tùy chọn và mã thông báo API Giải cứu mục tồn Pro tùy chọn (GitHub Stars, Bluesky Likes) chỉ nằm trong chuỗi khóa đăng nhập macOS của bạn—không bao giờ trong thư mục lưu, <code>settings.json</code>, <code>export</code> hoặc <code>serve-mcp</code>. Tải lên Discord ra ngoài sẽ loại bỏ siêu dữ liệu ULB nhúng khỏi ảnh PNG/JPEG trước khi gửi trực tiếp đến <code>discord.com</code> khi bạn gửi rõ ràng hoặc thả phản ứng đã liên kết. Giải cứu cuộn chỉ dành cho Pro chạy khi đã kích hoạt giấy phép và được bắt đầu rõ ràng khi cuộn trang Likes, Bookmarks hoặc Saved.",
+    "value": "<strong>Bí mật Chuỗi khóa, webhook &amp; nhập lịch sử tài khoản:</strong> Các bản phát hành kiểm tra tự động một nguồn cập nhật Sparkle có chữ ký (có thể bật tắt trong Cài đặt → Chung → Tự động) mà không gửi lịch sử hay dữ liệu người dùng. URL webhook kênh/luồng Discord tùy chọn và mã thông báo API Giải cứu mục tồn Pro tùy chọn (GitHub Stars, Bluesky Likes) chỉ nằm trong chuỗi khóa đăng nhập macOS của bạn—không bao giờ trong thư mục lưu, <code>settings.json</code>, <code>export</code> hoặc <code>serve-mcp</code>. Tải lên Discord ra ngoài sẽ loại bỏ siêu dữ liệu ULB nhúng khỏi ảnh PNG/JPEG trước khi gửi trực tiếp đến <code>discord.com</code> khi bạn chủ động gửi hoặc thả nội dung vào phản ứng đã liên kết. Giải cứu cuộn chỉ dành cho Pro chạy khi đã kích hoạt giấy phép và được bắt đầu rõ ràng khi cuộn trang Likes, Bookmarks hoặc Saved.",
     "source_hash": "8b9efd5dc16112ba"
   },
   "home::li.157": {
-    "value": "<strong>AI cục bộ, lập chỉ mục &amp; thanh toán Pro tùy chọn:</strong> OCR Apple Vision và Nhận dạng giọng nói cục bộ chạy trên thiết bị. Bộ nhớ đệm tìm kiếm có thể dựng lại nằm ngoài thư mục lưu của bạn trong Caches của macOS. Lập chỉ mục liên kết dễ đọc và GitHub README tự nguyện (mặc định tắt), tra cứu Wayback Machine thủ công, làm mới giá thủ công, kiểm tra liên kết thủ công và Bổ sung tài khoản thủ công đều dùng chuyển hướng chỉ HTTPS và chặn địa chỉ mạng riêng tư, không thăm dò ngầm. Gói ngữ cảnh MCP theo phạm vi, hàm băm mã thông báo bearer theo từng ứng dụng khách và nhật ký kiểm toán đọc chỉ nối thêm cục bộ chỉ nằm trên Mac của bạn trong Application Support (giới hạn cho tài khoản người dùng của bạn và không bao giờ được truyền đi). Máy chủ Streamable HTTP MCP ấm tùy chọn mặc định tắt, chỉ liên kết với <code>127.0.0.1</code>, từ chối tiêu đề <code>Origin</code>/<code>Host</code> lạ và yêu cầu mã thông báo bearer. Hỏi kho lưu trữ của bạn (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) giới hạn các điểm cuối Ollama/LM Studio cục bộ ở vòng lặp cục bộ (<code>127.0.0.1</code> / <code>localhost</code>) trừ khi bạn chủ động đồng ý dùng máy chủ LLM từ xa. Thanh toán Pro $19 tùy chọn được Polar xử lý với việc giao khóa qua email từ <code>licenses@memorysynchub.com</code>; kích hoạt xác minh khóa Ed25519 100% ngoại tuyến với không lần gọi máy chủ giấy phép nào.",
+    "value": "<strong>AI cục bộ, lập chỉ mục &amp; thanh toán Pro tùy chọn:</strong> OCR Apple Vision và Nhận dạng giọng nói cục bộ chạy trên thiết bị. Bộ nhớ đệm tìm kiếm có thể dựng lại nằm ngoài thư mục lưu của bạn trong Caches của macOS. Lập chỉ mục liên kết dễ đọc và GitHub README khi bạn bật (mặc định tắt), tra cứu Wayback Machine thủ công, làm mới giá thủ công, kiểm tra liên kết thủ công và sử dụng tính năng “Nhập lịch sử tài khoản” theo cách thủ công đều dùng chuyển hướng chỉ HTTPS và chặn địa chỉ mạng riêng tư, không thăm dò ngầm. Gói ngữ cảnh MCP theo phạm vi, hàm băm mã thông báo bearer theo từng ứng dụng khách và nhật ký kiểm toán đọc chỉ nối thêm cục bộ chỉ nằm trên Mac của bạn trong Application Support (giới hạn cho tài khoản người dùng của bạn và không bao giờ được truyền đi). Máy chủ Streamable HTTP MCP luôn chạy sẵn tùy chọn mặc định tắt, chỉ liên kết với <code>127.0.0.1</code>, từ chối tiêu đề <code>Origin</code>/<code>Host</code> lạ và yêu cầu mã thông báo bearer. Hỏi kho lưu trữ của bạn (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) giới hạn các điểm cuối Ollama/LM Studio cục bộ ở vòng lặp cục bộ (<code>127.0.0.1</code> / <code>localhost</code>) trừ khi bạn chủ động đồng ý dùng máy chủ LLM từ xa. Thanh toán Pro $19 tùy chọn được Polar xử lý với việc giao khóa qua email từ <code>licenses@memorysynchub.com</code>; kích hoạt xác minh khóa Ed25519 100% ngoại tuyến với không lần gọi máy chủ giấy phép nào.",
     "source_hash": "cf66cee425e67cdb"
   },
   "home::meta.description": {
@@ -600,7 +604,7 @@
     "source_hash": "13cbd92041771847"
   },
   "home::p.145": {
-    "value": "Script nội dung chạy trên X, YouTube, Reddit, GitHub, Bluesky, Pinterest và Discord. Các trang khác chỉ được đọc nếu bạn bật <strong>Tất cả trang web</strong> (chuyển sang tùy chọn khác sẽ thu hồi quyền máy chủ đó) hoặc nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>. Không có gì chạy trong cửa sổ riêng tư.",
+    "value": "Script nội dung chạy trên X, YouTube, Reddit, GitHub, Bluesky, Pinterest và Discord. Các trang khác chỉ được đọc nếu bạn bật <strong>Tất cả trang web</strong> (chuyển sang tùy chọn khác sẽ thu hồi quyền truy cập các trang đó) hoặc nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>. Không có gì chạy trong cửa sổ riêng tư.",
     "source_hash": "112f491ac5eec414"
   },
   "home::p.147": {
@@ -612,11 +616,11 @@
     "source_hash": "68e5320256d57759"
   },
   "home::p.151": {
-    "value": "Lập chỉ mục liên kết và README, Bổ sung tài khoản, tra cứu Wayback, làm mới giá và kiểm tra liên kết không bao giờ thăm dò ngầm. Thanh toán Pro tùy chọn do Polar xử lý qua <code>licenses@memorysynchub.com</code>; khóa xác minh 100% ngoại tuyến.",
+    "value": "Lập chỉ mục liên kết và README, “Nhập lịch sử tài khoản”, tra cứu Wayback, làm mới giá và kiểm tra liên kết không bao giờ thăm dò ngầm. Thanh toán Pro tùy chọn do Polar xử lý qua <code>licenses@memorysynchub.com</code>; khóa xác minh 100% ngoại tuyến.",
     "source_hash": "78032436da7853dc"
   },
   "home::p.158": {
-    "value": "Bản minh họa này giữ các thay đổi trong bộ nhớ cho đến khi bạn rời đi. Trang web sử dụng Cloudflare Web Analytics không cookie cho các chỉ số lưu lượng và hiệu suất tổng hợp. Ứng dụng Mac không có phân tích.",
+    "value": "Bản minh họa này giữ các thay đổi trong bộ nhớ cho đến khi bạn rời đi. Trang web sử dụng Cloudflare Web Analytics không cookie cho các chỉ số lưu lượng và hiệu suất tổng hợp. Ứng dụng Mac không thu thập dữ liệu phân tích.",
     "source_hash": "146d19f16a341904"
   },
   "home::p.160": {
@@ -632,7 +636,7 @@
     "source_hash": "2196260feaddae3b"
   },
   "home::p.167": {
-    "value": "<strong>Safari (đi kèm):</strong> mở Safari → Cài đặt → Tiện ích, bật Universal Like Button và cho phép những trang web bạn chọn. Giữ ứng dụng Mac mở trong khi lưu.",
+    "value": "<strong>Safari (đi kèm):</strong> mở Safari → Cài đặt → Tiện ích mở rộng, bật Universal Like Button và cho phép những trang web bạn chọn. Giữ ứng dụng Mac mở trong khi lưu.",
     "source_hash": "b6ea74112034c22b"
   },
   "home::p.168": {
@@ -644,7 +648,7 @@
     "source_hash": "6bc199ce4d1c6723"
   },
   "home::p.172": {
-    "value": "Trên Linux và Windows, tiện ích trình duyệt và máy chủ gốc đi kèm (<code>like-button-host</code>) được biên dịch từ mã nguồn và lưu vào <code>Universal Like Button</code> trong thư mục cá nhân của bạn, nơi trình quản lý tệp chính là lịch sử. Hiện chưa có cửa sổ máy tính để bàn trên các nền tảng đó.",
+    "value": "Trên Linux và Windows, tiện ích trình duyệt và trình hỗ trợ cục bộ đi kèm (<code>like-button-host</code>) được biên dịch từ mã nguồn và lưu vào <code>Universal Like Button</code> trong thư mục cá nhân của bạn, nơi trình quản lý tệp chính là lịch sử. Hiện chưa có cửa sổ máy tính để bàn trên các nền tảng đó.",
     "source_hash": "95c0edb820637883"
   },
   "home::p.173": {
@@ -672,7 +676,7 @@
     "source_hash": "7b8a77b2fe0611a0"
   },
   "home::span.035": {
-    "value": "<span data-icon=\"file\"></span>Tệp Brown-butter-cookies.pdf",
+    "value": "<span data-icon=\"file\"></span>Brown-butter-cookies.pdf",
     "source_hash": "e8b6db38dbe78be8"
   },
   "home::span.036": {
@@ -680,7 +684,7 @@
     "source_hash": "1950cebd5ff35e18"
   },
   "home::span.038": {
-    "value": "0:09 · Im lặng",
+    "value": "0:09 · Không có tiếng",
     "source_hash": "38186f18745a9e15"
   },
   "home::span.042": {
@@ -696,7 +700,7 @@
     "source_hash": "80ff0e890c9451df"
   },
   "home::span.089": {
-    "value": "Trang tác phẩm artic.edu/artworks/24645",
+    "value": "artic.edu/artworks/24645",
     "source_hash": "beb70c9bca9c34d2"
   },
   "home::span.108": {

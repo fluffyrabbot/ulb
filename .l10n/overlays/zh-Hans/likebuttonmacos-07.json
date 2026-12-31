@@ -84,7 +84,7 @@
     "source_hash": "46dfd96c0c731e70"
   },
   "LikeButtonMacOS::Note where copies come from": {
-    "value": "备注副本来源",
+    "value": "记录复制内容的来源",
     "source_hash": "577718c86008aff0"
   },
   "LikeButtonMacOS::Nothing chosen yet": {
@@ -108,7 +108,7 @@
     "source_hash": "9bfb68ddb07753ff"
   },
   "LikeButtonMacOS::Nothing left to review": {
-    "value": "没有待复核的内容",
+    "value": "没有待审阅的项目",
     "source_hash": "0c31bed70adfadab"
   },
   "LikeButtonMacOS::Nothing to rediscover yet": {
@@ -432,7 +432,7 @@
     "source_hash": "138d9014f397fb5e"
   },
   "LikeButtonMacOS::Place of %@": {
-    "value": "%@ 的地点",
+    "value": "%@ 的排列位置",
     "source_hash": "65c814e2db7864e1"
   },
   "LikeButtonMacOS::Play": {
@@ -444,7 +444,7 @@
     "source_hash": "5accc9587e9da96f"
   },
   "LikeButtonMacOS::Play inside Review": {
-    "value": "在复核中播放",
+    "value": "在审阅模式下播放",
     "source_hash": "a93559d636456856"
   },
   "LikeButtonMacOS::Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.": {

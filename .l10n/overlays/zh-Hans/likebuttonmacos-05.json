@@ -100,7 +100,7 @@
     "source_hash": "95cf2d48afc55066"
   },
   "LikeButtonMacOS::Given Elsewhere": {
-    "value": "在别处送出",
+    "value": "我在网站上的反应",
     "source_hash": "56e8484bb3ef4f14"
   },
   "LikeButtonMacOS::Go back to all the items (Escape)": {
@@ -108,11 +108,11 @@
     "source_hash": "390e81504cb61618"
   },
   "LikeButtonMacOS::Go through the items one at a time (Command-R)": {
-    "value": "逐个浏览项目（Command-R）",
+    "value": "逐项审阅（Command-R）",
     "source_hash": "d742677762be0c8e"
   },
   "LikeButtonMacOS::Go through the items one at a time (Command-R), or choose another review from the menu": {
-    "value": "逐个浏览项目（Command-R），或从菜单中选择其他回顾",
+    "value": "逐项审阅（Command-R），或从菜单中选择其他审阅方式",
     "source_hash": "e9f2f4475d17cefb"
   },
   "LikeButtonMacOS::Gray": {
@@ -280,7 +280,7 @@
     "source_hash": "ef52c24cb54c13f3"
   },
   "LikeButtonMacOS::In History, press Command-R to review the items you saved.": {
-    "value": "在历史记录中，按 Command-R 回顾你保存的项目。",
+    "value": "在历史记录中，按 Command-R 审阅你保存的项目。",
     "source_hash": "a97b2d74ed78ba4b"
   },
   "LikeButtonMacOS::In a Column": {

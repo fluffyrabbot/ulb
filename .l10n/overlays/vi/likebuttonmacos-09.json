@@ -40,11 +40,11 @@
     "source_hash": "2bae3aec08a90ec8"
   },
   "LikeButtonMacOS::Saving Offline Snapshot…": {
-    "value": "Đang lưu bản chụp ngoại tuyến…",
+    "value": "Đang lưu bản sao ngoại tuyến…",
     "source_hash": "f492916676f65f95"
   },
   "LikeButtonMacOS::Saving Snapshot…": {
-    "value": "Đang lưu bản chụp…",
+    "value": "Đang lưu bản sao…",
     "source_hash": "a7bd5fd58c7f89da"
   },
   "LikeButtonMacOS::Scanning & Privacy Boundaries": {
@@ -276,7 +276,7 @@
     "source_hash": "40b022f1f21c6737"
   },
   "LikeButtonMacOS::Show Offline Snapshot": {
-    "value": "Hiển thị bản chụp ngoại tuyến",
+    "value": "Hiển thị bản sao ngoại tuyến",
     "source_hash": "54fa1a30a7681bcf"
   },
   "LikeButtonMacOS::Show in Finder": {
@@ -332,11 +332,11 @@
     "source_hash": "bc66bf06ff57daef"
   },
   "LikeButtonMacOS::Site Recording": {
-    "value": "Lưu trang web",
+    "value": "Ghi phản ứng trên web",
     "source_hash": "93617b6659909816"
   },
   "LikeButtonMacOS::Site Recording Settings…": {
-    "value": "Cài đặt Lưu trang web…",
+    "value": "Cài đặt ghi phản ứng trên web…",
     "source_hash": "65b938fad376e05a"
   },
   "LikeButtonMacOS::Site Rules": {
@@ -352,11 +352,11 @@
     "source_hash": "f01b0d95b0f5d66e"
   },
   "LikeButtonMacOS::Site recording is on": {
-    "value": "Lưu trang web đang bật",
+    "value": "Đang bật ghi phản ứng trên web",
     "source_hash": "5ee18193cdd81c54"
   },
   "LikeButtonMacOS::Site recording is turned off.": {
-    "value": "Lưu trang web đã tắt.",
+    "value": "Đã tắt ghi phản ứng trên web.",
     "source_hash": "73d67aaea1f5aec8"
   },
   "LikeButtonMacOS::Site/": {
@@ -472,7 +472,7 @@
     "source_hash": "b106adb33b39ff2e"
   },
   "LikeButtonMacOS::Starting backfill…": {
-    "value": "Đang bắt đầu nạp bù…",
+    "value": "Đang bắt đầu nhập lịch sử tài khoản…",
     "source_hash": "97e2f1b79b472c79"
   },
   "LikeButtonMacOS::Status": {

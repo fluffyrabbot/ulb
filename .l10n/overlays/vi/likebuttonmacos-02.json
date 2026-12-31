@@ -360,7 +360,7 @@
     "source_hash": "5159b18a348d8c6c"
   },
   "LikeButtonMacOS::Browser & Site Recording": {
-    "value": "Trình duyệt & Lưu trên trang web",
+    "value": "Trình duyệt & Ghi phản ứng trên web",
     "source_hash": "89733aaf3556023c"
   },
   "LikeButtonMacOS::Browser Bookmarks (HTML)": {
@@ -384,11 +384,11 @@
     "source_hash": "10953093e92054a4"
   },
   "LikeButtonMacOS::Button hidden · Grid by session · Records reactions on all 7 sites": {
-    "value": "Ẩn nút · Lưới theo phiên · Lưu phản ứng trên cả 7 trang web",
+    "value": "Ẩn nút · Lưới theo phiên · Ghi phản ứng trên cả 7 trang web",
     "source_hash": "1d95c82f8ad9f703"
   },
   "LikeButtonMacOS::Button hidden · List · Records reactions on GitHub, X, Reddit and YouTube": {
-    "value": "Ẩn nút · Danh sách · Lưu phản ứng trên GitHub, X, Reddit và YouTube",
+    "value": "Ẩn nút · Danh sách · Ghi phản ứng trên GitHub, X, Reddit và YouTube",
     "source_hash": "db5f055ea08d35de"
   },
   "LikeButtonMacOS::Button preview": {
@@ -396,11 +396,11 @@
     "source_hash": "ea4b6a27cc5fe205"
   },
   "LikeButtonMacOS::Button visible · Grid by month · Site recording off": {
-    "value": "Hiện nút · Lưới theo tháng · Tắt lưu trên trang",
+    "value": "Hiện nút · Lưới theo tháng · Tắt ghi phản ứng trên web",
     "source_hash": "333886aab394850f"
   },
   "LikeButtonMacOS::Button visible · Grid by site · Records Pinterest saves": {
-    "value": "Hiện nút · Lưới theo trang · Lưu các mục đã lưu trên Pinterest",
+    "value": "Hiện nút · Lưới theo trang · Ghi lại lượt lưu trên Pinterest",
     "source_hash": "08fdec3c2e78625a"
   },
   "LikeButtonMacOS::Buttons not found since %@. The site may have changed, so reactions given there may not be recorded.": {

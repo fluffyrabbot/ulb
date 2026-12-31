@@ -96,8 +96,8 @@
     "source_hash": "fb3c870b9b4e8f40"
   },
   "home::attr.aria_label.051": {
-    "value": "存储文件夹",
-    "source_hash": "b9dc3d3d041535ef"
+    "value": "Finder 中显示的存储文件夹",
+    "source_hash": "4415c9a11e9c9cdc"
   },
   "home::attr.aria_label.059": {
     "value": "历史记录窗口",
@@ -114,6 +114,10 @@
   "home::attr.aria_label.107": {
     "value": "将反应显示为",
     "source_hash": "2457b0083ab4cb58"
+  },
+  "home::attr.placeholder.001": {
+    "value": "搜索",
+    "source_hash": "f108aad0c46ab5a6"
   },
   "home::button.018": {
     "value": "复制许可证密钥",
@@ -216,27 +220,27 @@
     "source_hash": "90202a92c758ac1e"
   },
   "home::h3.068": {
-    "value": "<span data-icon=\"bookmark\"></span>Bluesky 社交平台",
+    "value": "<span data-icon=\"bookmark\"></span>Bluesky",
     "source_hash": "9847326e02b9167d"
   },
   "home::h3.070": {
-    "value": "<span data-icon=\"thumb-up\"></span>Reddit 社区",
+    "value": "<span data-icon=\"thumb-up\"></span>Reddit",
     "source_hash": "4dcd2b22e1f121ce"
   },
   "home::h3.072": {
-    "value": "<span data-icon=\"pin\"></span>Pinterest 图片",
+    "value": "<span data-icon=\"pin\"></span>Pinterest",
     "source_hash": "ec42908f8170c9e8"
   },
   "home::h3.074": {
-    "value": "<span data-icon=\"movie\"></span>YouTube 视频",
+    "value": "<span data-icon=\"movie\"></span>YouTube",
     "source_hash": "fe40a26a745a7ebf"
   },
   "home::h3.076": {
-    "value": "<span data-icon=\"brand-github\"></span>GitHub 代码托管",
+    "value": "<span data-icon=\"brand-github\"></span>GitHub",
     "source_hash": "15fe5d17617b4c93"
   },
   "home::h3.078": {
-    "value": "<span data-icon=\"brand-discord\"></span>Discord 聊天",
+    "value": "<span data-icon=\"brand-discord\"></span>Discord",
     "source_hash": "3911d509ad34d350"
   },
   "home::h3.094": {
@@ -328,11 +332,11 @@
     "source_hash": "96a405e414c84e34"
   },
   "home::li.081": {
-    "value": "在“别处给出”下把一个站点拖到另一个站点上，可一起浏览，同时在磁盘上保留各自的文件夹。",
+    "value": "在“我在网站上的反应”下把一个站点拖到另一个站点上，可一起浏览，同时在磁盘上保留各自的文件夹。",
     "source_hash": "fe7af1a277cb05fc"
   },
   "home::li.082": {
-    "value": "一个开关即可在所有地方关闭站点记录。统计看过的帖子默认关闭，且只统计每日数量。",
+    "value": "一个开关即可在所有地方关闭站点记录。“统计已看到的帖子”默认关闭，且只统计每日数量。",
     "source_hash": "67d9a2068178cb41"
   },
   "home::li.085": {
@@ -360,7 +364,7 @@
     "source_hash": "031d0a8b4abecf49"
   },
   "home::li.116": {
-    "value": "保存的网页文本会标记为不受信任的数据，读取时绝不会下载已被云端移除的文件。",
+    "value": "保存的网页文本会标记为不受信任的数据；读取时绝不会下载仅存于云端的文件。",
     "source_hash": "6d861f39993e0289"
   },
   "home::li.117": {
@@ -416,7 +420,7 @@
     "source_hash": "8be8e9ed70526426"
   },
   "home::li.154": {
-    "value": "<strong>站点检查与可选开关：</strong>在启用反应记录的站点上，扩展会检查帖子和可读的反应按钮是否存在，并只在 <code>site-checks.json</code> 中记录日历日期（绝不记录页面地址），连续三天没有可用按钮时会发出警告。统计看过的帖子默认关闭（且从不在 Discord 上运行）。记录副本来源默认关闭，会排除 Discord 私信，并且只发送页面的地址、标题和时间——绝不发送你复制的内容。",
+    "value": "<strong>站点检查与可选开关：</strong>在启用反应记录的站点上，扩展会检查帖子和可读的反应按钮是否存在，并只在 <code>site-checks.json</code> 中记录日历日期（绝不记录页面地址），连续三天没有可用按钮时会发出警告。“统计已看到的帖子”默认关闭（且从不在 Discord 上运行）。“记录复制内容的来源”默认关闭，会排除 Discord 私信，并且只发送页面的地址、标题和时间——绝不发送你复制的内容。",
     "source_hash": "68c416a1a5734ff7"
   },
   "home::li.155": {
@@ -424,11 +428,11 @@
     "source_hash": "eeb88106d7ffa2b5"
   },
   "home::li.156": {
-    "value": "<strong>钥匙串密钥、Webhook 与回填：</strong>正式版本会自动检查签名的 Sparkle 更新源（可在 设置 → 通用 → 自动 中开关），不会发送历史或用户数据。可选的 Discord 频道/线程 Webhook URL 和可选的 Pro Backlog Rescue API 令牌（GitHub Stars、Bluesky Likes）严格存放在你的 macOS 登录钥匙串中——绝不出现在存储文件夹、<code>settings.json</code>、<code>export</code> 或 <code>serve-mcp</code> 中。主动发送或拖放已绑定反应时，发往 Discord 的上传会从 PNG/JPEG 图片中剥离嵌入的 ULB 元数据，然后直接发送至 <code>discord.com</code>。需 Pro 授权的 Scroll Rescue 仅在已授权且你在点赞、书签或已保存页面滚动并明确启动时运行。",
+    "value": "<strong>钥匙串密钥、Webhook 与导入账号历史记录：</strong>正式版本会自动检查签名的 Sparkle 更新源（可在 设置 → 通用 → 自动 中开关），不会发送历史或用户数据。可选的 Discord 频道/线程 Webhook URL 和可选的 Pro Backlog Rescue API 令牌（GitHub Stars、Bluesky Likes）严格存放在你的 macOS 登录钥匙串中——绝不出现在存储文件夹、<code>settings.json</code>、<code>export</code> 或 <code>serve-mcp</code> 中。主动发送，或把内容拖放到已绑定的反应上时，发往 Discord 的上传会从 PNG/JPEG 图片中剥离嵌入的 ULB 元数据，然后直接发送至 <code>discord.com</code>。需 Pro 授权的 Scroll Rescue 仅在已授权且你在点赞、书签或已保存页面滚动并明确启动时运行。",
     "source_hash": "8b9efd5dc16112ba"
   },
   "home::li.157": {
-    "value": "<strong>本地 AI、索引与可选的 Pro 购买：</strong>本地 Apple Vision OCR 和语音识别均在设备上运行。可重建的搜索缓存存放在 macOS 缓存目录中，位于你的存储文件夹之外。可选择启用的可读链接与 GitHub README 索引（默认关闭）、手动 Wayback Machine 查询、手动价格刷新、手动链接检查和手动账号回填仅使用 HTTPS 重定向并屏蔽私有网络地址，且完全不进行后台轮询。限定范围的 MCP 上下文包、按客户端区分的 bearer 令牌哈希以及本地只追加的读取审计日志严格保存在你 Mac 的 Application Support 中（仅限于你的用户账号，绝不传输）。可选的常驻 Streamable HTTP MCP 服务器默认关闭，严格绑定到 <code>127.0.0.1</code>，拒绝外部 <code>Origin</code>/<code>Host</code> 请求头并要求 bearer 令牌。向你的归档提问（<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>）会将本地 Ollama/LM Studio 端点限制为回环地址（<code>127.0.0.1</code> / <code>localhost</code>），除非你明确选择启用远程 LLM 主机。可选的 $19 Pro 购买由 Polar 处理，密钥通过 <code>licenses@memorysynchub.com</code> 邮件发放；激活时 100% 离线验证 Ed25519 密钥，绝不会调用许可证服务器。",
+    "value": "<strong>本地 AI、索引与可选的 Pro 购买：</strong>本地 Apple Vision OCR 和语音识别均在设备上运行。可重建的搜索缓存存放在 macOS 缓存目录中，位于你的存储文件夹之外。可选择启用的可读链接与 GitHub README 索引（默认关闭）、手动 Wayback Machine 查询、手动价格刷新、手动链接检查和手动导入账号历史记录仅使用 HTTPS 重定向并屏蔽私有网络地址，且完全不进行后台轮询。限定范围的 MCP 上下文包、按客户端区分的 bearer 令牌哈希以及本地只追加的读取审计日志严格保存在你 Mac 的 Application Support 中（仅限于你的用户账号，绝不传输）。可选的常驻 Streamable HTTP MCP 服务器默认关闭，严格绑定到 <code>127.0.0.1</code>，拒绝外部 <code>Origin</code>/<code>Host</code> 请求头并要求 bearer 令牌。向你的归档提问（<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>）会将本地 Ollama/LM Studio 端点限制为回环地址（<code>127.0.0.1</code> / <code>localhost</code>），除非你明确选择启用远程 LLM 主机。可选的 $19 Pro 购买由 Polar 处理，密钥通过 <code>licenses@memorysynchub.com</code> 邮件发放；激活时 100% 离线验证 Ed25519 密钥，绝不会调用许可证服务器。",
     "source_hash": "cf66cee425e67cdb"
   },
   "home::meta.description": {
@@ -460,7 +464,7 @@
     "source_hash": "58ac2df793816268"
   },
   "home::p.013": {
-    "value": "如果这台电脑装有 Universal Like Button，它就会打开并以此按钮作为起点，在你于其中确认之前不会做任何更改。如果尚未安装，你可以<a href=\"#install\">选择你自己的按钮</a>。你的浏览器仅凭地址绘制了这一页面：# 后面的部分不会发送到本站。",
+    "value": "如果这台电脑装有 Universal Like Button，它就会打开并以此按钮作为起点，在你于其中确认之前不会做任何更改。如果尚未安装，安装后可以<a href=\"#install\">选择你自己的按钮</a>。你的浏览器仅凭地址绘制了这一页面：# 后面的部分不会发送到本站。",
     "source_hash": "fab2d3fc26a1dfe4"
   },
   "home::p.014": {
@@ -476,7 +480,7 @@
     "source_hash": "7bc72422f5280043"
   },
   "home::p.021": {
-    "value": "把你给出反应的照片、链接、引语和帖子保存在对应反应下——它们是普通的 Finder 文件，保留原始来源、日期和副本内容。",
+    "value": "把你给出反应的照片、链接、引语和帖子保存在对应反应下——它们是普通的 Finder 文件，保留原始来源、日期和内容。",
     "source_hash": "88c468082bddf94e"
   },
   "home::p.023": {
@@ -556,7 +560,7 @@
     "source_hash": "acb73989f04d96f3"
   },
   "home::p.092": {
-    "value": "MDN · CSS 文本换行",
+    "value": "MDN · CSS text-wrap",
     "source_hash": "b4b0f3e64773195a"
   },
   "home::p.093": {
@@ -612,7 +616,7 @@
     "source_hash": "68e5320256d57759"
   },
   "home::p.151": {
-    "value": "链接和 README 索引、账号回填、Wayback 查询、价格刷新和链接审计绝不会在后台轮询。可选的 Pro 购买通过 Polar 处理，密钥从 <code>licenses@memorysynchub.com</code> 发放；密钥 100% 离线验证。",
+    "value": "链接和 README 索引、导入账号历史记录、Wayback 查询、价格刷新和链接审计绝不会在后台轮询。可选的 Pro 购买通过 Polar 处理，密钥从 <code>licenses@memorysynchub.com</code> 发放；密钥 100% 离线验证。",
     "source_hash": "78032436da7853dc"
   },
   "home::p.158": {
@@ -672,7 +676,7 @@
     "source_hash": "7b8a77b2fe0611a0"
   },
   "home::span.035": {
-    "value": "<span data-icon=\"file\"></span>布朗黄油曲奇.pdf",
+    "value": "<span data-icon=\"file\"></span>Brown-butter-cookies.pdf",
     "source_hash": "e8b6db38dbe78be8"
   },
   "home::span.036": {
@@ -696,7 +700,7 @@
     "source_hash": "80ff0e890c9451df"
   },
   "home::span.089": {
-    "value": "artic.edu/artworks/24645（芝加哥艺术博物馆藏品）",
+    "value": "artic.edu/artworks/24645",
     "source_hash": "beb70c9bca9c34d2"
   },
   "home::span.108": {

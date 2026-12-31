@@ -184,7 +184,7 @@
     "source_hash": "f0b84b2db23b631c"
   },
   "LikeButtonMacOS::Set as Keeper": {
-    "value": "Establecer como guardián",
+    "value": "Conservar esta copia",
     "source_hash": "f403062dedf0f47c"
   },
   "LikeButtonMacOS::Settings…": {
@@ -472,7 +472,7 @@
     "source_hash": "b106adb33b39ff2e"
   },
   "LikeButtonMacOS::Starting backfill…": {
-    "value": "Iniciando relleno…",
+    "value": "Iniciando la importación del historial de la cuenta…",
     "source_hash": "97e2f1b79b472c79"
   },
   "LikeButtonMacOS::Status": {

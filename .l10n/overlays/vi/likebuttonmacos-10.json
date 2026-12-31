@@ -276,7 +276,7 @@
     "source_hash": "bcd4231d3c882631"
   },
   "LikeButtonMacOS::The rates start again from nothing. What is recorded in the history stays.": {
-    "value": "Tỷ lệ bắt đầu lại từ đầu. Những gì được ghi trong lịch sử vẫn giữ nguyên.",
+    "value": "Tỷ lệ phản ứng sẽ được tính lại từ đầu. Các mục trong Lịch sử vẫn được giữ nguyên.",
     "source_hash": "98f0910f8489f1c1"
   },
   "LikeButtonMacOS::The reaction was removed, but the Context Packs that shared it could not be changed: %@": {

@@ -164,7 +164,7 @@
     "source_hash": "da2c78797b24532e"
   },
   "LikeButtonMacOS::Do not record reactions given on sites or note clipboard origins; save only what you explicitly drop, copy or file.": {
-    "value": "不记录在网站上给出的反应，也不记录剪贴板来源；只保存你明确拖放、复制或归类的内容。",
+    "value": "不记录你在网站上给出的反应，也不记录复制内容的来源。只保存你主动拖放、复制或归类的内容。",
     "source_hash": "fc61020b22ce5ae9"
   },
   "LikeButtonMacOS::Document": {
@@ -308,7 +308,7 @@
     "source_hash": "d10f93dde85fe866"
   },
   "LikeButtonMacOS::Every reaction and item in %@ is moved there. To leave them where they are, start with no items in the new folder.": {
-    "value": "%@ 中的所有反应和项目都会移到那里。若要保留在原位，请从新文件夹中没有任何项目开始。",
+    "value": "%@ 中的所有反应和项目都会移到新文件夹。若要将它们留在原处，请选择“不迁移现有项目”。",
     "source_hash": "3ba6dbed9203a20e"
   },
   "LikeButtonMacOS::Everything": {
@@ -320,7 +320,7 @@
     "source_hash": "46ea99cd1535364f"
   },
   "LikeButtonMacOS::Excluded by default so private DMs are not captured automatically or noted in clipboard origin.": {
-    "value": "默认排除，因此不会自动捕获私信，也不会在剪贴板来源中注明。",
+    "value": "默认排除私信，因此不会自动保存私信，也不会将私信记为复制内容的来源。",
     "source_hash": "539293b3d3d0fd70"
   },
   "LikeButtonMacOS::Export to Markdown…": {
@@ -412,7 +412,7 @@
     "source_hash": "0b37cc10e177347e"
   },
   "LikeButtonMacOS::File Reviewed Item": {
-    "value": "归类待审项目",
+    "value": "归类正在审阅的项目",
     "source_hash": "5adb705204b738af"
   },
   "LikeButtonMacOS::File into Archive-Only bucket": {

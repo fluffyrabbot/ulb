@@ -148,7 +148,7 @@
     "source_hash": "d9128fe668e27bbd"
   },
   "LikeButtonMacOS::Discord reported this webhook as revoked. Update its URL in Settings before retrying.": {
-    "value": "Discord informó que este webhook fue revocado. Actualiza su URL en Ajustes antes de reintentar.",
+    "value": "Discord informó que este webhook fue revocado. Actualiza su URL en Configuración antes de reintentar.",
     "source_hash": "9517bafb7d79fa49"
   },
   "LikeButtonMacOS::Discord webhook URL": {
@@ -164,7 +164,7 @@
     "source_hash": "da2c78797b24532e"
   },
   "LikeButtonMacOS::Do not record reactions given on sites or note clipboard origins; save only what you explicitly drop, copy or file.": {
-    "value": "No registra las reacciones dadas en sitios ni el origen del portapapeles; guarda solo lo que sueltas, copias o clasificas de forma explícita.",
+    "value": "No registra tus reacciones en la web ni el origen de lo que copias. Solo guarda lo que sueltas, copias o clasificas de forma explícita.",
     "source_hash": "fc61020b22ce5ae9"
   },
   "LikeButtonMacOS::Document": {
@@ -320,7 +320,7 @@
     "source_hash": "46ea99cd1535364f"
   },
   "LikeButtonMacOS::Excluded by default so private DMs are not captured automatically or noted in clipboard origin.": {
-    "value": "Excluidos por defecto para que los mensajes directos privados no se capturen automáticamente ni se registren en el origen del portapapeles.",
+    "value": "Los mensajes directos se excluyen de forma predeterminada para que no se guarden automáticamente ni se registren como origen de lo que copias.",
     "source_hash": "539293b3d3d0fd70"
   },
   "LikeButtonMacOS::Export to Markdown…": {

@@ -84,7 +84,7 @@
     "source_hash": "46dfd96c0c731e70"
   },
   "LikeButtonMacOS::Note where copies come from": {
-    "value": "記下複本的來源",
+    "value": "記錄複製內容的來源",
     "source_hash": "577718c86008aff0"
   },
   "LikeButtonMacOS::Nothing chosen yet": {
@@ -108,7 +108,7 @@
     "source_hash": "9bfb68ddb07753ff"
   },
   "LikeButtonMacOS::Nothing left to review": {
-    "value": "沒有待檢視的項目",
+    "value": "沒有待審閱的項目",
     "source_hash": "0c31bed70adfadab"
   },
   "LikeButtonMacOS::Nothing to rediscover yet": {
@@ -176,7 +176,7 @@
     "source_hash": "4659cd8ec288975e"
   },
   "LikeButtonMacOS::On the button, in menus, in History and in the browser.": {
-    "value": "在按鈕上、選單中、History 裡以及瀏覽器中。",
+    "value": "在按鈕、選單、歷史記錄和瀏覽器中。",
     "source_hash": "2956558da67bc429"
   },
   "LikeButtonMacOS::On-Device Search": {
@@ -216,7 +216,7 @@
     "source_hash": "6c5883ba40a426b5"
   },
   "LikeButtonMacOS::Open History": {
-    "value": "開啟 History",
+    "value": "開啟歷史記錄",
     "source_hash": "c60542f9c1ed542a"
   },
   "LikeButtonMacOS::Open Incomplete Saves (%lld)": {
@@ -268,7 +268,7 @@
     "source_hash": "2477bd3e92e0305b"
   },
   "LikeButtonMacOS::Opens History": {
-    "value": "開啟 History",
+    "value": "開啟歷史記錄",
     "source_hash": "b1c9d8ef16356bcf"
   },
   "LikeButtonMacOS::Option Hides Bar": {
@@ -444,7 +444,7 @@
     "source_hash": "5accc9587e9da96f"
   },
   "LikeButtonMacOS::Play inside Review": {
-    "value": "在檢視中播放",
+    "value": "在審閱模式中播放",
     "source_hash": "a93559d636456856"
   },
   "LikeButtonMacOS::Point Claude Desktop, Claude Code or Cursor to your local folder over stdio MCP (`serve-mcp`). Control-Option-Command-L saves the clipboard under your first reaction with provenance.": {

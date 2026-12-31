@@ -192,7 +192,7 @@
     "source_hash": "4fafebcca3924bcf"
   },
   "LikeButtonMacOS::Click a card to update your button, site recording and History right away. Your files and custom folders stay in place.": {
-    "value": "Nhấp vào thẻ để cập nhật nút, bản lưu trang web và Lịch sử ngay lập tức. Các tệp và thư mục tùy chỉnh của bạn vẫn được giữ nguyên.",
+    "value": "Nhấp vào một thẻ để cập nhật ngay nút, tùy chọn ghi phản ứng trên web và Lịch sử. Các tệp và thư mục tùy chỉnh của bạn vẫn ở nguyên vị trí.",
     "source_hash": "4e7d0f23cec1e5cc"
   },
   "LikeButtonMacOS::Click saves clipboard · List · Records bookmarks, saves and stars": {
@@ -428,7 +428,7 @@
     "source_hash": "d3777439c8b7c019"
   },
   "LikeButtonMacOS::Couldn’t save your recording choice. Check the setting and try again.": {
-    "value": "Không thể lưu lựa chọn ghi của bạn. Kiểm tra cài đặt và thử lại.",
+    "value": "Không thể lưu tùy chọn ghi phản ứng trên web. Hãy kiểm tra cài đặt rồi thử lại.",
     "source_hash": "0f43089d97979ce9"
   },
   "LikeButtonMacOS::Couldn’t unregister this app. %@": {

@@ -48,7 +48,7 @@
     "source_hash": "d0c8c93fdc19cf3e"
   },
   "LikeButtonMacOS::%@ are recorded here from a browser with the extension, unless their record is turned off in the Site Recording pane of Settings.": {
-    "value": "%@ được lưu tại đây từ trình duyệt có tiện ích mở rộng, trừ khi việc lưu của chúng bị tắt trong ngăn Lưu trang web của Cài đặt.",
+    "value": "%@ được ghi lại ở đây khi bạn dùng trình duyệt có cài tiện ích mở rộng, trừ khi bạn tắt tùy chọn ghi tương ứng trong mục “Ghi phản ứng trên web” của phần Cài đặt.",
     "source_hash": "3afc40070906a3c1"
   },
   "LikeButtonMacOS::%@ cannot be read (permission denied)": {
@@ -464,7 +464,7 @@
     "source_hash": "838c24f56972c215"
   },
   "LikeButtonMacOS::Account Backfill": {
-    "value": "Bổ sung tài khoản",
+    "value": "Nhập lịch sử tài khoản",
     "source_hash": "aaa6ffd7a9890659"
   },
   "LikeButtonMacOS::Action required": {

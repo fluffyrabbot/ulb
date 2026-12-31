@@ -184,7 +184,7 @@
     "source_hash": "64e59bd87d61576b"
   },
   "LikeButtonMacOS::Wait for the current History change to finish.": {
-    "value": "請等待目前的 History 變更完成。",
+    "value": "請等候目前的歷史記錄變更完成。",
     "source_hash": "9c315339d41ae974"
   },
   "LikeButtonMacOS::Waiting to send.": {
@@ -252,7 +252,7 @@
     "source_hash": "adfccc5db3fb0d35"
   },
   "LikeButtonMacOS::With the browser extension, History keeps your %@ on %@.": {
-    "value": "使用瀏覽器擴充功能時，History 會將你的 %@ 保留在 %@。",
+    "value": "使用瀏覽器擴充功能時，你的 %@ 會保留在歷史記錄中，來源網站為 %@。",
     "source_hash": "f53d659af1d946e2"
   },
   "LikeButtonMacOS::With the extension, right-click a product page to save a price and a link. Checkout and payment pages are excluded.": {
@@ -348,7 +348,7 @@
     "source_hash": "dd1ba22347ccda01"
   },
   "LikeButtonMacOS::clipboard origin off": {
-    "value": "剪貼簿來源關閉",
+    "value": "不記錄複製內容的來源",
     "source_hash": "80231da0f78dc589"
   },
   "LikeButtonMacOS::e.g. 100": {
@@ -384,7 +384,7 @@
     "source_hash": "b55b38182b503b3b"
   },
   "LikeButtonMacOS::notes clipboard origins": {
-    "value": "記錄剪貼簿來源",
+    "value": "記錄複製內容的來源",
     "source_hash": "57306e5f20aaa86d"
   },
   "LikeButtonMacOS::octocat (optional when token is saved)": {
@@ -392,11 +392,11 @@
     "source_hash": "6dcdbc7d850ac109"
   },
   "LikeButtonMacOS::opens History as grid": {
-    "value": "以格狀開啟 History",
+    "value": "以格狀顯示歷史記錄",
     "source_hash": "1189efaa444b662d"
   },
   "LikeButtonMacOS::opens History as list": {
-    "value": "以清單開啟 History",
+    "value": "以清單顯示歷史記錄",
     "source_hash": "ff830f7f9d3e75f9"
   },
   "LikeButtonMacOS::records %lld sites": {

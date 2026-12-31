@@ -304,7 +304,7 @@
     "source_hash": "c5d61ae4540a72d8"
   },
   "LikeButtonMacOS::Moved reviewed item to %@.": {
-    "value": "已将审核的项目移到 %@。",
+    "value": "已将审阅的项目移到 %@。",
     "source_hash": "ad8b5f7b4536d405"
   },
   "LikeButtonMacOS::Moving your items…": {
@@ -380,7 +380,7 @@
     "source_hash": "c4a621bd02ddf146"
   },
   "LikeButtonMacOS::No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.": {
-    "value": "尚未配置 Discord webhook。在下方添加频道或线程 webhook，即可从历史和审核中手动发送，或启用可选的拖放发送反应绑定。",
+    "value": "尚未配置 Discord webhook。在下方添加频道或线程 webhook，即可从历史记录和审阅模式中手动发送，或启用可选的拖放发送反应绑定。",
     "source_hash": "d3f5ccdd851e4c42"
   },
   "LikeButtonMacOS::No Duplicates Remaining": {

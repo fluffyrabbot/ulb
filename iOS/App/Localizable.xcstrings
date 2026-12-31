@@ -12,19 +12,19 @@
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ đang tạm dừng lưu cho đến khi bạn kết nối lại thư mục hoặc chọn thư mục trên thiết bị để không có gì bị ghi âm thầm vào sai chỗ."
+            "value" : "%@ Quá trình lưu đang tạm dừng cho đến khi bạn kết nối lại thư mục hoặc chọn thư mục trên thiết bị để tránh lưu nhầm chỗ mà bạn không biết."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 的保存已暂停，直到你重新连接文件夹或选择设备上的文件夹，以免内容被无提示地写入错误的位置。"
+            "value" : "%@ 保存已暂停，直到你重新连接文件夹或选择设备上的文件夹，以免内容被无提示地写入错误的位置。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 的儲存功能已暫停，請重新連結資料夾或改用裝置上的資料夾，以免資料在未提示的情況下寫入錯誤位置。"
+            "value" : "%@ 儲存已暫停，請重新連結資料夾或改用裝置上的資料夾，以免資料在未提示的情況下寫入錯誤位置。"
           }
         }
       }

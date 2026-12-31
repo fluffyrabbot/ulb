@@ -100,7 +100,7 @@
     "source_hash": "95cf2d48afc55066"
   },
   "LikeButtonMacOS::Given Elsewhere": {
-    "value": "Đã cho ở nơi khác",
+    "value": "Phản ứng của tôi trên web",
     "source_hash": "56e8484bb3ef4f14"
   },
   "LikeButtonMacOS::Go back to all the items (Escape)": {
@@ -108,11 +108,11 @@
     "source_hash": "390e81504cb61618"
   },
   "LikeButtonMacOS::Go through the items one at a time (Command-R)": {
-    "value": "Xem từng mục một (Command-R)",
+    "value": "Xem lại từng mục (Command-R)",
     "source_hash": "d742677762be0c8e"
   },
   "LikeButtonMacOS::Go through the items one at a time (Command-R), or choose another review from the menu": {
-    "value": "Xem từng mục một (Command-R), hoặc chọn lượt xem xét khác từ menu",
+    "value": "Xem lại từng mục (Command-R) hoặc chọn cách xem lại khác từ menu",
     "source_hash": "e9f2f4475d17cefb"
   },
   "LikeButtonMacOS::Gray": {
@@ -408,7 +408,7 @@
     "source_hash": "69f7f4cb74b6cc92"
   },
   "LikeButtonMacOS::Keep Recording": {
-    "value": "Tiếp tục ghi",
+    "value": "Tiếp tục ghi phản ứng",
     "source_hash": "419f012ead696cd6"
   },
   "LikeButtonMacOS::Keep a visible emoji reaction bar for anything on your Mac and record social reactions across sites.": {

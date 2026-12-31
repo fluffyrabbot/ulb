@@ -164,7 +164,7 @@
     "source_hash": "da2c78797b24532e"
   },
   "LikeButtonMacOS::Do not record reactions given on sites or note clipboard origins; save only what you explicitly drop, copy or file.": {
-    "value": "不記錄在網站上按下的反應，也不記錄剪貼簿來源；只儲存你明確拖放、複製或分類的內容。",
+    "value": "不記錄你在網站上做出的反應，也不記錄複製內容的來源。只儲存你主動拖放、複製或分類的內容。",
     "source_hash": "fc61020b22ce5ae9"
   },
   "LikeButtonMacOS::Document": {
@@ -204,7 +204,7 @@
     "source_hash": "f0064d9a18fe79ab"
   },
   "LikeButtonMacOS::Drop a file onto %@ on the floating button. In History, right-click the item and choose Show in Finder.": {
-    "value": "將檔案拖到懸浮按鈕上的 %@。在歷史紀錄中，對項目按右鍵並選擇「在 Finder 中顯示」。",
+    "value": "將檔案拖到懸浮按鈕上的 %@。在歷史記錄中，對項目按右鍵並選擇「在 Finder 中顯示」。",
     "source_hash": "f5f253af39e6d92a"
   },
   "LikeButtonMacOS::Drop content on a reaction to save it.": {
@@ -212,7 +212,7 @@
     "source_hash": "b8e262d830ac8fa4"
   },
   "LikeButtonMacOS::Drop content on a reaction to save it. Click a reaction to open its history.": {
-    "value": "將內容拖放到反應上即可儲存。點選反應可開啟其歷史紀錄。",
+    "value": "將內容拖放到反應上即可儲存。點選反應可開啟其歷史記錄。",
     "source_hash": "51f4f4b446d292d0"
   },
   "LikeButtonMacOS::Drop content on a reaction to save it. Click a reaction to save the clipboard.": {
@@ -236,7 +236,7 @@
     "source_hash": "7c630e1a6cf9f770"
   },
   "LikeButtonMacOS::Each one is filed in the history as a copy of what you reacted to, its pictures and videos or its words, or else as a link. Taking one back moves it to the Trash. Nothing is recorded in a private window. The extension’s toolbar button has the same switches.": {
-    "value": "每一項都會以你所按反應內容的副本歸檔到歷史紀錄中，包括其中的圖片、影片或文字，否則就是一則連結。收回一項會將其移到垃圾桶。無痕視窗中不會記錄任何內容。擴充功能的工具列按鈕也有相同的開關。",
+    "value": "每一項都會以你所按反應內容的副本歸檔到歷史記錄中，包括其中的圖片、影片或文字，否則就是一則連結。收回一項會將其移到垃圾桶。無痕視窗中不會記錄任何內容。擴充功能的工具列按鈕也有相同的開關。",
     "source_hash": "9c9a6b75ec884d3f"
   },
   "LikeButtonMacOS::Edit Reactions": {
@@ -308,7 +308,7 @@
     "source_hash": "d10f93dde85fe866"
   },
   "LikeButtonMacOS::Every reaction and item in %@ is moved there. To leave them where they are, start with no items in the new folder.": {
-    "value": "%@ 中的所有反應與項目都會移到那裡。若要讓它們留在原處，請先從新資料夾中沒有任何項目開始。",
+    "value": "%@ 中的所有反應與項目都會移到新資料夾。若要讓它們留在原處，請選擇「不移動現有項目」。",
     "source_hash": "3ba6dbed9203a20e"
   },
   "LikeButtonMacOS::Everything": {
@@ -320,7 +320,7 @@
     "source_hash": "46ea99cd1535364f"
   },
   "LikeButtonMacOS::Excluded by default so private DMs are not captured automatically or noted in clipboard origin.": {
-    "value": "預設排除，因此私人私訊不會被自動擷取，也不會被記錄為剪貼簿來源。",
+    "value": "預設排除私訊，因此不會自動儲存私訊，也不會將私訊記錄為複製內容的來源。",
     "source_hash": "539293b3d3d0fd70"
   },
   "LikeButtonMacOS::Export to Markdown…": {
@@ -384,7 +384,7 @@
     "source_hash": "c78d23d0fc7a4659"
   },
   "LikeButtonMacOS::Fetch history": {
-    "value": "擷取歷史",
+    "value": "擷取歷史記錄",
     "source_hash": "67f4d1b001778c86"
   },
   "LikeButtonMacOS::Fetching preview…": {
@@ -412,7 +412,7 @@
     "source_hash": "0b37cc10e177347e"
   },
   "LikeButtonMacOS::File Reviewed Item": {
-    "value": "將待審項目分類",
+    "value": "將正在審閱的項目分類",
     "source_hash": "5adb705204b738af"
   },
   "LikeButtonMacOS::File into Archive-Only bucket": {

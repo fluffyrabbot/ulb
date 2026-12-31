@@ -132,7 +132,7 @@
     "source_hash": "d78606c62bfca7c5"
   },
   "LikeButtonMacOS::Allow unscoped local MCP (serve-mcp) to read this library": {
-    "value": "Permitir que el MCP local sin alcance (serve-mcp) lea esta biblioteca",
+    "value": "Permitir que el servidor MCP local sin restricciones de ámbito (serve-mcp) lea esta biblioteca",
     "source_hash": "4acad098aa2fa5bd"
   },
   "LikeButtonMacOS::Allowed": {
@@ -476,7 +476,7 @@
     "source_hash": "e722c08175af3709"
   },
   "LikeButtonMacOS::Change Key…": {
-    "value": "Cambiar llave…",
+    "value": "Cambiar clave de licencia…",
     "source_hash": "5690611a14b1802c"
   }
 }

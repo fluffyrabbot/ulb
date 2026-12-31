@@ -276,7 +276,7 @@
     "source_hash": "bcd4231d3c882631"
   },
   "LikeButtonMacOS::The rates start again from nothing. What is recorded in the history stays.": {
-    "value": "比率會重新從零開始。已記錄在歷史記錄中的內容會保留。",
+    "value": "反應率會重新計算。歷史記錄中的內容會保留。",
     "source_hash": "98f0910f8489f1c1"
   },
   "LikeButtonMacOS::The reaction was removed, but the Context Packs that shared it could not be changed: %@": {
@@ -304,7 +304,7 @@
     "source_hash": "2f47060ef93275ce"
   },
   "LikeButtonMacOS::The system refused these keys, so they do nothing here. Save Clipboard As in the menu bar item saves it all the same.": {
-    "value": "系統拒絕了這些按鍵，因此它們在這裡沒有作用。選單列項目中的「Save Clipboard As」仍會照常儲存。",
+    "value": "系統不允許使用這組快速鍵。你仍可從選單列選擇「將剪貼簿儲存為」來儲存剪貼簿內容。",
     "source_hash": "0606776ecc02a984"
   },
   "LikeButtonMacOS::The webhook was revoked.": {

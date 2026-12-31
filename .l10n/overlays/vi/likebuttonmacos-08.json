@@ -56,7 +56,7 @@
     "source_hash": "b166ee6ac9dcdfcd"
   },
   "LikeButtonMacOS::Products Under $100": {
-    "value": "Sản phẩm dưới $100",
+    "value": "Sản phẩm có giá từ $100 trở xuống",
     "source_hash": "0a3976b9e3b3a4a6"
   },
   "LikeButtonMacOS::Products only": {
@@ -104,11 +104,11 @@
     "source_hash": "0f7544de00d426a6"
   },
   "LikeButtonMacOS::Rate": {
-    "value": "Tần suất",
+    "value": "Tỷ lệ phản ứng",
     "source_hash": "eef1b7e7d4803b1b"
   },
   "LikeButtonMacOS::Rates": {
-    "value": "Tần suất",
+    "value": "Tỷ lệ phản ứng",
     "source_hash": "88bf19752106a878"
   },
   "LikeButtonMacOS::Raw Markdown": {
@@ -136,7 +136,7 @@
     "source_hash": "39de643bab7a110c"
   },
   "LikeButtonMacOS::Reaction Rates": {
-    "value": "Tần suất phản ứng",
+    "value": "Tỷ lệ phản ứng",
     "source_hash": "46a0a5c169ea2969"
   },
   "LikeButtonMacOS::Reactions": {
@@ -208,15 +208,15 @@
     "source_hash": "871bf1f22591b15d"
   },
   "LikeButtonMacOS::Record Reactions Given on Sites": {
-    "value": "Lưu phản ứng đã đưa trên các trang web",
+    "value": "Ghi phản ứng trên web",
     "source_hash": "061bed2e43e0c402"
   },
   "LikeButtonMacOS::Record likes, bookmarks, upvotes, stars, pins and saves across all seven sites in the background, with the desktop button hidden.": {
-    "value": "Lưu các lượt thích, dấu trang, bình chọn tăng, sao, ghim và lượt lưu trên tất cả bảy trang web ở chế độ nền, với nút trên màn hình được ẩn.",
+    "value": "Ẩn nút trên màn hình nền và ghi lại các lượt thích, thêm dấu trang, ủng hộ, gắn sao, ghim và lưu trên cả bảy trang web ở chế độ nền.",
     "source_hash": "c8ff6e8d65b2634a"
   },
   "LikeButtonMacOS::Recording notice pending": {
-    "value": "Thông báo lưu đang chờ",
+    "value": "Có thông báo về việc ghi phản ứng trên web",
     "source_hash": "09c34074c6f3e5ce"
   },
   "LikeButtonMacOS::Records post saves on both www.reddit.com and old.reddit.com.": {
@@ -348,7 +348,7 @@
     "source_hash": "dbcbc90969b193a9"
   },
   "LikeButtonMacOS::Return": {
-    "value": "Trở về",
+    "value": "Phím Return",
     "source_hash": "4ee3af8bd526231c"
   },
   "LikeButtonMacOS::Reveal": {
@@ -368,15 +368,15 @@
     "source_hash": "8ef350d6e6a06231"
   },
   "LikeButtonMacOS::Review": {
-    "value": "Xem xét",
+    "value": "Xem lại",
     "source_hash": "c67ede75b51dbfdb"
   },
   "LikeButtonMacOS::Review Current View": {
-    "value": "Xem xét chế độ xem hiện tại",
+    "value": "Xem lại các mục đang hiển thị",
     "source_hash": "2e623fe9bdfc2f5c"
   },
   "LikeButtonMacOS::Review from Here": {
-    "value": "Xem xét từ đây",
+    "value": "Xem lại từ đây",
     "source_hash": "9081e5be7d43a01b"
   },
   "LikeButtonMacOS::Revoked": {
@@ -408,7 +408,7 @@
     "source_hash": "6512599d9062f0bd"
   },
   "LikeButtonMacOS::Save Offline Snapshot": {
-    "value": "Lưu ảnh chụp ngoại tuyến",
+    "value": "Lưu bản sao ngoại tuyến",
     "source_hash": "fd6dbb3805b32be7"
   },
   "LikeButtonMacOS::Save Search…": {
@@ -416,7 +416,7 @@
     "source_hash": "baaa6b24df4fa776"
   },
   "LikeButtonMacOS::Save Snapshot": {
-    "value": "Lưu ảnh chụp",
+    "value": "Lưu bản sao",
     "source_hash": "4024ad731cb4d606"
   },
   "LikeButtonMacOS::Save URL": {
@@ -440,7 +440,7 @@
     "source_hash": "ca757c0cc3ae7a9e"
   },
   "LikeButtonMacOS::Save passages, links and bookmarks with source page provenance for keyboard triage in Review mode.": {
-    "value": "Lưu các đoạn văn, liên kết và dấu trang kèm nguồn gốc trang gốc để phân loại bằng bàn phím trong chế độ Xem xét.",
+    "value": "Lưu đoạn văn, liên kết và dấu trang kèm thông tin về trang nguồn để phân loại bằng bàn phím trong chế độ Xem lại.",
     "source_hash": "b64c58cbc05c6cc9"
   },
   "LikeButtonMacOS::Save products, prices and gift ideas from any web store into visual folders grouped by site, with checkout pages excluded.": {
@@ -448,7 +448,7 @@
     "source_hash": "af9c89f5029e4261"
   },
   "LikeButtonMacOS::Save reactions you give with a site’s own controls. Turning this off keeps your individual site choices.": {
-    "value": "Lưu các phản ứng bạn đưa bằng các điều khiển riêng của trang web. Tắt tùy chọn này sẽ giữ nguyên lựa chọn riêng của bạn cho từng trang web.",
+    "value": "Ghi lại các phản ứng bạn thực hiện bằng nút của từng trang web. Khi tắt tính năng này, bạn vẫn giữ được các tùy chọn riêng cho từng trang.",
     "source_hash": "068cdfcae9321262"
   },
   "LikeButtonMacOS::Save the clipboard": {

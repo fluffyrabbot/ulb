@@ -304,7 +304,7 @@
     "source_hash": "c5d61ae4540a72d8"
   },
   "LikeButtonMacOS::Moved reviewed item to %@.": {
-    "value": "已將檢閱的項目移至 %@。",
+    "value": "已將審閱的項目移至 %@。",
     "source_hash": "ad8b5f7b4536d405"
   },
   "LikeButtonMacOS::Moving your items…": {
@@ -380,7 +380,7 @@
     "source_hash": "c4a621bd02ddf146"
   },
   "LikeButtonMacOS::No Discord webhooks configured yet. Add a channel or thread webhook below to enable manual sends from History and Review, or optional drop-to-send reaction bindings.": {
-    "value": "尚未設定任何 Discord webhook。請在下方新增頻道或討論串的 webhook，即可從歷史記錄與檢閱手動傳送，或選擇性設定拖放即傳送的反應綁定。",
+    "value": "尚未設定任何 Discord webhook。請在下方新增頻道或討論串的 webhook，即可從歷史記錄與審閱模式手動傳送，或選擇性設定拖放即傳送的反應綁定。",
     "source_hash": "d3f5ccdd851e4c42"
   },
   "LikeButtonMacOS::No Duplicates Remaining": {

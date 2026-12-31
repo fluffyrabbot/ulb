@@ -56,7 +56,7 @@
     "source_hash": "b166ee6ac9dcdfcd"
   },
   "LikeButtonMacOS::Products Under $100": {
-    "value": "Productos por menos de $100",
+    "value": "Productos de hasta $100",
     "source_hash": "0a3976b9e3b3a4a6"
   },
   "LikeButtonMacOS::Products only": {
@@ -72,11 +72,11 @@
     "source_hash": "b8ab951d95bdef37"
   },
   "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: Off": {
-    "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin alcance: Desactivado",
+    "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin restricciones de ámbito: Desactivado",
     "source_hash": "145d468970ddcbb3"
   },
   "LikeButtonMacOS::Projections: %@ · Max depth %lld · Unscoped MCP: On": {
-    "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin alcance: Activado",
+    "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin restricciones de ámbito: Activado",
     "source_hash": "cfad7f45fa6fb989"
   },
   "LikeButtonMacOS::Purple": {
@@ -104,11 +104,11 @@
     "source_hash": "0f7544de00d426a6"
   },
   "LikeButtonMacOS::Rate": {
-    "value": "Frecuencia",
+    "value": "Tasa de reacción",
     "source_hash": "eef1b7e7d4803b1b"
   },
   "LikeButtonMacOS::Rates": {
-    "value": "Frecuencias",
+    "value": "Tasas de reacción",
     "source_hash": "88bf19752106a878"
   },
   "LikeButtonMacOS::Raw Markdown": {
@@ -136,7 +136,7 @@
     "source_hash": "39de643bab7a110c"
   },
   "LikeButtonMacOS::Reaction Rates": {
-    "value": "Frecuencias de reacciones",
+    "value": "Tasas de reacción",
     "source_hash": "46a0a5c169ea2969"
   },
   "LikeButtonMacOS::Reactions": {
@@ -348,7 +348,7 @@
     "source_hash": "dbcbc90969b193a9"
   },
   "LikeButtonMacOS::Return": {
-    "value": "Volver",
+    "value": "Tecla Retorno",
     "source_hash": "4ee3af8bd526231c"
   },
   "LikeButtonMacOS::Reveal": {
@@ -368,7 +368,7 @@
     "source_hash": "8ef350d6e6a06231"
   },
   "LikeButtonMacOS::Review": {
-    "value": "Revisar",
+    "value": "Revisión",
     "source_hash": "c67ede75b51dbfdb"
   },
   "LikeButtonMacOS::Review Current View": {

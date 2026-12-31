@@ -264,7 +264,7 @@
     "source_hash": "7d845672e602a2ed"
   },
   "LikeButtonMacOS::Writes a plain .md snapshot beside newly indexed links inside your reaction folders so saved pages remain readable if the original URL dies or caches clear.": {
-    "value": "Ghi một bản chụp .md văn bản thuần bên cạnh các liên kết mới được lập chỉ mục trong thư mục phản ứng của bạn để các trang đã lưu vẫn đọc được nếu URL gốc không truy cập được hoặc bộ nhớ đệm bị xóa.",
+    "value": "Lưu bản sao dạng văn bản thuần túy (.md) bên cạnh các liên kết mới được lập chỉ mục trong thư mục phản ứng. Bạn vẫn có thể đọc các trang đã lưu nếu URL gốc không còn hoạt động hoặc bộ nhớ đệm bị xóa.",
     "source_hash": "ef5e37f462082be0"
   },
   "LikeButtonMacOS::X Likes Archive (like.js)": {
@@ -348,7 +348,7 @@
     "source_hash": "dd1ba22347ccda01"
   },
   "LikeButtonMacOS::clipboard origin off": {
-    "value": "tắt nguồn gốc bộ nhớ tạm",
+    "value": "không ghi lại nguồn nội dung đã sao chép",
     "source_hash": "80231da0f78dc589"
   },
   "LikeButtonMacOS::e.g. 100": {
@@ -384,7 +384,7 @@
     "source_hash": "b55b38182b503b3b"
   },
   "LikeButtonMacOS::notes clipboard origins": {
-    "value": "ghi lại nguồn gốc bộ nhớ tạm",
+    "value": "ghi lại nguồn nội dung đã sao chép",
     "source_hash": "57306e5f20aaa86d"
   },
   "LikeButtonMacOS::octocat (optional when token is saved)": {
@@ -400,15 +400,15 @@
     "source_hash": "ff830f7f9d3e75f9"
   },
   "LikeButtonMacOS::records %lld sites": {
-    "value": "ghi lại %lld trang",
+    "value": "ghi phản ứng trên %lld trang web",
     "source_hash": "28e8bd3a6dfa3b35"
   },
   "LikeButtonMacOS::records 1 site": {
-    "value": "ghi lại 1 trang",
+    "value": "ghi phản ứng trên 1 trang web",
     "source_hash": "f37923603b93596a"
   },
   "LikeButtonMacOS::records all %lld sites": {
-    "value": "ghi lại tất cả %lld trang",
+    "value": "ghi phản ứng trên cả %lld trang web",
     "source_hash": "308a7bebd49db3da"
   },
   "LikeButtonMacOS::removes %lld empty reactions": {
@@ -432,7 +432,7 @@
     "source_hash": "f15a33a21fbb45aa"
   },
   "LikeButtonMacOS::turns site recording off": {
-    "value": "tắt ghi lại trang",
+    "value": "tắt ghi phản ứng trên web",
     "source_hash": "139aa63d3e68154e"
   },
   "LikeButtonMacOS::“%@” already holds reactions and items.": {

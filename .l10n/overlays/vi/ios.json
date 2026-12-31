@@ -1,6 +1,6 @@
 {
   "iOS::%@ Saves are paused until you reconnect your folder or choose the on-device folder so nothing is silently written to the wrong place.": {
-    "value": "%@ đang tạm dừng lưu cho đến khi bạn kết nối lại thư mục hoặc chọn thư mục trên thiết bị để không có gì bị ghi âm thầm vào sai chỗ.",
+    "value": "%@ Quá trình lưu đang tạm dừng cho đến khi bạn kết nối lại thư mục hoặc chọn thư mục trên thiết bị để tránh lưu nhầm chỗ mà bạn không biết.",
     "source_hash": "89a8efb4ac2c726c"
   },
   "iOS::%lld items": {

@@ -350,7 +350,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ được lưu tại đây từ trình duyệt có tiện ích mở rộng, trừ khi việc lưu của chúng bị tắt trong ngăn Lưu trang web của Cài đặt."
+            "value": "%@ được ghi lại ở đây khi bạn dùng trình duyệt có cài tiện ích mở rộng, trừ khi bạn tắt tùy chọn ghi tương ứng trong mục “Ghi phản ứng trên web” của phần Cài đặt."
           }
         },
         "zh-Hans": {
@@ -3263,25 +3263,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Relleno de cuenta"
+            "value": "Importar historial de la cuenta"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bổ sung tài khoản"
+            "value": "Nhập lịch sử tài khoản"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "账号回填"
+            "value": "导入账号历史记录"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "帳號回填"
+            "value": "匯入帳號歷史記錄"
           }
         }
       }
@@ -4316,7 +4316,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permitir que el MCP local sin alcance (serve-mcp) lea esta biblioteca"
+            "value": "Permitir que el servidor MCP local sin restricciones de ámbito (serve-mcp) lea esta biblioteca"
           }
         },
         "vi": {
@@ -5942,7 +5942,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trình duyệt & Lưu trên trang web"
+            "value": "Trình duyệt & Ghi phản ứng trên web"
           }
         },
         "zh-Hans": {
@@ -6112,7 +6112,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ẩn nút · Lưới theo phiên · Lưu phản ứng trên cả 7 trang web"
+            "value": "Ẩn nút · Lưới theo phiên · Ghi phản ứng trên cả 7 trang web"
           }
         },
         "zh-Hans": {
@@ -6141,7 +6141,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ẩn nút · Danh sách · Lưu phản ứng trên GitHub, X, Reddit và YouTube"
+            "value": "Ẩn nút · Danh sách · Ghi phản ứng trên GitHub, X, Reddit và YouTube"
           }
         },
         "zh-Hans": {
@@ -6198,7 +6198,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiện nút · Lưới theo tháng · Tắt lưu trên trang"
+            "value": "Hiện nút · Lưới theo tháng · Tắt ghi phản ứng trên web"
           }
         },
         "zh-Hans": {
@@ -6227,7 +6227,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiện nút · Lưới theo trang · Lưu các mục đã lưu trên Pinterest"
+            "value": "Hiện nút · Lưới theo trang · Ghi lại lượt lưu trên Pinterest"
           }
         },
         "zh-Hans": {
@@ -6762,7 +6762,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambiar llave…"
+            "value": "Cambiar clave de licencia…"
           }
         },
         "vi": {
@@ -6780,7 +6780,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "變更鍵值…"
+            "value": "更換授權金鑰…"
           }
         }
       }
@@ -6790,7 +6790,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambia reacciones individuales en Ajustes sin aplicar un preajuste."
+            "value": "Cambia reacciones individuales en Configuración sin aplicar un preajuste."
           }
         },
         "vi": {
@@ -8142,7 +8142,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhấp vào thẻ để cập nhật nút, bản lưu trang web và Lịch sử ngay lập tức. Các tệp và thư mục tùy chỉnh của bạn vẫn được giữ nguyên."
+            "value": "Nhấp vào một thẻ để cập nhật ngay nút, tùy chọn ghi phản ứng trên web và Lịch sử. Các tệp và thư mục tùy chỉnh của bạn vẫn ở nguyên vị trí."
           }
         },
         "zh-Hans": {
@@ -9714,7 +9714,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo abrir Ajustes de Safari automáticamente. Abre Safari → Ajustes → Extensiones y activa Universal Like Button."
+            "value": "No se pudo abrir Configuración de Safari automáticamente. Abre Safari → Configuración → Extensiones y activa Universal Like Button."
           }
         },
         "vi": {
@@ -9804,7 +9804,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không thể lưu lựa chọn ghi của bạn. Kiểm tra cài đặt và thử lại."
+            "value": "Không thể lưu tùy chọn ghi phản ứng trên web. Hãy kiểm tra cài đặt rồi thử lại."
           }
         },
         "zh-Hans": {
@@ -9882,7 +9882,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuenta las publicaciones que ves en X, Bluesky y Reddit en el navegador, y a las que reaccionas allí, para la proporción de tus reacciones. Una publicación se cuenta como vista cuando la mayor parte ha estado en pantalla durante un segundo y se cuenta una vez al día."
+            "value": "Para calcular tu tasa de reacción, la app cuenta cuántas publicaciones ves en X, Bluesky y Reddit en el navegador y a cuántas de ellas reaccionas. Una publicación se cuenta como vista cuando la mayor parte ha estado en pantalla durante un segundo y se cuenta una vez al día."
           }
         },
         "vi": {
@@ -11213,7 +11213,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Discord informó que este webhook fue revocado. Actualiza su URL en Ajustes antes de reintentar."
+            "value": "Discord informó que este webhook fue revocado. Actualiza su URL en Configuración antes de reintentar."
           }
         },
         "vi": {
@@ -11326,25 +11326,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No registra las reacciones dadas en sitios ni el origen del portapapeles; guarda solo lo que sueltas, copias o clasificas de forma explícita."
+            "value": "No registra tus reacciones en la web ni el origen de lo que copias. Solo guarda lo que sueltas, copias o clasificas de forma explícita."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không ghi lại phản ứng đã đưa trên trang web hay ghi nguồn bảng tạm; chỉ lưu những gì bạn chủ động thả, sao chép hoặc xếp."
+            "value": "Không ghi phản ứng trên web hay nguồn nội dung đã sao chép. Chỉ lưu những gì bạn chủ động thả, sao chép hoặc phân loại."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "不记录在网站上给出的反应，也不记录剪贴板来源；只保存你明确拖放、复制或归类的内容。"
+            "value": "不记录你在网站上给出的反应，也不记录复制内容的来源。只保存你主动拖放、复制或归类的内容。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "不記錄在網站上按下的反應，也不記錄剪貼簿來源；只儲存你明確拖放、複製或分類的內容。"
+            "value": "不記錄你在網站上做出的反應，也不記錄複製內容的來源。只儲存你主動拖放、複製或分類的內容。"
           }
         }
       }
@@ -11624,7 +11624,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "將檔案拖到懸浮按鈕上的 %@。在歷史紀錄中，對項目按右鍵並選擇「在 Finder 中顯示」。"
+            "value": "將檔案拖到懸浮按鈕上的 %@。在歷史記錄中，對項目按右鍵並選擇「在 Finder 中顯示」。"
           }
         }
       }
@@ -11680,7 +11680,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "將內容拖放到反應上即可儲存。點選反應可開啟其歷史紀錄。"
+            "value": "將內容拖放到反應上即可儲存。點選反應可開啟其歷史記錄。"
           }
         }
       }
@@ -11808,7 +11808,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ảnh chụp nhanh Markdown ngoại tuyến bền vững"
+            "value": "Bản sao Markdown ngoại tuyến được lưu lâu dài"
           }
         },
         "zh-Hans": {
@@ -11848,7 +11848,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "每一項都會以你所按反應內容的副本歸檔到歷史紀錄中，包括其中的圖片、影片或文字，否則就是一則連結。收回一項會將其移到垃圾桶。無痕視窗中不會記錄任何內容。擴充功能的工具列按鈕也有相同的開關。"
+            "value": "每一項都會以你所按反應內容的副本歸檔到歷史記錄中，包括其中的圖片、影片或文字，否則就是一則連結。收回一項會將其移到垃圾桶。無痕視窗中不會記錄任何內容。擴充功能的工具列按鈕也有相同的開關。"
           }
         }
       }
@@ -12089,7 +12089,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nút emoji · Lưới theo ngày · Lưu phản ứng trên 5 trang"
+            "value": "Nút emoji · Lưới theo ngày · Ghi phản ứng trên 5 trang web"
           }
         },
         "zh-Hans": {
@@ -12348,13 +12348,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 中的所有反应和项目都会移到那里。若要保留在原位，请从新文件夹中没有任何项目开始。"
+            "value": "%@ 中的所有反应和项目都会移到新文件夹。若要将它们留在原处，请选择“不迁移现有项目”。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 中的所有反應與項目都會移到那裡。若要讓它們留在原處，請先從新資料夾中沒有任何項目開始。"
+            "value": "%@ 中的所有反應與項目都會移到新資料夾。若要讓它們留在原處，請選擇「不移動現有項目」。"
           }
         }
       }
@@ -12420,25 +12420,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Excluidos por defecto para que los mensajes directos privados no se capturen automáticamente ni se registren en el origen del portapapeles."
+            "value": "Los mensajes directos se excluyen de forma predeterminada para que no se guarden automáticamente ni se registren como origen de lo que copias."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Được loại trừ theo mặc định để tin nhắn riêng tư không bị tự động lưu hoặc ghi vào nguồn bảng tạm."
+            "value": "Theo mặc định, ứng dụng không tự động lưu tin nhắn trực tiếp và cũng không ghi nhận chúng là nguồn của nội dung đã sao chép."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "默认排除，因此不会自动捕获私信，也不会在剪贴板来源中注明。"
+            "value": "默认排除私信，因此不会自动保存私信，也不会将私信记为复制内容的来源。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預設排除，因此私人私訊不會被自動擷取，也不會被記錄為剪貼簿來源。"
+            "value": "預設排除私訊，因此不會自動儲存私訊，也不會將私訊記錄為複製內容的來源。"
           }
         }
       }
@@ -12889,7 +12889,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "擷取歷史"
+            "value": "擷取歷史記錄"
           }
         }
       }
@@ -13090,19 +13090,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xếp mục đang xem xét"
+            "value": "Phân loại mục đang xem lại"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "归类待审项目"
+            "value": "归类正在审阅的项目"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "將待審項目分類"
+            "value": "將正在審閱的項目分類"
           }
         }
       }
@@ -14268,25 +14268,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dado en otro lugar"
+            "value": "Mis reacciones en la web"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã cho ở nơi khác"
+            "value": "Phản ứng của tôi trên web"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在别处送出"
+            "value": "我在网站上的反应"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在其他地方給予"
+            "value": "我在網站上的反應"
           }
         }
       }
@@ -14330,19 +14330,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xem từng mục một (Command-R)"
+            "value": "Xem lại từng mục (Command-R)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "逐个浏览项目（Command-R）"
+            "value": "逐项审阅（Command-R）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "逐項檢視項目（Command-R）"
+            "value": "逐一審閱項目（Command-R）"
           }
         }
       }
@@ -14358,19 +14358,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xem từng mục một (Command-R), hoặc chọn lượt xem xét khác từ menu"
+            "value": "Xem lại từng mục (Command-R) hoặc chọn cách xem lại khác từ menu"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "逐个浏览项目（Command-R），或从菜单中选择其他回顾"
+            "value": "逐项审阅（Command-R），或从菜单中选择其他审阅方式"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "逐項檢視項目（Command-R），或從選單選擇其他檢視"
+            "value": "逐一審閱項目（Command-R），或從選單選擇其他審閱方式"
           }
         }
       }
@@ -15549,13 +15549,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在历史记录中，按 Command-R 回顾你保存的项目。"
+            "value": "在历史记录中，按 Command-R 审阅你保存的项目。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在歷史記錄中，按 Command-R 即可檢視你儲存的項目。"
+            "value": "在歷史記錄中，按 Command-R 即可審閱你儲存的項目。"
           }
         }
       }
@@ -16441,7 +16441,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tiếp tục ghi"
+            "value": "Tiếp tục ghi phản ứng"
           }
         },
         "zh-Hans": {
@@ -16605,7 +16605,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conservando"
+            "value": "Se conservará"
           }
         },
         "vi": {
@@ -19087,19 +19087,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã chuyển mục đã xem sang %@."
+            "value": "Đã chuyển mục vừa xem lại vào %@."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已将审核的项目移到 %@。"
+            "value": "已将审阅的项目移到 %@。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已將檢閱的項目移至 %@。"
+            "value": "已將審閱的項目移至 %@。"
           }
         }
       }
@@ -19619,19 +19619,19 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chưa cấu hình webhook Discord nào. Thêm webhook của kênh hoặc chuỗi bên dưới để gửi thủ công từ Lịch sử và Xem xét, hoặc các liên kết phản ứng thả-để-gửi tùy chọn."
+            "value": "Bạn chưa thiết lập webhook Discord nào. Thêm webhook của kênh hoặc luồng bên dưới để gửi thủ công từ Lịch sử và chế độ Xem lại, hoặc liên kết webhook với một phản ứng để gửi khi thả."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未配置 Discord webhook。在下方添加频道或线程 webhook，即可从历史和审核中手动发送，或启用可选的拖放发送反应绑定。"
+            "value": "尚未配置 Discord webhook。在下方添加频道或线程 webhook，即可从历史记录和审阅模式中手动发送，或启用可选的拖放发送反应绑定。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "尚未設定任何 Discord webhook。請在下方新增頻道或討論串的 webhook，即可從歷史記錄與檢閱手動傳送，或選擇性設定拖放即傳送的反應綁定。"
+            "value": "尚未設定任何 Discord webhook。請在下方新增頻道或討論串的 webhook，即可從歷史記錄與審閱模式手動傳送，或選擇性設定拖放即傳送的反應綁定。"
           }
         }
       }
@@ -20901,25 +20901,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Indicar de dónde vienen las copias"
+            "value": "Registrar el origen de lo que copias"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghi chú nơi bản sao đến từ"
+            "value": "Ghi lại nguồn nội dung đã sao chép"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "备注副本来源"
+            "value": "记录复制内容的来源"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "記下複本的來源"
+            "value": "記錄複製內容的來源"
           }
         }
       }
@@ -21081,13 +21081,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有待复核的内容"
+            "value": "没有待审阅的项目"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "沒有待檢視的項目"
+            "value": "沒有待審閱的項目"
           }
         }
       }
@@ -21357,7 +21357,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chỉ ảnh chụp nhanh Markdown ngoại tuyến"
+            "value": "Chỉ các bản sao Markdown ngoại tuyến"
           }
         },
         "zh-Hans": {
@@ -21385,7 +21385,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ảnh chụp nhanh ngoại tuyến"
+            "value": "Bản sao ngoại tuyến"
           }
         },
         "zh-Hans": {
@@ -21414,7 +21414,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ảnh chụp nhanh ngoại tuyến"
+            "value": "Các bản sao ngoại tuyến"
           }
         },
         "zh-Hans": {
@@ -21470,7 +21470,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ảnh chụp nhanh ngoại tuyến"
+            "value": "Bản sao ngoại tuyến"
           }
         },
         "zh-Hans": {
@@ -21566,7 +21566,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在按鈕上、選單中、History 裡以及瀏覽器中。"
+            "value": "在按鈕、選單、歷史記錄和瀏覽器中。"
           }
         }
       }
@@ -21848,7 +21848,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟 History"
+            "value": "開啟歷史記錄"
           }
         }
       }
@@ -21970,7 +21970,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir ajustes de Safari…"
+            "value": "Abrir Configuración de Safari…"
           }
         },
         "vi": {
@@ -22054,7 +22054,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir ajustes del sistema"
+            "value": "Abrir Configuración del Sistema"
           }
         },
         "vi": {
@@ -22212,7 +22212,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟 History"
+            "value": "開啟歷史記錄"
           }
         }
       }
@@ -23362,13 +23362,13 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Địa điểm của %@"
+            "value": "Vị trí của %@ trong danh sách"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 的地点"
+            "value": "%@ 的排列位置"
           }
         },
         "zh-Hant": {
@@ -23440,25 +23440,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reproducir dentro de Revisión"
+            "value": "Reproducir en el modo Revisión"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Phát trong phần Xem lại"
+            "value": "Phát trong chế độ Xem lại"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在复核中播放"
+            "value": "在审阅模式下播放"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在檢視中播放"
+            "value": "在審閱模式中播放"
           }
         }
       }
@@ -24087,19 +24087,19 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Productos por menos de $100"
+            "value": "Productos de hasta $100"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sản phẩm dưới $100"
+            "value": "Sản phẩm có giá từ $100 trở xuống"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "低于 $100 的商品"
+            "value": "不超过 $100 的商品"
           }
         },
         "zh-Hant": {
@@ -24199,7 +24199,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin alcance: Desactivado"
+            "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin restricciones de ámbito: Desactivado"
           }
         },
         "vi": {
@@ -24227,7 +24227,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin alcance: Activado"
+            "value": "Proyecciones: %@ · Profundidad máxima %lld · MCP sin restricciones de ámbito: Activado"
           }
         },
         "vi": {
@@ -24424,25 +24424,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frecuencia"
+            "value": "Tasa de reacción"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tần suất"
+            "value": "Tỷ lệ phản ứng"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "频率"
+            "value": "反应率"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "速率"
+            "value": "反應率"
           }
         }
       }
@@ -24453,25 +24453,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frecuencias"
+            "value": "Tasas de reacción"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tần suất"
+            "value": "Tỷ lệ phản ứng"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "频率"
+            "value": "反应率"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "速率"
+            "value": "反應率"
           }
         }
       }
@@ -24649,25 +24649,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frecuencias de reacciones"
+            "value": "Tasas de reacción"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tần suất phản ứng"
+            "value": "Tỷ lệ phản ứng"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "反应频率"
+            "value": "反应率"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "反應速率"
+            "value": "反應率"
           }
         }
       }
@@ -25160,7 +25160,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu phản ứng đã đưa trên các trang web"
+            "value": "Ghi phản ứng trên web"
           }
         },
         "zh-Hans": {
@@ -25189,7 +25189,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu các lượt thích, dấu trang, bình chọn tăng, sao, ghim và lượt lưu trên tất cả bảy trang web ở chế độ nền, với nút trên màn hình được ẩn."
+            "value": "Ẩn nút trên màn hình nền và ghi lại các lượt thích, thêm dấu trang, ủng hộ, gắn sao, ghim và lưu trên cả bảy trang web ở chế độ nền."
           }
         },
         "zh-Hans": {
@@ -25201,7 +25201,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在背景記錄全部七個網站上的讚、書籤、推文、星標、釘選與儲存，並隱藏桌面按鈕。"
+            "value": "隱藏桌面按鈕，並在背景記錄你在七個網站上按讚、加入書籤、投贊成票、加上星號、釘選和儲存的操作。"
           }
         }
       }
@@ -25217,7 +25217,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thông báo lưu đang chờ"
+            "value": "Có thông báo về việc ghi phản ứng trên web"
           }
         },
         "zh-Hans": {
@@ -26137,13 +26137,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Volver"
+            "value": "Tecla Retorno"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trở về"
+            "value": "Phím Return"
           }
         },
         "zh-Hans": {
@@ -26277,13 +26277,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revisar"
+            "value": "Revisión"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xem xét"
+            "value": "Xem lại"
           }
         },
         "zh-Hans": {
@@ -26295,7 +26295,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "檢閱"
+            "value": "審閱"
           }
         }
       }
@@ -26311,7 +26311,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xem xét chế độ xem hiện tại"
+            "value": "Xem lại các mục đang hiển thị"
           }
         },
         "zh-Hans": {
@@ -26323,7 +26323,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "檢閱目前檢視"
+            "value": "審閱目前顯示的項目"
           }
         }
       }
@@ -26339,7 +26339,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xem xét từ đây"
+            "value": "Xem lại từ đây"
           }
         },
         "zh-Hans": {
@@ -26351,7 +26351,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "從這裡檢閱"
+            "value": "從這裡開始審閱"
           }
         }
       }
@@ -26563,7 +26563,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu ảnh chụp ngoại tuyến"
+            "value": "Lưu bản sao ngoại tuyến"
           }
         },
         "zh-Hans": {
@@ -26619,7 +26619,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu ảnh chụp"
+            "value": "Lưu bản sao"
           }
         },
         "zh-Hans": {
@@ -26788,7 +26788,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu các đoạn văn, liên kết và dấu trang kèm nguồn gốc trang gốc để phân loại bằng bàn phím trong chế độ Xem xét."
+            "value": "Lưu đoạn văn, liên kết và dấu trang kèm thông tin về trang nguồn để phân loại bằng bàn phím trong chế độ Xem lại."
           }
         },
         "zh-Hans": {
@@ -26800,7 +26800,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "儲存段落、連結與書籤並附上來源頁面資訊，以便在檢閱模式中用鍵盤進行分揀。"
+            "value": "儲存段落、連結與書籤並附上來源頁面資訊，以便在審閱模式中用鍵盤分類整理。"
           }
         }
       }
@@ -26845,7 +26845,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu các phản ứng bạn đưa bằng các điều khiển riêng của trang web. Tắt tùy chọn này sẽ giữ nguyên lựa chọn riêng của bạn cho từng trang web."
+            "value": "Ghi lại các phản ứng bạn thực hiện bằng nút của từng trang web. Khi tắt tính năng này, bạn vẫn giữ được các tùy chọn riêng cho từng trang."
           }
         },
         "zh-Hans": {
@@ -27359,7 +27359,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang lưu bản chụp ngoại tuyến…"
+            "value": "Đang lưu bản sao ngoại tuyến…"
           }
         },
         "zh-Hans": {
@@ -27387,7 +27387,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang lưu bản chụp…"
+            "value": "Đang lưu bản sao…"
           }
         },
         "zh-Hans": {
@@ -28362,7 +28362,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Establecer como guardián"
+            "value": "Conservar esta copia"
           }
         },
         "vi": {
@@ -29015,7 +29015,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiển thị bản chụp ngoại tuyến"
+            "value": "Hiển thị bản sao ngoại tuyến"
           }
         },
         "zh-Hans": {
@@ -29408,7 +29408,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu trang web"
+            "value": "Ghi phản ứng trên web"
           }
         },
         "zh-Hans": {
@@ -29436,7 +29436,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cài đặt Lưu trang web…"
+            "value": "Cài đặt ghi phản ứng trên web…"
           }
         },
         "zh-Hans": {
@@ -29548,7 +29548,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu trang web đang bật"
+            "value": "Đang bật ghi phản ứng trên web"
           }
         },
         "zh-Hans": {
@@ -29576,7 +29576,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lưu trang web đã tắt."
+            "value": "Đã tắt ghi phản ứng trên web."
           }
         },
         "zh-Hans": {
@@ -30291,13 +30291,13 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从空项开始"
+            "value": "不迁移现有项目"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "從沒有項目開始"
+            "value": "不移動現有項目"
           }
         }
       }
@@ -30391,25 +30391,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Iniciando relleno…"
+            "value": "Iniciando la importación del historial de la cuenta…"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đang bắt đầu nạp bù…"
+            "value": "Đang bắt đầu nhập lịch sử tài khoản…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在开始回填…"
+            "value": "正在准备导入账号历史记录…"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在開始回填…"
+            "value": "正在準備匯入帳號歷史記錄…"
           }
         }
       }
@@ -32389,25 +32389,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las tasas vuelven a empezar desde cero. Lo que está registrado en el historial se mantiene."
+            "value": "Las tasas de reacción se calcularán desde cero. Se conservará lo guardado en el historial."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tỷ lệ bắt đầu lại từ đầu. Những gì được ghi trong lịch sử vẫn giữ nguyên."
+            "value": "Tỷ lệ phản ứng sẽ được tính lại từ đầu. Các mục trong Lịch sử vẫn được giữ nguyên."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "比率将从零重新计算。历史记录中已记录的内容会保留。"
+            "value": "反应率将从头开始计算。历史记录中的内容会保留。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "比率會重新從零開始。已記錄在歷史記錄中的內容會保留。"
+            "value": "反應率會重新計算。歷史記錄中的內容會保留。"
           }
         }
       }
@@ -32603,7 +32603,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "系統拒絕了這些按鍵，因此它們在這裡沒有作用。選單列項目中的「Save Clipboard As」仍會照常儲存。"
+            "value": "系統不允許使用這組快速鍵。你仍可從選單列選擇「將剪貼簿儲存為」來儲存剪貼簿內容。"
           }
         }
       }
@@ -34303,7 +34303,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "URL de actualización"
+            "value": "Actualizar URL"
           }
         },
         "vi": {
@@ -35139,7 +35139,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請等待目前的 History 變更完成。"
+            "value": "請等候目前的歷史記錄變更完成。"
           }
         }
       }
@@ -35616,7 +35616,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用瀏覽器擴充功能時，History 會將你的 %@ 保留在 %@。"
+            "value": "使用瀏覽器擴充功能時，你的 %@ 會保留在歷史記錄中，來源網站為 %@。"
           }
         }
       }
@@ -35689,7 +35689,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghi một bản chụp .md văn bản thuần bên cạnh các liên kết mới được lập chỉ mục trong thư mục phản ứng của bạn để các trang đã lưu vẫn đọc được nếu URL gốc không truy cập được hoặc bộ nhớ đệm bị xóa."
+            "value": "Lưu bản sao dạng văn bản thuần túy (.md) bên cạnh các liên kết mới được lập chỉ mục trong thư mục phản ứng. Bạn vẫn có thể đọc các trang đã lưu nếu URL gốc không còn hoạt động hoặc bộ nhớ đệm bị xóa."
           }
         },
         "zh-Hans": {
@@ -36278,25 +36278,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "origen del portapapeles desactivado"
+            "value": "no registra el origen de lo que copias"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "tắt nguồn gốc bộ nhớ tạm"
+            "value": "không ghi lại nguồn nội dung đã sao chép"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "不记录剪贴板来源"
+            "value": "不记录复制内容的来源"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "剪貼簿來源關閉"
+            "value": "不記錄複製內容的來源"
           }
         }
       }
@@ -36531,25 +36531,25 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "registra los orígenes del portapapeles"
+            "value": "registra el origen de lo que copias"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ghi lại nguồn gốc bộ nhớ tạm"
+            "value": "ghi lại nguồn nội dung đã sao chép"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "记录剪贴板来源"
+            "value": "记录复制内容的来源"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "記錄剪貼簿來源"
+            "value": "記錄複製內容的來源"
           }
         }
       }
@@ -36606,7 +36606,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "以格狀開啟 History"
+            "value": "以格狀顯示歷史記錄"
           }
         }
       }
@@ -36634,7 +36634,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "以清單開啟 History"
+            "value": "以清單顯示歷史記錄"
           }
         }
       }
@@ -36650,7 +36650,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ghi lại %lld trang"
+            "value": "ghi phản ứng trên %lld trang web"
           }
         },
         "zh-Hans": {
@@ -36678,7 +36678,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ghi lại 1 trang"
+            "value": "ghi phản ứng trên 1 trang web"
           }
         },
         "zh-Hans": {
@@ -36706,7 +36706,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "ghi lại tất cả %lld trang"
+            "value": "ghi phản ứng trên cả %lld trang web"
           }
         },
         "zh-Hans": {
@@ -36875,7 +36875,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "tắt ghi lại trang"
+            "value": "tắt ghi phản ứng trên web"
           }
         },
         "zh-Hans": {

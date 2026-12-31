@@ -100,7 +100,7 @@
     "source_hash": "95cf2d48afc55066"
   },
   "LikeButtonMacOS::Given Elsewhere": {
-    "value": "Dado en otro lugar",
+    "value": "Mis reacciones en la web",
     "source_hash": "56e8484bb3ef4f14"
   },
   "LikeButtonMacOS::Go back to all the items (Escape)": {
@@ -432,7 +432,7 @@
     "source_hash": "c06fa519542ae798"
   },
   "LikeButtonMacOS::Keeping": {
-    "value": "Conservando",
+    "value": "Se conservará",
     "source_hash": "1bf7f55364f0cc2e"
   },
   "LikeButtonMacOS::Kept for Later": {
