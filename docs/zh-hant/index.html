@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Universal Like Button — 擁有你的按讚，留存在 Mac 的 Finder 中</title>
+  <meta name="description" content="擁有屬於自己的按讚歷史記錄。把照片、連結、引文和貼文存到你選擇的反應底下——就是普通的 Finder 檔案，完整保留來源與日期。適用於 macOS 14 或以上版本的 Apple silicon Mac，免費使用。">
+  <link rel="canonical" href="https://memorysynchub.com/universal-like-button/zh-hant/">
+  <link rel="alternate" hreflang="en" href="https://memorysynchub.com/universal-like-button/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://memorysynchub.com/universal-like-button/zh-hans/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://memorysynchub.com/universal-like-button/zh-hant/">
+  <link rel="alternate" hreflang="es-419" href="https://memorysynchub.com/universal-like-button/es/">
+  <link rel="alternate" hreflang="vi" href="https://memorysynchub.com/universal-like-button/vi/">
+  <link rel="alternate" hreflang="x-default" href="https://memorysynchub.com/universal-like-button/">
+  <meta name="theme-color" content="#5856D6">
+  <meta property="og:site_name" content="Universal Like Button">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://memorysynchub.com/universal-like-button/zh-hant/">
+  <meta property="og:title" content="Universal Like Button">
+  <meta property="og:description" content="在 Mac 上擁有你的按讚：把照片、連結、引文和貼文存到你選擇的反應底下——就是普通的 Finder 檔案，附有來源與日期紀錄，沒有專有資料庫，也不需要帳號。">
+  <meta property="og:image" content="https://memorysynchub.com/universal-like-button/mac/drop.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="720">
+  <meta property="og:image:alt" content="在 macOS 上把帆船圖片拖到浮動的 Universal Like Button 反應列">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../page.css">
+  <script type="module" src="../page.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+
+  <header class="masthead">
+    <a class="masthead-name" href="#main"><img src="../icon.png" width="32" height="32" alt="">Universal Like Button</a>
+    <nav class="masthead-links" aria-label="區塊">
+      <a href="#try">試試看</a>
+      <a href="#history">歷史記錄</a>
+      <a href="#browser">瀏覽器</a>
+      <a href="#profiles">自訂</a>
+      <a href="#pro">Pro 版</a>
+      <a href="#privacy">隱私權</a>
+      <a href="#install">下載</a>
+    </nav>
+      <nav class="lang-switch" aria-label="語言">
+        <a href="/universal-like-button/" hreflang="en" lang="en">English</a>
+        <a href="/universal-like-button/zh-hans/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+        <a href="/universal-like-button/zh-hant/" hreflang="zh-Hant" lang="zh-Hant" aria-current="page">繁體中文</a>
+        <a href="/universal-like-button/es/" hreflang="es-419" lang="es-419">Español</a>
+        <a href="/universal-like-button/vi/" hreflang="vi" lang="vi">Tiếng Việt</a>
+      </nav>
+    </header>
+
+  <!-- The page's working copy of the application's button. It comes before the content
+       so that the keyboard reaches it first; page.js fills it with the reactions. -->
+  <div id="reaction-button" class="reaction-button" role="toolbar" aria-label="反應按鈕"></div>
+
+  <main id="main">
+    <!-- A button someone shared, drawn by page.js from the part of the address after
+         the hash when that tells a set of reactions; hidden otherwise. -->
+    <section id="shared-set" class="shared-set" aria-labelledby="shared-set-heading" hidden>
+      <p class="shared-set-label">別人分享給你的按鈕</p>
+      <h2 id="shared-set-heading"></h2>
+      <ul class="shared-set-reactions" id="shared-set-reactions"></ul>
+      <p class="shared-set-lines" id="shared-set-lines"></p>
+      <p class="shared-set-action"><a class="secondary-action" id="shared-set-application">在應用程式中開啟</a></p>
+      <p class="shared-set-note">如果這台電腦上有 Universal Like Button，它會以這個按鈕作為起點開啟，在你於應用程式中接受之前不會改變任何東西。如果沒有，等你安裝好之後，可以<a href="#install">選擇你自己的按鈕</a>。瀏覽器只是從網址繪製出這個頁面：# 之後的部分不會傳送到這個網站。</p>
+    </section>
+
+    <section class="shared-set" id="license-activation" hidden aria-labelledby="license-activation-heading">
+      <p class="shared-set-label">離線 Pro 授權啟用</p>
+      <h2 id="license-activation-heading">啟用 Universal Like Button Pro</h2>
+      <p class="shared-set-lines">直接在 Mac 上的 Universal Like Button 開啟這把金鑰，或複製後貼到「設定 → 一般 → 授權」底下。</p>
+      <div class="license-activation-actions">
+        <a class="primary-action" id="license-activation-open">在 Universal Like Button 中啟用</a>
+        <button type="button" class="quiet-action" id="license-activation-copy">複製授權金鑰</button>
+      </div>
+      <p class="license-activation-code"><code id="license-activation-key"></code></p>
+      <p class="shared-set-note">你的瀏覽器只是從網址讀取這把金鑰：# 之後的部分永遠不會傳送到這個網站。Universal Like Button 會 100% 離線驗證，並在啟用前請你確認。還沒安裝應用程式？<a href="#install">下載 macOS 版 Universal Like Button</a>。</p>
+    </section>
+
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-words">
+        <h1 id="hero-heading">你的按讚，由你擁有。<br>來源也一併保留。</h1>
+        <p class="lede">把照片、連結、引文和貼文存到你給它們的反應底下——就是普通的 Finder 檔案，完整保留原始來源、日期和內容。</p>
+        <div class="release-control">
+          <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>免費下載 Mac 版</a>
+          <p class="release-note"><strong>Apple silicon</strong> · 以反應標記 · 附上來源與日期 · 免帳號</p>
+          <p class="release-note" data-release-note="diskImageAddress"></p>
+        </div>
+      </div>
+      <div class="hero-try">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Cat on a Cushion (Steinlen, 1909)","fileName":"winter-cat.jpg","source":"artic.edu","address":"https://www.artic.edu/artworks/51719","picture":"samples/winter-cat.jpg"}'>
+          <img src="../samples/winter-cat.jpg" alt="泰奧菲爾-亞歷山大·史坦蘭（Théophile-Alexandre Steinlen）1909 年的石版畫：一隻綠眼虎斑貓趴在粉紅色坐墊上" width="720" height="553" draggable="false">
+        </div>
+        <p class="hero-hint"><span data-icon="hand-move"></span><span>在這裡試試看。把 Steinlen 1909 年的貓拖到一種反應上，看看它保留的 Finder 檔案與來源——或點一下它再選一種反應。</span></p>
+      </div>
+    </section>
+
+    <aside id="mobile-handoff" class="mobile-handoff" aria-labelledby="mobile-handoff-heading">
+      <div class="mobile-handoff-copy">
+        <p class="mobile-handoff-title" id="mobile-handoff-heading"><span data-icon="device-mobile"></span>在 iPhone 上？把這個連結傳到你的 Mac</p>
+      </div>
+      <div class="mobile-handoff-actions">
+        <button type="button" class="quiet-action" id="mobile-send-link"><span data-icon="share"></span>傳送連結到 Mac</button>
+      </div>
+    </aside>
+
+    <section id="try" aria-labelledby="try-heading">
+      <h2 id="try-heading">任何東西都能按讚</h2>
+      <p class="section-lede">把圖片、連結、引文或檔案拖到浮動按鈕上，就能看它帶著完整來源存進 Finder。這裡的一切都只留在這個頁面的記憶體中。</p>
+      <div class="samples">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Frog flipping a rabbit (Chōjū-giga)","fileName":"frog-rabbit-sumo.jpg","source":"commons.wikimedia.org","address":"https://commons.wikimedia.org/wiki/File:Chouju_sumou.jpg","picture":"samples/frog-rabbit-sumo.jpg"}'>
+          <img src="../samples/frog-rabbit-sumo.jpg" alt="12 世紀《鳥獸人物戲畫》水墨卷軸，畫中青蛙們正為一隻在相撲中摔倒兔子的青蛙歡呼" width="720" height="456" draggable="false">
+          <span class="sample-kind">一張圖片</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"links","title":"List of animals awarded human credentials","address":"https://en.wikipedia.org/wiki/List_of_animals_awarded_human_credentials","source":"en.wikipedia.org"}'>
+          <span class="sample-link"><span data-icon="link"></span><span>en.wikipedia.org/wiki/<wbr>List_of_animals_<wbr>awarded_human_<wbr>credentials</span></span>
+          <span class="sample-kind">一個連結</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"text","text":"418 I’m a teapot — the resulting entity body MAY be short and stout.","source":"rfc-editor.org","address":"https://www.rfc-editor.org/rfc/rfc2324"}'>
+          <span class="sample-quotation">418 我是個茶壺——產生的實體內容可能又矮又胖。</span>
+          <span class="sample-kind">一段文字</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"files","fileName":"Brown-butter-cookies.pdf","source":"Finder"}'>
+          <span class="sample-file"><span data-icon="file"></span>Brown-butter-cookies.pdf</span>
+          <span class="sample-kind">一個檔案</span>
+        </div>
+      </div>
+
+      <div class="video-showcase">
+        <div class="video-card" id="mac-preview">
+          <div class="video-card-head">
+            <h3>從桌面到資料夾</h3>
+            <span class="video-card-meta">0:09 · 無聲</span>
+          </div>
+          <video controls muted playsinline preload="none" poster="../mac/drop.png" width="1280" height="720" aria-label="在 Mac 上把帆船圖片拖到 Love 的九秒無聲示範">
+            <source src="../mac/drop.mp4" type="video/mp4">
+          </video>
+          <p class="video-card-caption">真實 Mac 錄影：把帆船拖到 Love 上，它就會直接存進 Finder。</p>
+        </div>
+
+        <section class="video-card demo-panel" id="demo" aria-labelledby="demo-heading">
+          <div class="video-card-head">
+            <h3 id="demo-heading">完整產品導覽</h3>
+            <span class="video-card-meta">0:35 · 附字幕</span>
+          </div>
+          <video class="demo-video" controls muted playsinline loop preload="metadata" width="1280" height="720" aria-label="35 秒無聲附字幕的完整導覽，涵蓋浮動按鈕拖放到 Finder 檔案、在 X、GitHub、Reddit 等七個網站封存內容、離線 Quick Look 歷史記錄、Command-R 審閱整理，以及選購的 $19 Pro 搜尋">
+            <source src="../demo.mp4" type="video/mp4">
+            <p class="demo-fallback">你的瀏覽器無法直接播放 MP4 影片。<a href="../demo.mp4">下載導覽影片（MP4）</a>。</p>
+          </video>
+          <p class="video-card-caption">桌面拖放、七個網站封存、Quick Look、審閱模式和搜尋。</p>
+        </section>
+      </div>
+    </section>
+
+    <section id="files" aria-labelledby="files-heading">
+      <div class="split-row">
+        <div class="section-words">
+          <h2 id="files-heading">你的按讚就是普通檔案</h2>
+          <p class="section-lede">所有內容都會存到 <code>~/Universal Like Button</code>（或你選擇的任何資料夾），每種反應一個資料夾——把來源頁面、應用程式和儲存日期直接保留在每個檔案上。沒有專有資料庫、沒有帳號，也沒有鎖定。</p>
+          <ul class="points">
+            <li>把檔案拖進 Finder 裡的反應資料夾，它就會出現在歷史記錄中。</li>
+            <li>移動檔案即可變更它的反應，重新命名資料夾即可重新命名該反應。</li>
+            <li>連結在 macOS 會存成 <code>.webloc</code>（在 Linux 和 Windows 則是 <code>.url</code>），文字存成 <code>.txt</code>，圖片則把來源中繼資料嵌入檔案中，讓雲端同步永遠不會移除。</li>
+          </ul>
+        </div>
+        <div class="window" aria-label="Finder 中顯示的儲存資料夾">
+          <div class="window-bar">
+            <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="window-title"><span data-icon="folder"></span>Universal Like Button</span>
+            <span class="window-count" id="listing-count"></span>
+          </div>
+          <ul class="listing" id="listing"></ul>
+        </div>
+      </div>
+
+      <details class="captures">
+        <summary>查看實際的 Finder 資料夾和歷史記錄視窗</summary>
+        <div class="capture-grid">
+          <img loading="lazy" src="../mac/reaction-folders.png" alt="五種反應各對應一個 Finder 資料夾">
+          <img loading="lazy" src="../mac/love-folder.png" alt="存到 Love 底下的帆船圖片與另外兩張圖片">
+          <img loading="lazy" src="../mac/history.png" alt="Mac 應用程式的歷史記錄視窗，顯示五種反應共七筆儲存項目">
+        </div>
+      </details>
+
+      <section id="history" class="sub-section" aria-labelledby="history-heading">
+        <h2 id="history-heading">可搜尋、分組與審閱的歷史記錄</h2>
+        <p class="section-lede">點選浮動按鈕上的任何反應，就會在該處開啟歷史記錄。可依反應、類型或網站篩選。</p>
+        <div class="window history" aria-label="歷史記錄視窗">
+          <div class="history-sidebar" id="history-sidebar"></div>
+          <div class="history-main">
+            <div class="history-bar">
+              <p class="history-title"><strong id="history-title">所有項目</strong> <span id="history-count"></span></p>
+              <label class="search-field">
+                <span data-icon="search"></span>
+                <span class="visually-hidden">搜尋歷史記錄</span>
+                <input id="history-search" type="search" placeholder="搜尋" autocomplete="off">
+              </label>
+            </div>
+            <div class="history-items" id="history-items"></div>
+          </div>
+        </div>
+        <ul class="points points-row">
+          <li><strong>檢視方式更有彈性：</strong>可依一次使用時段、日、週、月、網站或應用程式分組，或切換成可排序的清單。</li>
+          <li><strong>審閱模式：</strong>按 <kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>，再用 <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> 移動或複製，按 <kbd class="shortcut" data-keys="delete">Delete</kbd> 移到垃圾桶，按 <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> 復原。</li>
+          <li><strong>Quick Look &amp; 搜尋：</strong>按 <kbd class="shortcut" data-keys="space">Space</kbd> 預覽、把項目拖進任何應用程式，或離線搜尋標題、URL 和已儲存的文字。</li>
+        </ul>
+      </section>
+    </section>
+
+    <section id="sites" aria-labelledby="sites-heading">
+      <h2 id="sites-heading">在七個網站之間保留你喜歡的內容</h2>
+      <p class="section-lede">連接內附的 Safari 或 Chromium 擴充功能，讓七個網站上的按讚和儲存內容都進到 <code>~/Universal Like Button</code>——在貼文消失前先留下本機副本。</p>
+      <div class="site-grid">
+        <article class="site-card">
+          <h3><span data-icon="heart"></span>X</h3>
+          <p>按讚（愛心或 <kbd class="shortcut" data-keys="l">L</kbd>）和書籤（<kbd class="shortcut" data-keys="b">B</kbd>）。儲存完整尺寸的圖片、最高 250 MB 的 MP4 影片，或貼文文字。</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="bookmark"></span>Bluesky</h3>
+          <p>支援 53 種語言的按讚與儲存貼文。可儲存完整尺寸的圖片或貼文文字。</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="thumb-up"></span>Reddit</h3>
+          <p>Upvote 與儲存。可儲存圖片、貼文文字或連結。</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="pin"></span>Pinterest</h3>
+          <p>儲存的 Pin（英文介面）。儲存 Pin 的圖片。</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="movie"></span>YouTube</h3>
+          <p>按讚的影片和 Shorts。儲存包含標題與 URL 的連結。</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-github"></span>GitHub</h3>
+          <p>加星號的儲存庫。儲存包含標題與描述的連結。</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-discord"></span>Discord</h3>
+          <p>在 <code>discord.com</code> 上對訊息、媒體或嵌入內容按右鍵，即可取得逐字稿與本機附件副本。選用的 🔖 記錄功能預設會略過私訊。</p>
+        </article>
+      </div>
+      <ul class="points points-row">
+        <li>在網站上取消反應時，會把該網站的副本移到垃圾桶，而分類在你自己的按鈕反應下的項目則保持不動。</li>
+        <li>在「在其他地方給予」底下把一個網站拖到另一個網站上，即可一起瀏覽，同時在磁碟上保留各自獨立的資料夾。</li>
+        <li>一個開關就能關閉所有網站的記錄功能。「計算看過的貼文」預設保持關閉，且只統計每日數量。</li>
+      </ul>
+
+      <section id="browser" class="sub-section" aria-labelledby="browser-heading">
+        <div class="split-row is-reversed">
+          <div class="section-words">
+            <h2 id="browser-heading">Safari 擴充功能 &amp; 右鍵擷取列</h2>
+            <p class="section-lede">在 Safari 設定中啟用內附的 Safari 擴充功能，或加入 Chromium 擴充功能。對任何東西按右鍵——或按 <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>——就能直接從指標位置儲存。</p>
+            <ul class="points">
+              <li><strong>開箱即用的七個網站：</strong>讓指標列在其他地方也能運作，可開啟選用的<strong>所有網站</strong>存取權。Figma、Google Docs、Miro 等互動式編輯器預設會略過——按住 <kbd class="shortcut" data-keys="opt" data-keys-other="alt">Option</kbd> 可暫時繞過一次，或點選<strong>在網站上隱藏</strong>。</li>
+              <li><strong>聰明目標：</strong>連結圖片提供<strong>圖片</strong>或<strong>連結</strong>，arXiv 提供<strong>論文</strong>或 <strong>PDF</strong>，Hacker News 拆分為<strong>文章</strong>、<strong>討論</strong>和<strong>留言</strong>，程式碼則存成 Markdown。</li>
+              <li><strong>隨處鍵盤擷取：</strong>在任何分頁（包括 PDF）上按 <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>，用 <span class="key-group"><kbd class="shortcut" data-keys="[">[</kbd><span class="key-sep" aria-hidden="true">/</span><kbd class="shortcut" data-keys="]">]</kbd></span> 切換目標，再用 <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> 儲存。</li>
+            </ul>
+          </div>
+          <div class="window browser" id="browser-window" aria-label="顯示指標擷取列的瀏覽器視窗">
+            <div class="window-bar">
+              <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="browser-address" id="browser-address">artic.edu/artworks/24645</span>
+            </div>
+            <div class="browser-page">
+              <div class="browser-scenes" id="browser-scenes" role="group" aria-label="模擬的頁面目標"></div>
+              <div class="browser-scene" data-browser-scene="picture">
+                <img id="browser-picture" src="../samples/great-wave.jpg" alt="葛飾北齋木版畫《神奈川沖浪裏》（《巨浪》）" width="720" height="493" draggable="false">
+              </div>
+              <div class="browser-scene browser-scene-card" data-browser-scene="code" hidden>
+                <p class="browser-scene-kicker">MDN · CSS text-wrap 屬性</p>
+                <pre class="browser-code" id="browser-code"><code>h1 { text-wrap: balance; }</code></pre>
+              </div>
+              <div class="browser-scene browser-scene-card" data-browser-scene="paper" hidden>
+                <p class="browser-scene-kicker">arXiv:2305.07324 · Samuel J. Harris、N. R. McDonald 著</p>
+                <h3 class="browser-paper-title" id="browser-paper">企鵝群聚取暖：連續體模型</h3>
+                <p class="browser-paper-abstract">無論起始形狀為何，在寒風中群聚取暖的企鵝最終都會演化成穩定的蛋形。</p>
+              </div>
+              <div class="browser-controls">
+                <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">在目標上按右鍵，或顯示選單</button>
+                <button type="button" class="quiet-action" id="browser-keyboard-button" aria-haspopup="dialog" aria-expanded="false">試試鍵盤擷取 <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd></button>
+              </div>
+              <div class="context-menu" id="context-menu" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="profiles" aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading">自訂：起始組合 &amp; 反應編輯器</h2>
+      <p class="section-lede">選擇一個預設組合來更新即時按鈕、Finder 資料夾和歷史記錄，接著最多可自訂九種反應。</p>
+      <div class="profile-grid" id="profile-grid"></div>
+      <div class="profile-detail" id="profile-detail" hidden>
+        <div class="profile-detail-copy">
+          <h3 id="profile-detail-title"></h3>
+          <p id="profile-detail-summary"></p>
+          <p class="profile-detail-note" id="profile-detail-note" hidden></p>
+        </div>
+        <div class="profile-detail-actions">
+          <a class="secondary-action" id="profile-apply-app">在應用程式中開啟</a>
+          <button type="button" class="quiet-action" id="profile-copy-link">複製設定連結</button>
+          <button type="button" class="quiet-action" id="profile-reset">重設示範</button>
+        </div>
+      </div>
+
+      <section id="reactions" class="sub-section" aria-labelledby="reactions-heading">
+        <div class="split-row">
+          <div class="section-words">
+            <h2 id="reactions-heading">自己的反應</h2>
+            <p class="section-lede">最多可保留九種反應，以表情符號或著色的 Tabler 圖示呈現。這裡的修改會即時更新按鈕、資料夾和歷史記錄。</p>
+            <ul class="points">
+              <li>在 Mac 應用程式中，你還可以加入自訂圖片，並拖曳反應來調整順序。</li>
+              <li>剪貼簿快速鍵 <kbd class="shortcut" data-keys="ctrl+opt+cmd+l">Control-Option-Command-L</kbd> 會儲存到你的第一種反應。</li>
+            </ul>
+          </div>
+          <div class="editor" id="editor">
+            <div class="editor-style" role="group" aria-label="反應的顯示方式">
+              <span class="editor-style-label">反應顯示方式</span>
+              <button type="button" data-style="emoji" aria-pressed="false">表情符號</button>
+              <button type="button" data-style="icons" aria-pressed="false">圖示</button>
+            </div>
+            <ul class="editor-rows" id="editor-rows"></ul>
+            <div class="editor-foot">
+              <div class="editor-foot-actions">
+                <button type="button" class="quiet-action" id="add-reaction"><span data-icon="plus"></span>新增反應</button>
+                <button type="button" class="quiet-action" id="share-button"><span data-icon="share"></span>分享這個按鈕</button>
+              </div>
+              <span class="editor-count" id="editor-count"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="ai" aria-labelledby="ai-heading">
+      <h2 id="ai-heading">本機 AI &amp; 唯讀 MCP</h2>
+      <p class="section-lede">透過內建的 <code>serve-mcp</code> 連接 Claude Desktop、Claude Code、Cursor 或本機腳本——直接從你的 Finder 資料夾讀取，免費且唯讀。</p>
+      <pre class="mcp-snippet"><code>claude mcp add universal-like-button -- "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp</code></pre>
+      <ul class="points points-row">
+        <li><span data-icon="terminal"></span> 五項唯讀工具（<code>reactions</code>、<code>sessions</code>、<code>items</code>、<code>item</code>、<code>related</code>）、<code>ulb://</code> 資源，以及三個綜合提示。</li>
+        <li>儲存的網頁文字會標記為不受信任的資料；讀取時絕不會下載僅存於雲端的檔案。</li>
+        <li>在你 Mac 上本機執行（或在 Linux 和 Windows 上透過 <code>like-button-host serve-mcp</code>）。授予存取權前，請先查看任何已連接助理的隱私權政策。</li>
+      </ul>
+    </section>
+
+    <section id="pro" aria-labelledby="pro-heading">
+      <div class="pro-header">
+        <div class="pro-header-copy">
+          <h2 id="pro-heading">Mac 版免費，可選購&nbsp;$19&nbsp;Pro</h2>
+          <p class="section-lede">一組個人離線金鑰即可在你使用的每台 Mac 上解鎖全部 11 項 Pro 工具——不需要訂閱、帳號或授權伺服器。</p>
+        </div>
+        <div class="release-control pro-action">
+          <a class="primary-action" data-release-link="checkoutAddress"><span data-icon="key"></span>取得 Pro（$19）</a>
+          <p class="release-note release-status-pill" data-release-note="checkoutAddress"></p>
+        </div>
+      </div>
+
+      <div class="cards pro-cards">
+        <article class="card">
+          <h3><span data-icon="circle-check"></span>永久免費（開源）</h3>
+          <p>浮動按鈕、Finder 資料夾、七個網站封存、Safari 擴充功能、歷史記錄、審閱（<kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>）、書籤匯入、JSONL <code>export</code> 和本機 <code>serve-mcp</code>。在 Linux 和 Windows 上可從原始碼建置 <code>like-button-host</code>。</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="key"></span>統一 Pro · $19 一次買斷（macOS 14+）</h3>
+          <p>解鎖官方 Mac 應用程式內全部 11 項本機進階工具。一切都在你的 Mac 上執行；選用的連結索引和遠端 LLM 預設保持關閉。</p>
+        </article>
+      </div>
+
+      <div class="pro-feature-grid">
+        <article class="card">
+          <h3><span data-icon="scan"></span>搜尋 &amp; 回想</h3>
+          <ul class="pro-list">
+            <li>在裝置上以 Apple Vision OCR 辨識圖片 &amp; PDF</li>
+            <li>本機語意搜尋 &amp; 相關項目</li>
+            <li>視覺搜尋（顏色、場景、尺寸）&amp; 近似重複項目解析</li>
+            <li>在裝置上轉錄音訊、影片 &amp; YouTube</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3><span data-icon="markdown"></span>資料庫 &amp; 保險庫</h3>
+          <ul class="pro-list">
+            <li>Obsidian &amp; Markdown 儲存庫橋接（<code>export-markdown</code>）&amp; 離線 <code>.md</code> 快照</li>
+            <li>Backlog Rescue（Scroll Rescue HUD + GitHub Stars &amp; Bluesky Likes 同步）</li>
+            <li>產品比較、價格歷史 &amp; 封存健檢（連結 &amp; Wayback 檢查）</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3><span data-icon="world-search"></span>自動化 &amp; AI</h3>
+          <ul class="pro-list">
+            <li>自選啟用的可讀取連結 &amp; GitHub README 索引（預設關閉）</li>
+            <li>自動分類規則 &amp; 每週／每月摘要</li>
+            <li>範圍限定的 MCP 情境包 &amp; 本機 HTTP MCP</li>
+            <li>用本機或自選啟用的遠端 LLM 執行 Ask Your Archive（<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>）</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">隱私權 &amp; 權限</h2>
+      <div class="cards privacy-cards">
+        <article class="card">
+          <h3><span data-icon="cloud-off"></span>你的檔案，就在 Mac 上</h3>
+          <p>所有內容都放在 <code>~/Universal Like Button</code> 或你選擇的任何資料夾。應用程式會取得你儲存的媒體、向 GitHub 檢查已簽署的更新（可在設定中開關），且只在你觸發已設定的 Webhook 時才會發佈到 Discord。</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="lock"></span>最精簡的 macOS 權限</h3>
+          <p>儲存不需要輔助使用、螢幕錄製或受保護資料夾的存取權限。只有在你啟用裝置端轉錄時，才會要求語音辨識權限。</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="puzzle"></span>七個指定網站，其他需經允許</h3>
+          <p>內容腳本會在 X、YouTube、Reddit、GitHub、Bluesky、Pinterest 和 Discord 上執行。其他網站只有在你啟用<strong>所有網站</strong>（切換關閉即撤銷該主機權限）或按下 <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd> 時才會讀取。無痕視窗中不會執行任何內容。</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="trash"></span>不會永久刪除任何東西</h3>
+          <p>移除項目或反應會把它移到垃圾桶，按 <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> 即可復原。寫入會先暫存，絕不會覆寫其他檔案。</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="database-off"></span>儲存區外的可重建快取</h3>
+          <p>Pro 的搜尋索引存放在 macOS 的「快取」中——位於你的儲存資料夾之外，讓 iCloud 同步保持乾淨——隨時可以刪除並重建。Vision OCR 和語音辨識都在裝置上執行。</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="shield-check"></span>自選啟用的網路功能 &amp; 離線金鑰</h3>
+          <p>連結與 README 索引、帳號回填、Wayback 查詢、價格更新和連結檢查都不會在背景下輪詢。選用的 Pro 結帳由 Polar 處理，金鑰由 <code>licenses@memorysynchub.com</code> 寄送；金鑰 100% 離線驗證。</p>
+        </article>
+      </div>
+      <details class="privacy-details">
+        <summary>技術與權限詳情</summary>
+        <ul>
+          <li><strong>擴充功能權限（<code>alarms</code>、<code>storage</code>、<code>nativeMessaging</code>、<code>contextMenus</code>、<code>scripting</code>）：</strong><code>nativeMessaging</code> 會直接與你電腦上的本機應用程式或 <code>like-button-host</code> 通訊——不存在開發者伺服器。<code>contextMenus</code> 會加入按右鍵的<em>以反應儲存</em>選單，而 <code>scripting</code> 只會在你主動呼叫時才注入隨選擷取輔助工具。<code>alarms</code> 會送出批次處理的每日貼文計數（若已啟用）、重試中斷的主機連線、每分鐘重新傳送離線時儲存的反應直到記錄完成，並且只在開發者安裝中檢查未封裝的 <code>manifest.json</code> 更新。<code>storage</code> 會同步本機應用程式的開關、保留最多 500 筆等待中的反應、為期最多一週的中斷重試佇列（不含已簽署的 Discord 附件網址），並儲存最多每天 10,000 個鍵的暫時性工作階段貼文曝光 FNV-1a 摘要——絕不儲存明文瀏覽網址。</li>
+          <li><strong>網站檢查與選用開關：</strong>在已啟用反應記錄的網站上，擴充功能會檢查貼文和可讀取的反應按鈕是否存在，並只在 <code>site-checks.json</code> 中記錄曆日（絕不記錄頁面網址），若連續三天沒有可用的按鈕就會提出警告。「計算看過的貼文」預設保持關閉（且在 Discord 上絕不會執行）。「註明副本來源」預設保持關閉，會排除 Discord 私訊，且只傳送頁面的網址、標題和時間——絕不傳送你複製的內容。</li>
+          <li><strong>瀏覽器範圍與離線重試：</strong>靜態內容腳本會在七個指定網站上執行（另外還有 X 的嵌入推播服務 <code>cdn.syndication.twimg.com</code>，用於串流影片網址），並在擴充功能更新時重新整理這些網站上已開啟的分頁。隨選擷取使用 <code>activeTab</code>，只會讀取指標下或選取範圍內的目標，直到你選擇一種反應。Manifest 宣告了 <code>"incognito": "not_allowed"</code>。使用內附的 Safari 擴充功能儲存時，請保持 Mac 應用程式開啟。0.1.132 或更新版本的瀏覽器擴充功能可以在應用程式無法連線時，於瀏覽器中排入一種反應並重試最多一週。</li>
+          <li><strong>鑰匙圈機密、Webhook 與回填：</strong>正式發佈的版本會自動檢查已簽署的 Sparkle 更新資訊來源（可在「設定 → 一般 → 自動」中開關），不會傳送歷史記錄或使用者資料。選用的 Discord 頻道／討論串 Webhook URL 和選用的 Pro Backlog Rescue API 權杖（GitHub Stars、Bluesky Likes）只會存放在你的 macOS 登入鑰匙圈中——絕不會出現在儲存資料夾、<code>settings.json</code>、<code>export</code> 或 <code>serve-mcp</code> 裡。對外傳送的 Discord 上傳內容會在直接傳到 <code>discord.com</code> 前，先從 PNG/JPEG 圖片中移除內嵌的 ULB 中繼資料，且只會在你明確傳送，或把內容拖放到已綁定的反應上時發生。受 Pro 權限控管的 Scroll Rescue 只會在已授權且你在瀏覽 Likes、Bookmarks 或 Saved 頁面時明確啟動後才會執行。</li>
+          <li><strong>本機 AI、索引與選用 Pro 結帳：</strong>本機 Apple Vision OCR 和語音辨識都在裝置上執行。可重建的搜尋快取位於 macOS 的「快取」中、你的儲存資料夾之外。自選啟用的可讀取連結與 GitHub README 索引（預設關閉）、手動 Wayback Machine 查詢、手動價格更新、手動連結檢查和手動帳號回填都只使用 HTTPS 重新導向並封鎖私有網路位址，完全不進行背景輪詢。範圍限定的 MCP 情境包、各用戶端的持有人權杖雜湊，以及本機僅附加的讀取稽核日誌，只會存放在你 Mac 上的 Application Support 中（僅限你的使用者帳號存取，絕不傳送）。選用的常駐 Streamable HTTP MCP 伺服器預設保持關閉，只綁定到 <code>127.0.0.1</code>，拒絕外來的 <code>Origin</code>/<code>Host</code> 標頭，並要求持有人權杖。Ask Your Archive（<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>）會將本機 Ollama/LM Studio 端點限制在迴路（<code>127.0.0.1</code> / <code>localhost</code>），除非你明確選擇使用遠端 LLM 主機。選用的 $19 Pro 結帳由 Polar 處理，並由 <code>licenses@memorysynchub.com</code> 寄送金鑰；啟用時會 100% 離線驗證 Ed25519 金鑰，完全不呼叫授權伺服器。</li>
+        </ul>
+      </details>
+      <p class="aside">這個示範會把變更留在記憶體中，直到你離開。網站使用無 Cookie 的 Cloudflare Web Analytics 來收集彙總的流量與效能指標。Mac 應用程式沒有任何分析追蹤。</p>
+    </section>
+
+    <section id="install" aria-labelledby="install-heading">
+      <h2 id="install-heading">在 Mac 上開始使用</h2>
+      <p class="section-lede">適用於執行 macOS 14 或以上版本的 Apple silicon Mac，免費使用。浮動按鈕本身就能運作——瀏覽器擴充功能是選用的。</p>
+      <ol class="steps">
+        <li class="step">
+          <h3>安裝應用程式</h3>
+          <p>下載已簽署的磁碟映像檔，把 Universal Like Button 拖到「應用程式」資料夾，或透過下方的 Homebrew 安裝。</p>
+          <div class="release-control">
+            <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>免費下載 Mac 版</a>
+            <p class="release-note" data-release-note="diskImageAddress"></p>
+          </div>
+        </li>
+        <li class="step">
+          <h3>完成第一次儲存</h3>
+          <p>把圖片拖到浮動按鈕上，然後放到 Love。在 Finder 中開啟 <code>~/Universal Like Button/Love</code>，就能立刻看到那個普通檔案。</p>
+        </li>
+        <li class="step" id="extension">
+          <h3>啟用瀏覽器擴充功能</h3>
+          <p><strong>Safari（內附）：</strong>開啟 Safari → 設定 → 延伸功能，啟用 Universal Like Button，並允許你選擇的網站。儲存時請保持 Mac 應用程式開啟。</p>
+          <div class="extension-divider">
+            <p class="extension-label">Chromium 瀏覽器</p>
+            <div class="release-control">
+              <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>加到 Chrome</a>
+              <p class="release-note release-status-pill" data-release-note="extensionAddress"></p>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div class="brew-bar">
+        <span class="brew-bar-label">Homebrew 安裝</span>
+        <pre class="brew-snippet"><code>brew install --cask fluffyrabbot/tap/universal-like-button</code></pre>
+      </div>
+      <noscript><p><a href="https://github.com/fluffyrabbot/ulb/releases/latest">從 GitHub Releases 取得 Mac 磁碟映像檔</a></p></noscript>
+      <p class="aside">在 Linux 和 Windows 上，瀏覽器擴充功能及其原生主機（<code>like-button-host</code>）可從原始碼建置，並存到主資料夾中的 <code>Universal Like Button</code>，由你的檔案管理員充當歷史記錄。這些平台目前還沒有桌面視窗。</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Universal Like Button <span data-release-text="version"></span> · 由 <a href="https://memorysynchub.com/">Memory Sync Hub LLC</a> 發佈（<a href="https://memorysynchub.com/privacy">隱私權</a> · <a href="https://memorysynchub.com/terms">服務條款</a> · <a href="https://memorysynchub.com/support">支援</a> · <a href="https://memorysynchub.com/refund-policy">退款政策</a>）</p>
+    <p>圖示來自 <a href="https://tabler.io/icons">Tabler</a>，動物圖片來自 <a href="https://github.com/microsoft/fluentui-emoji">Fluent UI Emoji</a>（MIT）。範例作品來自芝加哥藝術博物館（CC0）、NASA 和 Wikimedia Commons（公有領域）。<a data-release-link="sourceAddress" hidden>原始碼</a></p>
+  </footer>
+
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+</body>
+</html>

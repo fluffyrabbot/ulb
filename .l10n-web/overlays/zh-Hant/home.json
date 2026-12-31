@@ -1,0 +1,718 @@
+{
+  "home::a.001": {
+    "value": "跳至主要內容",
+    "source_hash": "fa9690a8ded3ca00"
+  },
+  "home::a.003": {
+    "value": "試試看",
+    "source_hash": "a4875ca77b10ba70"
+  },
+  "home::a.004": {
+    "value": "歷史記錄",
+    "source_hash": "de4ee62694da85c3"
+  },
+  "home::a.005": {
+    "value": "瀏覽器",
+    "source_hash": "5159b18a348d8c6c"
+  },
+  "home::a.006": {
+    "value": "自訂",
+    "source_hash": "48546feb99d6945c"
+  },
+  "home::a.007": {
+    "value": "Pro 版",
+    "source_hash": "5a6af04df9f87e37"
+  },
+  "home::a.008": {
+    "value": "隱私權",
+    "source_hash": "3a1999b0b22f6d12"
+  },
+  "home::a.009": {
+    "value": "下載",
+    "source_hash": "2558d0c03473b599"
+  },
+  "home::a.017": {
+    "value": "在 Universal Like Button 中啟用",
+    "source_hash": "1d45fdf028196b8b"
+  },
+  "home::a.022": {
+    "value": "<span data-icon=\"download\"></span>免費下載 Mac 版",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.100": {
+    "value": "在應用程式中開啟",
+    "source_hash": "1b6b07d14e08df84"
+  },
+  "home::a.120": {
+    "value": "<span data-icon=\"key\"></span>取得 Pro（$19）",
+    "source_hash": "61fd7b1c328a3df2"
+  },
+  "home::a.163": {
+    "value": "<span data-icon=\"download\"></span>免費下載 Mac 版",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.169": {
+    "value": "<span data-icon=\"brand-chrome\"></span>加到 Chrome",
+    "source_hash": "e7b7e1f344863eaf"
+  },
+  "home::attr.alt.024": {
+    "value": "泰奧菲爾-亞歷山大·史坦蘭（Théophile-Alexandre Steinlen）1909 年的石版畫：一隻綠眼虎斑貓趴在粉紅色坐墊上",
+    "source_hash": "3801ccb5738cd5e2"
+  },
+  "home::attr.alt.030": {
+    "value": "12 世紀《鳥獸人物戲畫》水墨卷軸，畫中青蛙們正為一隻把兔子翻倒相撲的青蛙歡呼",
+    "source_hash": "8792ea0b770789fd"
+  },
+  "home::attr.alt.054": {
+    "value": "五種心情各對應一個 Finder 資料夾",
+    "source_hash": "8d2127bc0074c071"
+  },
+  "home::attr.alt.055": {
+    "value": "存到 Love 底下的帆船圖片與另外兩張圖片",
+    "source_hash": "c5cffa1eb1bb39c8"
+  },
+  "home::attr.alt.056": {
+    "value": "Mac 應用程式的歷史記錄視窗，顯示五種心情共七筆儲存項目",
+    "source_hash": "6ecc7a2d485c1a53"
+  },
+  "home::attr.alt.091": {
+    "value": "葛飾北齋木版畫《神奈川沖浪裏》（《巨浪》）",
+    "source_hash": "de5679516cfd9020"
+  },
+  "home::attr.aria_label.002": {
+    "value": "區塊",
+    "source_hash": "06f2e669eb81f8d9"
+  },
+  "home::attr.aria_label.010": {
+    "value": "心情按鈕",
+    "source_hash": "b992b565154bc0fc"
+  },
+  "home::attr.aria_label.039": {
+    "value": "在 Mac 上把帆船圖片拖到 Love 的九秒無聲示範",
+    "source_hash": "0641e3c0eaf5f1e3"
+  },
+  "home::attr.aria_label.043": {
+    "value": "35 秒無聲附字幕的完整導覽，涵蓋浮動按鈕拖放到 Finder 檔案、在 X、GitHub、Reddit 等七個網站封存內容、離線 Quick Look 歷史記錄、Command-R 審閱整理，以及選購的 $19 Pro 搜尋",
+    "source_hash": "fb3c870b9b4e8f40"
+  },
+  "home::attr.aria_label.051": {
+    "value": "儲存區",
+    "source_hash": "b9dc3d3d041535ef"
+  },
+  "home::attr.aria_label.059": {
+    "value": "歷史記錄視窗",
+    "source_hash": "fb4da1dceca0c1db"
+  },
+  "home::attr.aria_label.088": {
+    "value": "顯示指標擷取列的瀏覽器視窗",
+    "source_hash": "a9b72021f113bd66"
+  },
+  "home::attr.aria_label.090": {
+    "value": "模擬的頁面目標",
+    "source_hash": "2a5ac58abaeb1f83"
+  },
+  "home::attr.aria_label.107": {
+    "value": "心情的顯示方式",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::button.018": {
+    "value": "複製授權金鑰",
+    "source_hash": "315578dea835b052"
+  },
+  "home::button.027": {
+    "value": "<span data-icon=\"share\"></span>傳送連結到 Mac",
+    "source_hash": "cbe69177f414580a"
+  },
+  "home::button.096": {
+    "value": "在目標上按右鍵，或顯示選單",
+    "source_hash": "99692cbe180cd6ba"
+  },
+  "home::button.097": {
+    "value": "試試鍵盤擷取 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
+    "source_hash": "6f4aea5879fcca3b"
+  },
+  "home::button.101": {
+    "value": "複製設定連結",
+    "source_hash": "b0719dc1602efb05"
+  },
+  "home::button.102": {
+    "value": "重設示範",
+    "source_hash": "fc53ad022db73439"
+  },
+  "home::button.109": {
+    "value": "表情符號",
+    "source_hash": "9662ee76bc867985"
+  },
+  "home::button.110": {
+    "value": "圖示",
+    "source_hash": "f80da4e8956d0255"
+  },
+  "home::button.111": {
+    "value": "<span data-icon=\"plus\"></span>新增心情",
+    "source_hash": "0be0538a563c1fb4"
+  },
+  "home::button.112": {
+    "value": "<span data-icon=\"share\"></span>分享這個按鈕",
+    "source_hash": "e43124a9752b36ad"
+  },
+  "home::h1.020": {
+    "value": "你的按讚，由你擁有。<br>來源也一併保留。",
+    "source_hash": "44b2faaaf4178fde"
+  },
+  "home::h2.015": {
+    "value": "啟用 Universal Like Button Pro",
+    "source_hash": "0187e4d18825579d"
+  },
+  "home::h2.028": {
+    "value": "任何東西都能按讚",
+    "source_hash": "ada461288f0edf64"
+  },
+  "home::h2.046": {
+    "value": "你的按讚就是普通檔案",
+    "source_hash": "66f533e0b6309118"
+  },
+  "home::h2.057": {
+    "value": "可搜尋、分組與審閱的歷史記錄",
+    "source_hash": "aa67b247f7bed04e"
+  },
+  "home::h2.065": {
+    "value": "在七個網站之間保留你喜歡的內容",
+    "source_hash": "4073cf048e9762ec"
+  },
+  "home::h2.083": {
+    "value": "Safari 擴充功能 &amp; 右鍵擷取列",
+    "source_hash": "5b54608b577652ea"
+  },
+  "home::h2.098": {
+    "value": "自訂：起始組合 &amp; 心情編輯器",
+    "source_hash": "1bce2750ae3d7009"
+  },
+  "home::h2.103": {
+    "value": "自己的心情",
+    "source_hash": "684fcddf935a101a"
+  },
+  "home::h2.113": {
+    "value": "本機 AI &amp; 唯讀 MCP",
+    "source_hash": "d5b2a2c93f3fdbc4"
+  },
+  "home::h2.118": {
+    "value": "Mac 版免費，可選購&nbsp;$19&nbsp;Pro",
+    "source_hash": "e8e037ff47a4cfe7"
+  },
+  "home::h2.139": {
+    "value": "隱私權 &amp; 權限",
+    "source_hash": "a7ceca1f3e73a1a8"
+  },
+  "home::h2.159": {
+    "value": "在 Mac 上開始使用",
+    "source_hash": "63301221e97e46d7"
+  },
+  "home::h3.037": {
+    "value": "從桌面到資料夾",
+    "source_hash": "eaf87c84f416772a"
+  },
+  "home::h3.041": {
+    "value": "完整產品導覽",
+    "source_hash": "90202a92c758ac1e"
+  },
+  "home::h3.068": {
+    "value": "<span data-icon=\"bookmark\"></span>Bluesky 社群",
+    "source_hash": "9847326e02b9167d"
+  },
+  "home::h3.070": {
+    "value": "<span data-icon=\"thumb-up\"></span>Reddit 社群",
+    "source_hash": "4dcd2b22e1f121ce"
+  },
+  "home::h3.072": {
+    "value": "<span data-icon=\"pin\"></span>Pinterest 釘圖",
+    "source_hash": "ec42908f8170c9e8"
+  },
+  "home::h3.074": {
+    "value": "<span data-icon=\"movie\"></span>YouTube 影片",
+    "source_hash": "fe40a26a745a7ebf"
+  },
+  "home::h3.076": {
+    "value": "<span data-icon=\"brand-github\"></span>GitHub 儲存庫",
+    "source_hash": "15fe5d17617b4c93"
+  },
+  "home::h3.078": {
+    "value": "<span data-icon=\"brand-discord\"></span>Discord 社群",
+    "source_hash": "3911d509ad34d350"
+  },
+  "home::h3.094": {
+    "value": "企鵝群聚取暖：連續體模型",
+    "source_hash": "58ffe65ec13648ed"
+  },
+  "home::h3.121": {
+    "value": "<span data-icon=\"circle-check\"></span>永久免費（開源）",
+    "source_hash": "46309e0cf4baad41"
+  },
+  "home::h3.123": {
+    "value": "<span data-icon=\"key\"></span>統一 Pro · $19 一次買斷（macOS 14+）",
+    "source_hash": "d729b6ffc5bb7cf4"
+  },
+  "home::h3.125": {
+    "value": "<span data-icon=\"scan\"></span>搜尋 &amp; 回想",
+    "source_hash": "240bca44150f4608"
+  },
+  "home::h3.130": {
+    "value": "<span data-icon=\"markdown\"></span>資料庫 &amp; 保險庫",
+    "source_hash": "f36c4cbdbc6017a0"
+  },
+  "home::h3.134": {
+    "value": "<span data-icon=\"world-search\"></span>自動化 &amp; AI",
+    "source_hash": "353b4257b49306d1"
+  },
+  "home::h3.140": {
+    "value": "<span data-icon=\"cloud-off\"></span>你的檔案，就在 Mac 上",
+    "source_hash": "2f4051be3fd585f2"
+  },
+  "home::h3.142": {
+    "value": "<span data-icon=\"lock\"></span>最精簡的 macOS 權限",
+    "source_hash": "596b9fc34be7d4b9"
+  },
+  "home::h3.144": {
+    "value": "<span data-icon=\"puzzle\"></span>七個指定網站，其他需經允許",
+    "source_hash": "80316352bb03a54e"
+  },
+  "home::h3.146": {
+    "value": "<span data-icon=\"trash\"></span>不會永久刪除任何東西",
+    "source_hash": "2f0e9fe691a745e2"
+  },
+  "home::h3.148": {
+    "value": "<span data-icon=\"database-off\"></span>儲存區外的可重建快取",
+    "source_hash": "9fe8b68dc694ab4b"
+  },
+  "home::h3.150": {
+    "value": "<span data-icon=\"shield-check\"></span>自選啟用的網路功能 &amp; 離線金鑰",
+    "source_hash": "81d99d90acbdd07c"
+  },
+  "home::h3.161": {
+    "value": "安裝應用程式",
+    "source_hash": "927af2adce7d9c0a"
+  },
+  "home::h3.164": {
+    "value": "完成第一次儲存",
+    "source_hash": "a8a948b8dd5601af"
+  },
+  "home::h3.166": {
+    "value": "啟用瀏覽器擴充功能",
+    "source_hash": "4c16d401d499c272"
+  },
+  "home::li.048": {
+    "value": "把檔案拖進 Finder 裡的心情資料夾，它就會出現在歷史記錄中。",
+    "source_hash": "a79f2b35e5e78c98"
+  },
+  "home::li.049": {
+    "value": "移動檔案即可改變心情，重新命名資料夾即可重新命名心情。",
+    "source_hash": "13643e83e0801585"
+  },
+  "home::li.050": {
+    "value": "連結在 macOS 會存成 <code>.webloc</code>（在 Linux 和 Windows 則是 <code>.url</code>），文字存成 <code>.txt</code>，圖片則把來源中繼資料嵌入檔案中，讓雲端同步永遠不會移除。",
+    "source_hash": "5fca879008d4e1c2"
+  },
+  "home::li.062": {
+    "value": "<strong>檢視方式更有彈性：</strong>可依一次使用時段、日、週、月、網站或應用程式分組，或切換成可排序的清單。",
+    "source_hash": "16d4f0f78aabd2f1"
+  },
+  "home::li.063": {
+    "value": "<strong>審閱模式：</strong>按 <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>，再用 <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> 移動或複製，按 <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> 移到垃圾桶，按 <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> 復原。",
+    "source_hash": "b5745a4337401100"
+  },
+  "home::li.064": {
+    "value": "<strong>Quick Look &amp; 搜尋：</strong>按 <kbd class=\"shortcut\" data-keys=\"space\">Space</kbd> 預覽、把項目拖進任何應用程式，或離線搜尋標題、URL 和已儲存的文字。",
+    "source_hash": "22dbaa5174cd5fbe"
+  },
+  "home::li.080": {
+    "value": "在網站上取消按讚時，會把該網站的副本移到垃圾桶，而分類在你自己的按鈕心情下的項目則保持不動。",
+    "source_hash": "96a405e414c84e34"
+  },
+  "home::li.081": {
+    "value": "在「Given Elsewhere」底下把一個網站拖到另一個網站上，即可一起瀏覽，同時在磁碟上保留各自獨立的資料夾。",
+    "source_hash": "fe7af1a277cb05fc"
+  },
+  "home::li.082": {
+    "value": "一個開關就能關閉所有網站的記錄功能。「計算看到的貼文數」預設保持關閉，且只統計每日數量。",
+    "source_hash": "67d9a2068178cb41"
+  },
+  "home::li.085": {
+    "value": "<strong>開箱即用的七個網站：</strong>讓指標列在其他地方也能運作，可開啟選用的<strong>所有網站</strong>存取權。Figma、Google Docs、Miro 等互動式編輯器預設會略過——按住 <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Option</kbd> 可暫時繞過一次，或點選<strong>在網站上隱藏</strong>。",
+    "source_hash": "9fbeb0bc0fd71b3a"
+  },
+  "home::li.086": {
+    "value": "<strong>聰明目標：</strong>連結圖片提供<strong>圖片</strong>或<strong>連結</strong>，arXiv 提供<strong>論文</strong>或 <strong>PDF</strong>，Hacker News 拆分為<strong>文章</strong>、<strong>討論</strong>和<strong>留言</strong>，程式碼則存成 Markdown。",
+    "source_hash": "928c49897be3944c"
+  },
+  "home::li.087": {
+    "value": "<strong>隨處鍵盤擷取：</strong>在任何分頁（包括 PDF）上按 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>，用 <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> 切換目標，再用 <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> 儲存。",
+    "source_hash": "55c7abe8fe0ba180"
+  },
+  "home::li.105": {
+    "value": "在 Mac 應用程式中，你還可以加入自訂圖片，並拖曳心情來調整順序。",
+    "source_hash": "666508ceaedaede9"
+  },
+  "home::li.106": {
+    "value": "剪貼簿快速鍵 <kbd class=\"shortcut\" data-keys=\"ctrl+opt+cmd+l\">Control-Option-Command-L</kbd> 會儲存到你的第一種心情。",
+    "source_hash": "0bc6f96faf9fb06b"
+  },
+  "home::li.115": {
+    "value": "<span data-icon=\"terminal\"></span> 五項唯讀工具（<code>reactions</code>、<code>sessions</code>、<code>items</code>、<code>item</code>、<code>related</code>）、<code>ulb://</code> 資源，以及三個綜合提示。",
+    "source_hash": "031d0a8b4abecf49"
+  },
+  "home::li.116": {
+    "value": "儲存的網頁文字會標記為不受信任的資料，而從雲端移除的檔案在讀取時絕不會被下載。",
+    "source_hash": "6d861f39993e0289"
+  },
+  "home::li.117": {
+    "value": "在你 Mac 上本機執行（或在 Linux 和 Windows 上透過 <code>like-button-host serve-mcp</code>）。授予存取權前，請先查看任何已連接助理的隱私權政策。",
+    "source_hash": "44bc7a78fab6cbcc"
+  },
+  "home::li.126": {
+    "value": "在裝置上以 Apple Vision OCR 辨識圖片 &amp; PDF",
+    "source_hash": "a3768482607545fb"
+  },
+  "home::li.127": {
+    "value": "本機語意搜尋 &amp; 相關項目",
+    "source_hash": "bcb679f6cff1a719"
+  },
+  "home::li.128": {
+    "value": "視覺搜尋（顏色、場景、尺寸）&amp; 近似重複項目解析",
+    "source_hash": "bb8b5c228e5eb386"
+  },
+  "home::li.129": {
+    "value": "在裝置上轉錄音訊、影片 &amp; YouTube",
+    "source_hash": "07dd0905ec65af6b"
+  },
+  "home::li.131": {
+    "value": "Obsidian &amp; Markdown 儲存庫橋接（<code>export-markdown</code>）&amp; 離線 <code>.md</code> 快照",
+    "source_hash": "6c87e4d7ac066dcc"
+  },
+  "home::li.132": {
+    "value": "Backlog Rescue（Scroll Rescue HUD + GitHub Stars &amp; Bluesky Likes 同步）",
+    "source_hash": "ae732a366942ea82"
+  },
+  "home::li.133": {
+    "value": "產品比較、價格歷史 &amp; 封存健檢（連結 &amp; Wayback 檢查）",
+    "source_hash": "4b1feb7f9ae4443a"
+  },
+  "home::li.135": {
+    "value": "自選啟用的可讀取連結 &amp; GitHub README 索引（預設關閉）",
+    "source_hash": "8bf89990831ebe93"
+  },
+  "home::li.136": {
+    "value": "自動分類規則 &amp; 每週／每月摘要",
+    "source_hash": "7ec74522a93e35c3"
+  },
+  "home::li.137": {
+    "value": "範圍限定的 MCP 情境包 &amp; 本機 HTTP MCP",
+    "source_hash": "09e0f7d9bbac4e2d"
+  },
+  "home::li.138": {
+    "value": "用本機或自選啟用的遠端 LLM 執行 Ask Your Archive（<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>）",
+    "source_hash": "aa85a4bdb3df517f"
+  },
+  "home::li.153": {
+    "value": "<strong>擴充功能權限（<code>alarms</code>、<code>storage</code>、<code>nativeMessaging</code>、<code>contextMenus</code>、<code>scripting</code>）：</strong><code>nativeMessaging</code> 會直接與你電腦上的本機應用程式或 <code>like-button-host</code> 通訊——不存在開發者伺服器。<code>contextMenus</code> 會加入按右鍵的<em>以心情儲存</em>選單，而 <code>scripting</code> 只會在你主動呼叫時才注入隨選擷取輔助工具。<code>alarms</code> 會清空批次處理的每日貼文計數（若已啟用）、重試中斷的主機連線、每分鐘重新傳送離線時儲存的心情直到記錄完成，並且只在開發者安裝中檢查未封裝的 <code>manifest.json</code> 更新。<code>storage</code> 會同步本機應用程式的開關、保留最多 500 筆等待中的心情、為期最多一週的中斷重試佇列（不含已簽署的 Discord 附件網址），並儲存最多每天 10,000 個鍵的暫時性工作階段貼文曝光 FNV-1a 摘要——絕不儲存明文瀏覽網址。",
+    "source_hash": "8be8e9ed70526426"
+  },
+  "home::li.154": {
+    "value": "<strong>網站檢查與選用開關：</strong>在已啟用心情記錄的網站上，擴充功能會檢查貼文和可讀取的心情按鈕是否存在，並只在 <code>site-checks.json</code> 中記錄曆日（絕不記錄頁面網址），若連續三天沒有可用的按鈕就會提出警告。「計算看到的貼文數」預設保持關閉（且在 Discord 上絕不會執行）。「註明副本來源」預設保持關閉，會排除 Discord 私訊，且只傳送頁面的網址、標題和時間——絕不傳送你複製的內容。",
+    "source_hash": "68c416a1a5734ff7"
+  },
+  "home::li.155": {
+    "value": "<strong>瀏覽器範圍與離線重試：</strong>靜態內容腳本會在七個指定網站上執行（另外還有 X 的嵌入推播服務 <code>cdn.syndication.twimg.com</code>，用於串流影片網址），並在擴充功能更新時重新整理這些網站上已開啟的分頁。隨選擷取使用 <code>activeTab</code>，只會讀取指標下或選取範圍內的目標，直到你選擇一種心情。Manifest 宣告了 <code>\"incognito\": \"not_allowed\"</code>。使用內附的 Safari 擴充功能儲存時，請保持 Mac 應用程式開啟。0.1.132 或更新版本的瀏覽器擴充功能可以在應用程式無法連線時，於瀏覽器中排入一種心情並重試最多一週。",
+    "source_hash": "eeb88106d7ffa2b5"
+  },
+  "home::li.156": {
+    "value": "<strong>鑰匙圈機密、Webhook 與回填：</strong>正式發佈的版本會自動檢查已簽署的 Sparkle 更新資訊來源（可在「設定 → 一般 → 自動」中開關），不會傳送歷史記錄或使用者資料。選用的 Discord 頻道／討論串 Webhook URL 和選用的 Pro Backlog Rescue API 權杖（GitHub Stars、Bluesky Likes）只會存放在你的 macOS 登入鑰匙圈中——絕不會出現在儲存資料夾、<code>settings.json</code>、<code>export</code> 或 <code>serve-mcp</code> 裡。對外傳送的 Discord 上傳內容會在直接傳到 <code>discord.com</code> 前，先從 PNG/JPEG 圖片中移除內嵌的 ULB 中繼資料，且只會在你明確傳送或拖放已綁定的心情時發生。受 Pro 權限控管的 Scroll Rescue 只會在已授權且你在瀏覽 Likes、Bookmarks 或 Saved 頁面時明確啟動後才會執行。",
+    "source_hash": "8b9efd5dc16112ba"
+  },
+  "home::li.157": {
+    "value": "<strong>本機 AI、索引與選用 Pro 結帳：</strong>本機 Apple Vision OCR 和語音辨識都在裝置上執行。可重建的搜尋快取位於 macOS 的「快取」中、你的儲存資料夾之外。自選啟用的可讀取連結與 GitHub README 索引（預設關閉）、手動 Wayback Machine 查詢、手動價格更新、手動連結檢查和手動帳號回填都只使用 HTTPS 重新導向並封鎖私有網路位址，完全不進行背景輪詢。範圍限定的 MCP 情境包、各用戶端的持有人權杖雜湊，以及本機僅附加的讀取稽核日誌，只會存放在你 Mac 上的 Application Support 中（僅限你的使用者帳號存取，絕不傳送）。選用的常駐 Streamable HTTP MCP 伺服器預設保持關閉，只綁定到 <code>127.0.0.1</code>，拒絕外來的 <code>Origin</code>/<code>Host</code> 標頭，並要求持有人權杖。Ask Your Archive（<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>）會將本機 Ollama/LM Studio 端點限制在迴路（<code>127.0.0.1</code> / <code>localhost</code>），除非你明確選擇使用遠端 LLM 主機。選用的 $19 Pro 結帳由 Polar 處理，並由 <code>licenses@memorysynchub.com</code> 寄送金鑰；啟用時會 100% 離線驗證 Ed25519 金鑰，完全不呼叫授權伺服器。",
+    "source_hash": "cf66cee425e67cdb"
+  },
+  "home::meta.description": {
+    "value": "擁有屬於自己的按讚歷史記錄。把照片、連結、引文和貼文存到你選擇的心情底下——就是普通的 Finder 檔案，完整保留來源與日期。適用於 macOS 14 或以上版本的 Apple silicon Mac，免費使用。",
+    "source_hash": "e62333603ca40c2f"
+  },
+  "home::meta.og_description": {
+    "value": "在 Mac 上擁有你的按讚：把照片、連結、引文和貼文存到你選擇的心情底下——就是普通的 Finder 檔案，附有來源與日期紀錄，沒有專有資料庫，也不需要帳號。",
+    "source_hash": "58b5cda57be7dc3b"
+  },
+  "home::meta.og_image_alt": {
+    "value": "在 macOS 上把帆船圖片拖到浮動的 Universal Like Button 心情列",
+    "source_hash": "b45c488022a548ab"
+  },
+  "home::meta.og_title": {
+    "value": "Universal Like Button",
+    "source_hash": "2d35120c104f152b"
+  },
+  "home::meta.title": {
+    "value": "Universal Like Button — 擁有你的按讚，留存在 Mac 的 Finder 中",
+    "source_hash": "da1621a2e19775a2"
+  },
+  "home::p.011": {
+    "value": "別人分享給你的按鈕",
+    "source_hash": "d31ed9b4ba66d0c0"
+  },
+  "home::p.012": {
+    "value": "<a class=\"secondary-action\" id=\"shared-set-application\">在應用程式中開啟</a>",
+    "source_hash": "58ac2df793816268"
+  },
+  "home::p.013": {
+    "value": "如果這台電腦上有 Universal Like Button，它會以這個按鈕作為起點開啟，在你於應用程式中接受之前不會改變任何東西。如果沒有，等你安裝好之後，可以<a href=\"#install\">選擇你自己的按鈕</a>。瀏覽器只是從網址繪製出這個頁面：# 之後的部分不會傳送到這個網站。",
+    "source_hash": "fab2d3fc26a1dfe4"
+  },
+  "home::p.014": {
+    "value": "離線 Pro 授權啟用",
+    "source_hash": "6125313fca6ccee1"
+  },
+  "home::p.016": {
+    "value": "直接在 Mac 上的 Universal Like Button 開啟這把金鑰，或複製後貼到「設定 → 一般 → 授權」底下。",
+    "source_hash": "8a6765f2c26853b4"
+  },
+  "home::p.019": {
+    "value": "你的瀏覽器只是從網址讀取這把金鑰：# 之後的部分永遠不會傳送到這個網站。Universal Like Button 會 100% 離線驗證，並在啟用前請你確認。還沒安裝應用程式？<a href=\"#install\">下載 macOS 版 Universal Like Button</a>。",
+    "source_hash": "7bc72422f5280043"
+  },
+  "home::p.021": {
+    "value": "把照片、連結、引文和貼文存到你給它們的心情底下——就是普通的 Finder 檔案，完整保留原始來源、日期和內容。",
+    "source_hash": "88c468082bddf94e"
+  },
+  "home::p.023": {
+    "value": "<strong>Apple silicon</strong> · 以心情標記 · 附上來源與日期 · 免帳號",
+    "source_hash": "86b68d723ad74263"
+  },
+  "home::p.025": {
+    "value": "<span data-icon=\"hand-move\"></span><span>在這裡試試看。把 Steinlen 1909 年的貓拖到一種心情上，看看它保留的 Finder 檔案與來源——或點一下它再選一種心情。</span>",
+    "source_hash": "86e6b544690f3551"
+  },
+  "home::p.026": {
+    "value": "<span data-icon=\"device-mobile\"></span>在 iPhone 上？把這個連結傳到你的 Mac",
+    "source_hash": "5c6fb9de210de662"
+  },
+  "home::p.029": {
+    "value": "把圖片、連結、引文或檔案拖到浮動按鈕上，就能看它帶著完整來源存進 Finder。這裡的一切都只留在這個頁面的記憶體中。",
+    "source_hash": "a6665f9bbeba3fd1"
+  },
+  "home::p.040": {
+    "value": "真實 Mac 錄影：把帆船拖到 Love 上，它就會直接存進 Finder。",
+    "source_hash": "727b49e2869b3a16"
+  },
+  "home::p.044": {
+    "value": "你的瀏覽器無法直接播放 MP4 影片。<a href=\"demo.mp4\">下載導覽影片（MP4）</a>。",
+    "source_hash": "43f7e60401aaf00e"
+  },
+  "home::p.045": {
+    "value": "桌面拖放、七個網站封存、Quick Look、審閱模式和搜尋。",
+    "source_hash": "4bf4a2db35a0b05c"
+  },
+  "home::p.047": {
+    "value": "所有內容都會存到 <code>~/Universal Like Button</code>（或你選擇的任何資料夾），每種心情一個資料夾——把來源頁面、應用程式和儲存日期直接保留在每個檔案上。沒有專有資料庫、沒有帳號，也沒有鎖定。",
+    "source_hash": "fea6a48785cad8cc"
+  },
+  "home::p.058": {
+    "value": "點選浮動按鈕上的任何心情，就會在該處開啟歷史記錄。可依心情、類型或網站篩選。",
+    "source_hash": "53662b871ed7639b"
+  },
+  "home::p.060": {
+    "value": "<strong id=\"history-title\">所有項目</strong> <span id=\"history-count\"></span>",
+    "source_hash": "3f122e6cc223ec91"
+  },
+  "home::p.066": {
+    "value": "連接內附的 Safari 或 Chromium 擴充功能，讓七個網站上的按讚和儲存內容都進到 <code>~/Universal Like Button</code>——在貼文消失前先留下本機副本。",
+    "source_hash": "0374b8e57d309b87"
+  },
+  "home::p.067": {
+    "value": "按讚（愛心或 <kbd class=\"shortcut\" data-keys=\"l\">L</kbd>）和書籤（<kbd class=\"shortcut\" data-keys=\"b\">B</kbd>）。儲存完整尺寸的圖片、最高 250 MB 的 MP4 影片，或貼文文字。",
+    "source_hash": "0f9fa448be7c6b78"
+  },
+  "home::p.069": {
+    "value": "支援 53 種語言的按讚與儲存貼文。可儲存完整尺寸的圖片或貼文文字。",
+    "source_hash": "a8ad26fa2bd189c7"
+  },
+  "home::p.071": {
+    "value": "推文與儲存。可儲存圖片、貼文文字或連結。",
+    "source_hash": "19272bec470b25db"
+  },
+  "home::p.073": {
+    "value": "儲存的 Pin（英文介面）。儲存 Pin 的圖片。",
+    "source_hash": "46bb9b524a84ab94"
+  },
+  "home::p.075": {
+    "value": "按讚的影片和 Shorts。儲存包含標題與 URL 的連結。",
+    "source_hash": "a29e9c53691f4bb2"
+  },
+  "home::p.077": {
+    "value": "加星號的儲存庫。儲存包含標題與描述的連結。",
+    "source_hash": "a08c19dd0e90bf60"
+  },
+  "home::p.079": {
+    "value": "在 <code>discord.com</code> 上對訊息、媒體或嵌入內容按右鍵，即可取得逐字稿與本機附件副本。選用的 🔖 記錄功能預設會略過私訊。",
+    "source_hash": "9d6ac77f25306932"
+  },
+  "home::p.084": {
+    "value": "在 Safari 設定中啟用內附的 Safari 擴充功能，或加入 Chromium 擴充功能。對任何東西按右鍵——或按 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>——就能直接從指標位置儲存。",
+    "source_hash": "acb73989f04d96f3"
+  },
+  "home::p.092": {
+    "value": "MDN · CSS text-wrap 屬性",
+    "source_hash": "b4b0f3e64773195a"
+  },
+  "home::p.093": {
+    "value": "arXiv:2305.07324 · Samuel J. Harris、N. R. McDonald 著",
+    "source_hash": "222ed98db6231b53"
+  },
+  "home::p.095": {
+    "value": "無論起始形狀為何，在寒風中群聚取暖的企鵝最終都會演化成穩定的蛋形。",
+    "source_hash": "8a391b40b34b998b"
+  },
+  "home::p.099": {
+    "value": "選擇一個預設組合來更新即時按鈕、Finder 資料夾和歷史記錄，接著最多可自訂九種心情。",
+    "source_hash": "5e5a593606119296"
+  },
+  "home::p.104": {
+    "value": "最多可保留九種心情，以表情符號或著色的 Tabler 圖示呈現。這裡的修改會即時更新按鈕、資料夾和歷史記錄。",
+    "source_hash": "3690cf8ead437678"
+  },
+  "home::p.114": {
+    "value": "透過內建的 <code>serve-mcp</code> 連接 Claude Desktop、Claude Code、Cursor 或本機腳本——直接從你的 Finder 資料夾讀取，免費且唯讀。",
+    "source_hash": "dca0020dadade7a7"
+  },
+  "home::p.119": {
+    "value": "一組個人離線金鑰即可在你使用的每台 Mac 上解鎖全部 11 項 Pro 工具——不需要訂閱、帳號或授權伺服器。",
+    "source_hash": "5a843c69a9f5b6f4"
+  },
+  "home::p.122": {
+    "value": "浮動按鈕、Finder 資料夾、七個網站封存、Safari 擴充功能、歷史記錄、審閱（<kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>）、書籤匯入、JSONL <code>export</code> 和本機 <code>serve-mcp</code>。在 Linux 和 Windows 上可從原始碼建置 <code>like-button-host</code>。",
+    "source_hash": "3f4a83e2e738d5ec"
+  },
+  "home::p.124": {
+    "value": "解鎖官方 Mac 應用程式內全部 11 項本機進階工具。一切都在你的 Mac 上執行；選用的連結索引和遠端 LLM 預設保持關閉。",
+    "source_hash": "6a6c2c74889de44c"
+  },
+  "home::p.141": {
+    "value": "所有內容都放在 <code>~/Universal Like Button</code> 或你選擇的任何資料夾。應用程式會取得你儲存的媒體、向 GitHub 檢查已簽署的更新（可在設定中開關），且只在你觸發已設定的 Webhook 時才會發佈到 Discord。",
+    "source_hash": "8eaaa753e735bfda"
+  },
+  "home::p.143": {
+    "value": "儲存不需要輔助使用、螢幕錄製或受保護資料夾的存取權限。只有在你啟用裝置端轉錄時，才會要求語音辨識權限。",
+    "source_hash": "13cbd92041771847"
+  },
+  "home::p.145": {
+    "value": "內容腳本會在 X、YouTube、Reddit、GitHub、Bluesky、Pinterest 和 Discord 上執行。其他網站只有在你啟用<strong>所有網站</strong>（切換關閉即撤銷該主機權限）或按下 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> 時才會讀取。無痕視窗中不會執行任何內容。",
+    "source_hash": "112f491ac5eec414"
+  },
+  "home::p.147": {
+    "value": "移除項目或心情會把它移到垃圾桶，按 <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> 即可復原。寫入會先暫存，絕不會覆寫其他檔案。",
+    "source_hash": "160d5e7ed976a675"
+  },
+  "home::p.149": {
+    "value": "Pro 的搜尋索引存放在 macOS 的「快取」中——位於你的儲存資料夾之外，讓 iCloud 同步保持乾淨——隨時可以刪除並重建。Vision OCR 和語音辨識都在裝置上執行。",
+    "source_hash": "68e5320256d57759"
+  },
+  "home::p.151": {
+    "value": "連結與 README 索引、帳號回填、Wayback 查詢、價格更新和連結檢查都不會在背景下輪詢。選用的 Pro 結帳由 Polar 處理，聯絡信箱為 <code>licenses@memorysynchub.com</code>；金鑰可 100% 離線驗證。",
+    "source_hash": "78032436da7853dc"
+  },
+  "home::p.158": {
+    "value": "這個示範會把變更留在記憶體中，直到你離開。網站使用無 Cookie 的 Cloudflare Web Analytics 來收集彙總的流量與效能指標。Mac 應用程式沒有任何分析追蹤。",
+    "source_hash": "146d19f16a341904"
+  },
+  "home::p.160": {
+    "value": "適用於執行 macOS 14 或以上版本的 Apple silicon Mac，免費使用。浮動按鈕本身就能運作——瀏覽器擴充功能是選用的。",
+    "source_hash": "20ab366c47caf4af"
+  },
+  "home::p.162": {
+    "value": "下載已簽署的磁碟映像檔，把 Universal Like Button 拖到「應用程式」資料夾，或透過下方的 Homebrew 安裝。",
+    "source_hash": "9858737ded405b01"
+  },
+  "home::p.165": {
+    "value": "把圖片拖到浮動按鈕上，然後放到 Love。在 Finder 中開啟 <code>~/Universal Like Button/Love</code>，就能立刻看到那個普通檔案。",
+    "source_hash": "2196260feaddae3b"
+  },
+  "home::p.167": {
+    "value": "<strong>Safari（內附）：</strong>開啟 Safari → 設定 → 擴充功能，啟用 Universal Like Button，並允許你選擇的網站。儲存時請保持 Mac 應用程式開啟。",
+    "source_hash": "b6ea74112034c22b"
+  },
+  "home::p.168": {
+    "value": "Chromium 瀏覽器",
+    "source_hash": "305622c358d2125d"
+  },
+  "home::p.171": {
+    "value": "<a href=\"https://github.com/fluffyrabbot/ulb/releases/latest\">從 GitHub Releases 取得 Mac 磁碟映像檔</a>",
+    "source_hash": "6bc199ce4d1c6723"
+  },
+  "home::p.172": {
+    "value": "在 Linux 和 Windows 上，瀏覽器擴充功能及其原生主機（<code>like-button-host</code>）可從原始碼建置，並存到主資料夾中的 <code>Universal Like Button</code>，由你的檔案管理員充當歷史記錄。這些平台目前還沒有桌面視窗。",
+    "source_hash": "95c0edb820637883"
+  },
+  "home::p.173": {
+    "value": "Universal Like Button <span data-release-text=\"version\"></span> · 由 <a href=\"https://memorysynchub.com/\">Memory Sync Hub LLC</a> 發佈（<a href=\"https://memorysynchub.com/privacy\">隱私權</a> · <a href=\"https://memorysynchub.com/terms\">服務條款</a> · <a href=\"https://memorysynchub.com/support\">支援</a> · <a href=\"https://memorysynchub.com/refund-policy\">退款政策</a>）",
+    "source_hash": "91f9461f03be5ea6"
+  },
+  "home::p.174": {
+    "value": "圖示來自 <a href=\"https://tabler.io/icons\">Tabler</a>，動物圖片來自 <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a>（MIT）。範例作品來自芝加哥藝術博物館（CC0）、NASA 和 Wikimedia Commons（公有領域）。<a data-release-link=\"sourceAddress\" hidden>原始碼</a>",
+    "source_hash": "ceb0304921c5f9af"
+  },
+  "home::span.031": {
+    "value": "一張圖片",
+    "source_hash": "4a0d955e61519634"
+  },
+  "home::span.032": {
+    "value": "一個連結",
+    "source_hash": "cded78f09023ec5d"
+  },
+  "home::span.033": {
+    "value": "418 我是個茶壺——產生的實體內容可能又矮又胖。",
+    "source_hash": "7f5ac986b3aec976"
+  },
+  "home::span.034": {
+    "value": "一段文字",
+    "source_hash": "7b8a77b2fe0611a0"
+  },
+  "home::span.035": {
+    "value": "<span data-icon=\"file\"></span>焦糖奶油餅乾.pdf",
+    "source_hash": "e8b6db38dbe78be8"
+  },
+  "home::span.036": {
+    "value": "一個檔案",
+    "source_hash": "1950cebd5ff35e18"
+  },
+  "home::span.038": {
+    "value": "0:09 · 無聲",
+    "source_hash": "38186f18745a9e15"
+  },
+  "home::span.042": {
+    "value": "0:35 · 附字幕",
+    "source_hash": "a3f4e67fa41e01d3"
+  },
+  "home::span.052": {
+    "value": "<span data-icon=\"folder\"></span>Universal Like Button",
+    "source_hash": "ba49e31a3df9c9ce"
+  },
+  "home::span.061": {
+    "value": "搜尋歷史記錄",
+    "source_hash": "80ff0e890c9451df"
+  },
+  "home::span.089": {
+    "value": "artic.edu/artworks/24645（作品頁）",
+    "source_hash": "beb70c9bca9c34d2"
+  },
+  "home::span.108": {
+    "value": "心情顯示方式",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::span.170": {
+    "value": "Homebrew 安裝",
+    "source_hash": "8eb18f362833e1dd"
+  },
+  "home::summary.053": {
+    "value": "查看實際的 Finder 資料夾和歷史記錄視窗",
+    "source_hash": "75c7fca81c72b022"
+  },
+  "home::summary.152": {
+    "value": "技術與權限詳情",
+    "source_hash": "cc58700364f45c34"
+  }
+}

@@ -1,0 +1,1695 @@
+{
+  "chunk": "home",
+  "entries": {
+    "home::meta.title": {
+      "id": "home::meta.title",
+      "kind": "string",
+      "source": "Universal Like Button — Own your likes, kept in Finder on Mac",
+      "source_hash": "da1621a2e19775a2",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "HTML <title> tag"
+    },
+    "home::meta.description": {
+      "id": "home::meta.description",
+      "kind": "string",
+      "source": "Own a personal history of what you like. Save photos, links, quotes, and posts under reactions you choose—as ordinary Finder files with their source and date intact. Free for Apple silicon Macs with macOS 14 or later.",
+      "source_hash": "e62333603ca40c2f",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "HTML <meta description>"
+    },
+    "home::meta.og_title": {
+      "id": "home::meta.og_title",
+      "kind": "string",
+      "source": "Universal Like Button",
+      "source_hash": "2d35120c104f152b",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "HTML <meta og:title>"
+    },
+    "home::meta.og_description": {
+      "id": "home::meta.og_description",
+      "kind": "string",
+      "source": "Own your likes on Mac: save photos, links, quotes, and posts under reactions you choose—as ordinary Finder files with source and date provenance, no proprietary database, and no account.",
+      "source_hash": "58b5cda57be7dc3b",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "HTML <meta og:description>"
+    },
+    "home::meta.og_image_alt": {
+      "id": "home::meta.og_image_alt",
+      "kind": "string",
+      "source": "Dragging a sailboat picture onto the floating Universal Like Button reaction bar on macOS",
+      "source_hash": "b45c488022a548ab",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "HTML <meta og:image:alt>"
+    },
+    "home::a.001": {
+      "id": "home::a.001",
+      "kind": "string",
+      "source": "Skip to the content",
+      "source_hash": "fa9690a8ded3ca00",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::attr.aria_label.002": {
+      "id": "home::attr.aria_label.002",
+      "kind": "string",
+      "source": "Sections",
+      "source_hash": "06f2e669eb81f8d9",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<nav aria-label>"
+    },
+    "home::a.003": {
+      "id": "home::a.003",
+      "kind": "string",
+      "source": "Try it",
+      "source_hash": "a4875ca77b10ba70",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::a.004": {
+      "id": "home::a.004",
+      "kind": "string",
+      "source": "History",
+      "source_hash": "de4ee62694da85c3",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::a.005": {
+      "id": "home::a.005",
+      "kind": "string",
+      "source": "Browser",
+      "source_hash": "5159b18a348d8c6c",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::a.006": {
+      "id": "home::a.006",
+      "kind": "string",
+      "source": "Customize",
+      "source_hash": "48546feb99d6945c",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::a.007": {
+      "id": "home::a.007",
+      "kind": "string",
+      "source": "Pro",
+      "source_hash": "5a6af04df9f87e37",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::a.008": {
+      "id": "home::a.008",
+      "kind": "string",
+      "source": "Privacy",
+      "source_hash": "3a1999b0b22f6d12",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::a.009": {
+      "id": "home::a.009",
+      "kind": "string",
+      "source": "Download",
+      "source_hash": "2558d0c03473b599",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::attr.aria_label.010": {
+      "id": "home::attr.aria_label.010",
+      "kind": "string",
+      "source": "Reaction button",
+      "source_hash": "b992b565154bc0fc",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<div aria-label>"
+    },
+    "home::p.011": {
+      "id": "home::p.011",
+      "kind": "string",
+      "source": "A like button shared with you",
+      "source_hash": "d31ed9b4ba66d0c0",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::p.012": {
+      "id": "home::p.012",
+      "kind": "string",
+      "source": "<a class=\"secondary-action\" id=\"shared-set-application\">Open in the application</a>",
+      "source_hash": "58ac2df793816268",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.013": {
+      "id": "home::p.013",
+      "kind": "string",
+      "source": "If Universal Like Button is on this computer, it opens with this button to start from, and changes nothing until you accept it there. If it is not, you can <a href=\"#install\">choose a button of your own</a> once it is. Your browser drew this from the address alone: the part after the # is not sent to this site.",
+      "source_hash": "fab2d3fc26a1dfe4",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.014": {
+      "id": "home::p.014",
+      "kind": "string",
+      "source": "Offline Pro license activation",
+      "source_hash": "6125313fca6ccee1",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h2.015": {
+      "id": "home::h2.015",
+      "kind": "string",
+      "source": "Activate Universal Like Button Pro",
+      "source_hash": "0187e4d18825579d",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.016": {
+      "id": "home::p.016",
+      "kind": "string",
+      "source": "Open this key directly in Universal Like Button on your Mac, or copy it to paste under Settings → General → License.",
+      "source_hash": "8a6765f2c26853b4",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::a.017": {
+      "id": "home::a.017",
+      "kind": "string",
+      "source": "Activate in Universal Like Button",
+      "source_hash": "1d45fdf028196b8b",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::button.018": {
+      "id": "home::button.018",
+      "kind": "string",
+      "source": "Copy license key",
+      "source_hash": "315578dea835b052",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<button> element"
+    },
+    "home::p.019": {
+      "id": "home::p.019",
+      "kind": "string",
+      "source": "Your browser read this key from the address alone: the part after the # is never sent to this site. Universal Like Button verifies it 100% offline, and asks for your confirmation before activating. Need the app first? <a href=\"#install\">Download Universal Like Button for macOS</a>.",
+      "source_hash": "7bc72422f5280043",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h1.020": {
+      "id": "home::h1.020",
+      "kind": "string",
+      "source": "Own your likes.<br>Keep where they came from.",
+      "source_hash": "44b2faaaf4178fde",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h1> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.021": {
+      "id": "home::p.021",
+      "kind": "string",
+      "source": "Save photos, links, quotes, and posts under the reaction you gave them—as plain Finder files that keep their original source, date, and copy intact.",
+      "source_hash": "88c468082bddf94e",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::a.022": {
+      "id": "home::a.022",
+      "kind": "string",
+      "source": "<span data-icon=\"download\"></span>Download free for Mac",
+      "source_hash": "d4c92d2808753935",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<a> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.023": {
+      "id": "home::p.023",
+      "kind": "string",
+      "source": "<strong>Apple silicon</strong> · Marked by reaction · Source &amp; date attached · No account",
+      "source_hash": "86b68d723ad74263",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::attr.alt.024": {
+      "id": "home::attr.alt.024",
+      "kind": "string",
+      "source": "Théophile-Alexandre Steinlen’s 1909 lithograph of a green-eyed tabby cat lounging on a pink cushion",
+      "source_hash": "3801ccb5738cd5e2",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<img alt>"
+    },
+    "home::p.025": {
+      "id": "home::p.025",
+      "kind": "string",
+      "source": "<span data-icon=\"hand-move\"></span><span>Try it here. Drag Steinlen’s 1909 cat onto a reaction to see the Finder file and origin it keeps—or tap it and choose one.</span>",
+      "source_hash": "86e6b544690f3551",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.026": {
+      "id": "home::p.026",
+      "kind": "string",
+      "source": "<span data-icon=\"device-mobile\"></span>On iPhone? Send this link to your Mac",
+      "source_hash": "5c6fb9de210de662",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::button.027": {
+      "id": "home::button.027",
+      "kind": "string",
+      "source": "<span data-icon=\"share\"></span>Send link to Mac",
+      "source_hash": "cbe69177f414580a",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<button> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h2.028": {
+      "id": "home::h2.028",
+      "kind": "string",
+      "source": "Anything can be liked",
+      "source_hash": "ada461288f0edf64",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.029": {
+      "id": "home::p.029",
+      "kind": "string",
+      "source": "Drop an image, link, quote, or file onto the floating button to watch it land in Finder with its source intact. Everything here stays in this page's memory.",
+      "source_hash": "a6665f9bbeba3fd1",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::attr.alt.030": {
+      "id": "home::attr.alt.030",
+      "kind": "string",
+      "source": "12th-century Chōjū-giga ink scroll showing frogs cheering as a frog flips a rabbit in sumo",
+      "source_hash": "8792ea0b770789fd",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<img alt>"
+    },
+    "home::span.031": {
+      "id": "home::span.031",
+      "kind": "string",
+      "source": "An image",
+      "source_hash": "4a0d955e61519634",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::span.032": {
+      "id": "home::span.032",
+      "kind": "string",
+      "source": "A link",
+      "source_hash": "cded78f09023ec5d",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::span.033": {
+      "id": "home::span.033",
+      "kind": "string",
+      "source": "418 I’m a teapot — the resulting entity body MAY be short and stout.",
+      "source_hash": "7f5ac986b3aec976",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::span.034": {
+      "id": "home::span.034",
+      "kind": "string",
+      "source": "A passage of text",
+      "source_hash": "7b8a77b2fe0611a0",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::span.035": {
+      "id": "home::span.035",
+      "kind": "string",
+      "source": "<span data-icon=\"file\"></span>Brown-butter-cookies.pdf",
+      "source_hash": "e8b6db38dbe78be8",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<span> element (preserve inline HTML tags verbatim)"
+    },
+    "home::span.036": {
+      "id": "home::span.036",
+      "kind": "string",
+      "source": "A file",
+      "source_hash": "1950cebd5ff35e18",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::h3.037": {
+      "id": "home::h3.037",
+      "kind": "string",
+      "source": "From your desktop to a folder",
+      "source_hash": "eaf87c84f416772a",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h3> element"
+    },
+    "home::span.038": {
+      "id": "home::span.038",
+      "kind": "string",
+      "source": "0:09 · Silent",
+      "source_hash": "38186f18745a9e15",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::attr.aria_label.039": {
+      "id": "home::attr.aria_label.039",
+      "kind": "string",
+      "source": "Nine-second silent demo of dragging a sailboat picture onto Love on a Mac",
+      "source_hash": "0641e3c0eaf5f1e3",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<video aria-label>"
+    },
+    "home::p.040": {
+      "id": "home::p.040",
+      "kind": "string",
+      "source": "Real Mac recording: drop the sailboat on Love and it lands directly in Finder.",
+      "source_hash": "727b49e2869b3a16",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.041": {
+      "id": "home::h3.041",
+      "kind": "string",
+      "source": "Full product walkthrough",
+      "source_hash": "90202a92c758ac1e",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h3> element"
+    },
+    "home::span.042": {
+      "id": "home::span.042",
+      "kind": "string",
+      "source": "0:35 · Captioned",
+      "source_hash": "a3f4e67fa41e01d3",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::attr.aria_label.043": {
+      "id": "home::attr.aria_label.043",
+      "kind": "string",
+      "source": "35-second silent captioned walkthrough covering floating button drag-and-drop to Finder files, seven-site archival across X, GitHub, Reddit and more, offline Quick Look History, Command-R Review triage, and optional $19 Pro search",
+      "source_hash": "fb3c870b9b4e8f40",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<video aria-label>"
+    },
+    "home::p.044": {
+      "id": "home::p.044",
+      "kind": "string",
+      "source": "Your browser cannot play MP4 video inline. <a href=\"demo.mp4\">Download the walkthrough video (MP4)</a>.",
+      "source_hash": "43f7e60401aaf00e",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.045": {
+      "id": "home::p.045",
+      "kind": "string",
+      "source": "Desktop drops, seven-site archival, Quick Look, Review mode, and search.",
+      "source_hash": "4bf4a2db35a0b05c",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h2.046": {
+      "id": "home::h2.046",
+      "kind": "string",
+      "source": "Your likes are ordinary files",
+      "source_hash": "66f533e0b6309118",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.047": {
+      "id": "home::p.047",
+      "kind": "string",
+      "source": "Everything saves into <code>~/Universal Like Button</code> (or any folder you choose), one folder per reaction—keeping the source page, app, and save date right on each file. No proprietary database, no account, and no lock-in.",
+      "source_hash": "fea6a48785cad8cc",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.048": {
+      "id": "home::li.048",
+      "kind": "string",
+      "source": "Drop a file into a reaction folder in Finder and it appears in History.",
+      "source_hash": "a79f2b35e5e78c98",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.049": {
+      "id": "home::li.049",
+      "kind": "string",
+      "source": "Move a file to change its reaction, or rename a folder to rename the reaction.",
+      "source_hash": "13643e83e0801585",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.050": {
+      "id": "home::li.050",
+      "kind": "string",
+      "source": "Links save as <code>.webloc</code> on macOS (<code>.url</code> on Linux and Windows), text as <code>.txt</code>, and images embed origin metadata inside the file so cloud sync never strips it.",
+      "source_hash": "5fca879008d4e1c2",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::attr.aria_label.051": {
+      "id": "home::attr.aria_label.051",
+      "kind": "string",
+      "source": "The store's folder as the Finder would list it",
+      "source_hash": "4415c9a11e9c9cdc",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<div aria-label>"
+    },
+    "home::span.052": {
+      "id": "home::span.052",
+      "kind": "string",
+      "source": "<span data-icon=\"folder\"></span>Universal Like Button",
+      "source_hash": "ba49e31a3df9c9ce",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<span> element (preserve inline HTML tags verbatim)"
+    },
+    "home::summary.053": {
+      "id": "home::summary.053",
+      "kind": "string",
+      "source": "See the actual Finder folders and History window",
+      "source_hash": "75c7fca81c72b022",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<summary> element"
+    },
+    "home::attr.alt.054": {
+      "id": "home::attr.alt.054",
+      "kind": "string",
+      "source": "One Finder folder for each of five reactions",
+      "source_hash": "8d2127bc0074c071",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<img alt>"
+    },
+    "home::attr.alt.055": {
+      "id": "home::attr.alt.055",
+      "kind": "string",
+      "source": "The sailboat and two more images saved under Love",
+      "source_hash": "c5cffa1eb1bb39c8",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<img alt>"
+    },
+    "home::attr.alt.056": {
+      "id": "home::attr.alt.056",
+      "kind": "string",
+      "source": "The Mac app’s History window showing seven saves across five reactions",
+      "source_hash": "6ecc7a2d485c1a53",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<img alt>"
+    },
+    "home::h2.057": {
+      "id": "home::h2.057",
+      "kind": "string",
+      "source": "A history you can search, group and review",
+      "source_hash": "aa67b247f7bed04e",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.058": {
+      "id": "home::p.058",
+      "kind": "string",
+      "source": "Click any reaction on the floating button to open History there. Filter by reaction, kind, or site.",
+      "source_hash": "53662b871ed7639b",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::attr.aria_label.059": {
+      "id": "home::attr.aria_label.059",
+      "kind": "string",
+      "source": "The history window",
+      "source_hash": "fb4da1dceca0c1db",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<div aria-label>"
+    },
+    "home::p.060": {
+      "id": "home::p.060",
+      "kind": "string",
+      "source": "<strong id=\"history-title\">All Items</strong> <span id=\"history-count\"></span>",
+      "source_hash": "3f122e6cc223ec91",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::span.061": {
+      "id": "home::span.061",
+      "kind": "string",
+      "source": "Search the history",
+      "source_hash": "80ff0e890c9451df",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::attr.placeholder.001": {
+      "id": "home::attr.placeholder.001",
+      "kind": "string",
+      "source": "Search",
+      "source_hash": "f108aad0c46ab5a6",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<input placeholder>"
+    },
+    "home::li.062": {
+      "id": "home::li.062",
+      "kind": "string",
+      "source": "<strong>Flexible views:</strong> group by sitting, day, week, month, site, or app, or switch to a sortable list.",
+      "source_hash": "16d4f0f78aabd2f1",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.063": {
+      "id": "home::li.063",
+      "kind": "string",
+      "source": "<strong>Review mode:</strong> press <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, then <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> to move or copy, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> to Trash, and <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> to undo.",
+      "source_hash": "b5745a4337401100",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.064": {
+      "id": "home::li.064",
+      "kind": "string",
+      "source": "<strong>Quick Look &amp; search:</strong> press <kbd class=\"shortcut\" data-keys=\"space\">Space</kbd> to preview, drag items into any app, or search titles, URLs, and saved text offline.",
+      "source_hash": "22dbaa5174cd5fbe",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h2.065": {
+      "id": "home::h2.065",
+      "kind": "string",
+      "source": "Keep what you like across seven sites",
+      "source_hash": "4073cf048e9762ec",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.066": {
+      "id": "home::p.066",
+      "kind": "string",
+      "source": "Connect the bundled Safari or Chromium extension so likes and saves across seven sites land in <code>~/Universal Like Button</code>—with local copies kept before posts vanish.",
+      "source_hash": "0374b8e57d309b87",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.067": {
+      "id": "home::p.067",
+      "kind": "string",
+      "source": "Likes (heart or <kbd class=\"shortcut\" data-keys=\"l\">L</kbd>) and bookmarks (<kbd class=\"shortcut\" data-keys=\"b\">B</kbd>). Saves full-size images, MP4 videos up to 250 MB, or post text.",
+      "source_hash": "0f9fa448be7c6b78",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.068": {
+      "id": "home::h3.068",
+      "kind": "string",
+      "source": "<span data-icon=\"bookmark\"></span>Bluesky",
+      "source_hash": "9847326e02b9167d",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.069": {
+      "id": "home::p.069",
+      "kind": "string",
+      "source": "Likes and saved posts in 53 locales. Saves full-size images or post text.",
+      "source_hash": "a8ad26fa2bd189c7",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.070": {
+      "id": "home::h3.070",
+      "kind": "string",
+      "source": "<span data-icon=\"thumb-up\"></span>Reddit",
+      "source_hash": "4dcd2b22e1f121ce",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.071": {
+      "id": "home::p.071",
+      "kind": "string",
+      "source": "Upvotes and saves. Saves images, post text, or links.",
+      "source_hash": "19272bec470b25db",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.072": {
+      "id": "home::h3.072",
+      "kind": "string",
+      "source": "<span data-icon=\"pin\"></span>Pinterest",
+      "source_hash": "ec42908f8170c9e8",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.073": {
+      "id": "home::p.073",
+      "kind": "string",
+      "source": "Saved pins (English UI). Saves the pin image.",
+      "source_hash": "46bb9b524a84ab94",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.074": {
+      "id": "home::h3.074",
+      "kind": "string",
+      "source": "<span data-icon=\"movie\"></span>YouTube",
+      "source_hash": "fe40a26a745a7ebf",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.075": {
+      "id": "home::p.075",
+      "kind": "string",
+      "source": "Liked videos and Shorts. Saves a link with title and URL.",
+      "source_hash": "a29e9c53691f4bb2",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.076": {
+      "id": "home::h3.076",
+      "kind": "string",
+      "source": "<span data-icon=\"brand-github\"></span>GitHub",
+      "source_hash": "15fe5d17617b4c93",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.077": {
+      "id": "home::p.077",
+      "kind": "string",
+      "source": "Starred repositories. Saves a link with title and description.",
+      "source_hash": "a08c19dd0e90bf60",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.078": {
+      "id": "home::h3.078",
+      "kind": "string",
+      "source": "<span data-icon=\"brand-discord\"></span>Discord",
+      "source_hash": "3911d509ad34d350",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.079": {
+      "id": "home::p.079",
+      "kind": "string",
+      "source": "Right-click messages, media, or embeds on <code>discord.com</code> for transcripts and local attachment copies. Optional 🔖 recording skips Direct Messages by default.",
+      "source_hash": "9d6ac77f25306932",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.080": {
+      "id": "home::li.080",
+      "kind": "string",
+      "source": "Un-reacting on a site moves its copy to Trash while items filed under your own button reactions stay untouched.",
+      "source_hash": "96a405e414c84e34",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.081": {
+      "id": "home::li.081",
+      "kind": "string",
+      "source": "Drag one site onto another under Given Elsewhere to browse them together while keeping separate folders on disk.",
+      "source_hash": "fe7af1a277cb05fc",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.082": {
+      "id": "home::li.082",
+      "kind": "string",
+      "source": "One switch turns site recording off everywhere. Count Posts Seen stays off by default and tallies daily counts only.",
+      "source_hash": "67d9a2068178cb41",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::h2.083": {
+      "id": "home::h2.083",
+      "kind": "string",
+      "source": "Safari extension &amp; right-click capture bar",
+      "source_hash": "5b54608b577652ea",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.084": {
+      "id": "home::p.084",
+      "kind": "string",
+      "source": "Enable the included Safari extension in Safari Settings, or add the Chromium extension. Right-click anything—or press <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>—to save straight from the pointer.",
+      "source_hash": "acb73989f04d96f3",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.085": {
+      "id": "home::li.085",
+      "kind": "string",
+      "source": "<strong>Seven sites out of the box:</strong> allow optional <strong>All sites</strong> access for the pointer bar everywhere else. Interactive editors like Figma, Google Docs, and Miro are skipped by default—hold <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Option</kbd> to bypass once or click <strong>Hide on site</strong>.",
+      "source_hash": "9fbeb0bc0fd71b3a",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.086": {
+      "id": "home::li.086",
+      "kind": "string",
+      "source": "<strong>Smart targets:</strong> linked photos offer <strong>Image</strong> or <strong>Link</strong>, arXiv offers <strong>Paper</strong> or <strong>PDF</strong>, Hacker News splits <strong>Article</strong>, <strong>Discussion</strong>, and <strong>Comment</strong>, and code saves as Markdown.",
+      "source_hash": "928c49897be3944c",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.087": {
+      "id": "home::li.087",
+      "kind": "string",
+      "source": "<strong>Keyboard capture anywhere:</strong> press <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> on any tab (including PDFs), use <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> to switch targets, and <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> to save.",
+      "source_hash": "55c7abe8fe0ba180",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::attr.aria_label.088": {
+      "id": "home::attr.aria_label.088",
+      "kind": "string",
+      "source": "A browser window showing the pointer capture bar",
+      "source_hash": "a9b72021f113bd66",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<div aria-label>"
+    },
+    "home::span.089": {
+      "id": "home::span.089",
+      "kind": "string",
+      "source": "artic.edu/artworks/24645",
+      "source_hash": "beb70c9bca9c34d2",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::attr.aria_label.090": {
+      "id": "home::attr.aria_label.090",
+      "kind": "string",
+      "source": "Simulated page target",
+      "source_hash": "2a5ac58abaeb1f83",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<div aria-label>"
+    },
+    "home::attr.alt.091": {
+      "id": "home::attr.alt.091",
+      "kind": "string",
+      "source": "Katsushika Hokusai’s woodblock print Under the Wave off Kanagawa (The Great Wave)",
+      "source_hash": "de5679516cfd9020",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<img alt>"
+    },
+    "home::p.092": {
+      "id": "home::p.092",
+      "kind": "string",
+      "source": "MDN · CSS text-wrap",
+      "source_hash": "b4b0f3e64773195a",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::p.093": {
+      "id": "home::p.093",
+      "kind": "string",
+      "source": "arXiv:2305.07324 · Samuel J. Harris, N. R. McDonald",
+      "source_hash": "222ed98db6231b53",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.094": {
+      "id": "home::h3.094",
+      "kind": "string",
+      "source": "Penguin huddling: a continuum model",
+      "source_hash": "58ffe65ec13648ed",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h3> element"
+    },
+    "home::p.095": {
+      "id": "home::p.095",
+      "kind": "string",
+      "source": "Irrespective of the starting shape, penguin huddles in a cold wind evolve into an egg-like steady shape.",
+      "source_hash": "8a391b40b34b998b",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::button.096": {
+      "id": "home::button.096",
+      "kind": "string",
+      "source": "Right-click target, or show menu",
+      "source_hash": "99692cbe180cd6ba",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<button> element"
+    },
+    "home::button.097": {
+      "id": "home::button.097",
+      "kind": "string",
+      "source": "Try keyboard capture <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
+      "source_hash": "6f4aea5879fcca3b",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<button> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h2.098": {
+      "id": "home::h2.098",
+      "kind": "string",
+      "source": "Customize: starting setups &amp; reaction editor",
+      "source_hash": "1bce2750ae3d7009",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.099": {
+      "id": "home::p.099",
+      "kind": "string",
+      "source": "Pick a preset to update the live button, Finder folders, and History, then customize up to nine reactions.",
+      "source_hash": "5e5a593606119296",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::a.100": {
+      "id": "home::a.100",
+      "kind": "string",
+      "source": "Open in the application",
+      "source_hash": "1b6b07d14e08df84",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<a> element"
+    },
+    "home::button.101": {
+      "id": "home::button.101",
+      "kind": "string",
+      "source": "Copy setup link",
+      "source_hash": "b0719dc1602efb05",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<button> element"
+    },
+    "home::button.102": {
+      "id": "home::button.102",
+      "kind": "string",
+      "source": "Reset demo",
+      "source_hash": "fc53ad022db73439",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<button> element"
+    },
+    "home::h2.103": {
+      "id": "home::h2.103",
+      "kind": "string",
+      "source": "Reactions of your own",
+      "source_hash": "684fcddf935a101a",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.104": {
+      "id": "home::p.104",
+      "kind": "string",
+      "source": "Keep up to nine reactions as emoji or tinted Tabler icons. Edits here update the button, folders, and History live.",
+      "source_hash": "3690cf8ead437678",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::li.105": {
+      "id": "home::li.105",
+      "kind": "string",
+      "source": "In the Mac app you can also add custom artwork and drag reactions into order.",
+      "source_hash": "666508ceaedaede9",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.106": {
+      "id": "home::li.106",
+      "kind": "string",
+      "source": "The clipboard shortcut <kbd class=\"shortcut\" data-keys=\"ctrl+opt+cmd+l\">Control-Option-Command-L</kbd> saves to your first reaction.",
+      "source_hash": "0bc6f96faf9fb06b",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::attr.aria_label.107": {
+      "id": "home::attr.aria_label.107",
+      "kind": "string",
+      "source": "Show reactions as",
+      "source_hash": "2457b0083ab4cb58",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<div aria-label>"
+    },
+    "home::span.108": {
+      "id": "home::span.108",
+      "kind": "string",
+      "source": "Show reactions as",
+      "source_hash": "2457b0083ab4cb58",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::button.109": {
+      "id": "home::button.109",
+      "kind": "string",
+      "source": "Emoji",
+      "source_hash": "9662ee76bc867985",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<button> element"
+    },
+    "home::button.110": {
+      "id": "home::button.110",
+      "kind": "string",
+      "source": "Icons",
+      "source_hash": "f80da4e8956d0255",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<button> element"
+    },
+    "home::button.111": {
+      "id": "home::button.111",
+      "kind": "string",
+      "source": "<span data-icon=\"plus\"></span>Add Reaction",
+      "source_hash": "0be0538a563c1fb4",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<button> element (preserve inline HTML tags verbatim)"
+    },
+    "home::button.112": {
+      "id": "home::button.112",
+      "kind": "string",
+      "source": "<span data-icon=\"share\"></span>Share this button",
+      "source_hash": "e43124a9752b36ad",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<button> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h2.113": {
+      "id": "home::h2.113",
+      "kind": "string",
+      "source": "Local AI &amp; read-only MCP",
+      "source_hash": "d5b2a2c93f3fdbc4",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.114": {
+      "id": "home::p.114",
+      "kind": "string",
+      "source": "Connect Claude Desktop, Claude Code, Cursor, or local scripts with built-in <code>serve-mcp</code>—straight from your Finder folder, free and read-only.",
+      "source_hash": "dca0020dadade7a7",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.115": {
+      "id": "home::li.115",
+      "kind": "string",
+      "source": "<span data-icon=\"terminal\"></span> Five read-only tools (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>), <code>ulb://</code> resources, and three synthesis prompts.",
+      "source_hash": "031d0a8b4abecf49",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.116": {
+      "id": "home::li.116",
+      "kind": "string",
+      "source": "Saved web text is marked as untrusted data, and cloud-evicted files are never downloaded during reads.",
+      "source_hash": "6d861f39993e0289",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.117": {
+      "id": "home::li.117",
+      "kind": "string",
+      "source": "Runs locally on your Mac (or via <code>like-button-host serve-mcp</code> on Linux and Windows). Check any connected assistant's privacy policy before granting access.",
+      "source_hash": "44bc7a78fab6cbcc",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h2.118": {
+      "id": "home::h2.118",
+      "kind": "string",
+      "source": "Free on Mac, with optional&nbsp;$19&nbsp;Pro",
+      "source_hash": "e8e037ff47a4cfe7",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.119": {
+      "id": "home::p.119",
+      "kind": "string",
+      "source": "One personal offline key unlocks all 11 Pro tools on every Mac you use—no subscription, account, or license server.",
+      "source_hash": "5a843c69a9f5b6f4",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::a.120": {
+      "id": "home::a.120",
+      "kind": "string",
+      "source": "<span data-icon=\"key\"></span>Get Pro ($19)",
+      "source_hash": "61fd7b1c328a3df2",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<a> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.121": {
+      "id": "home::h3.121",
+      "kind": "string",
+      "source": "<span data-icon=\"circle-check\"></span>Free forever (open source)",
+      "source_hash": "46309e0cf4baad41",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.122": {
+      "id": "home::p.122",
+      "kind": "string",
+      "source": "Floating button, Finder folders, seven-site archival, Safari extension, History, Review (<kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>), bookmark imports, JSONL <code>export</code>, and local <code>serve-mcp</code>. Build <code>like-button-host</code> from source on Linux and Windows.",
+      "source_hash": "3f4a83e2e738d5ec",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.123": {
+      "id": "home::h3.123",
+      "kind": "string",
+      "source": "<span data-icon=\"key\"></span>Unified Pro · $19 one-time (macOS 14+)",
+      "source_hash": "d729b6ffc5bb7cf4",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.124": {
+      "id": "home::p.124",
+      "kind": "string",
+      "source": "Unlocks all 11 local power tools inside the official Mac app. Everything runs on your Mac; optional link indexing and remote LLMs stay off by default.",
+      "source_hash": "6a6c2c74889de44c",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.125": {
+      "id": "home::h3.125",
+      "kind": "string",
+      "source": "<span data-icon=\"scan\"></span>Search &amp; Recall",
+      "source_hash": "240bca44150f4608",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.126": {
+      "id": "home::li.126",
+      "kind": "string",
+      "source": "On-device Apple Vision OCR for images &amp; PDFs",
+      "source_hash": "a3768482607545fb",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.127": {
+      "id": "home::li.127",
+      "kind": "string",
+      "source": "Local semantic search &amp; Related Items",
+      "source_hash": "bcb679f6cff1a719",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.128": {
+      "id": "home::li.128",
+      "kind": "string",
+      "source": "Visual search (color, scene, size) &amp; Near-Duplicate Resolver",
+      "source_hash": "bb8b5c228e5eb386",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.129": {
+      "id": "home::li.129",
+      "kind": "string",
+      "source": "On-device audio, video &amp; YouTube transcription",
+      "source_hash": "07dd0905ec65af6b",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::h3.130": {
+      "id": "home::h3.130",
+      "kind": "string",
+      "source": "<span data-icon=\"markdown\"></span>Library &amp; Vault",
+      "source_hash": "f36c4cbdbc6017a0",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.131": {
+      "id": "home::li.131",
+      "kind": "string",
+      "source": "Obsidian &amp; Markdown vault bridge (<code>export-markdown</code>) &amp; offline <code>.md</code> snapshots",
+      "source_hash": "6c87e4d7ac066dcc",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.132": {
+      "id": "home::li.132",
+      "kind": "string",
+      "source": "Backlog Rescue (Scroll Rescue HUD + GitHub Stars &amp; Bluesky Likes sync)",
+      "source_hash": "ae732a366942ea82",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.133": {
+      "id": "home::li.133",
+      "kind": "string",
+      "source": "Product Comparison, price history &amp; Archive Hygiene (link &amp; Wayback checks)",
+      "source_hash": "4b1feb7f9ae4443a",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::h3.134": {
+      "id": "home::h3.134",
+      "kind": "string",
+      "source": "<span data-icon=\"world-search\"></span>Automation &amp; AI",
+      "source_hash": "353b4257b49306d1",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.135": {
+      "id": "home::li.135",
+      "kind": "string",
+      "source": "Opt-in readable link &amp; GitHub README indexing (off by default)",
+      "source_hash": "8bf89990831ebe93",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.136": {
+      "id": "home::li.136",
+      "kind": "string",
+      "source": "Auto-Filing Rules &amp; weekly/monthly digests",
+      "source_hash": "7ec74522a93e35c3",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.137": {
+      "id": "home::li.137",
+      "kind": "string",
+      "source": "Scoped MCP Context Packs &amp; localhost HTTP MCP",
+      "source_hash": "09e0f7d9bbac4e2d",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<li> element"
+    },
+    "home::li.138": {
+      "id": "home::li.138",
+      "kind": "string",
+      "source": "Ask Your Archive (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) with local or opted-in remote LLMs",
+      "source_hash": "aa85a4bdb3df517f",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h2.139": {
+      "id": "home::h2.139",
+      "kind": "string",
+      "source": "Privacy &amp; permissions",
+      "source_hash": "a7ceca1f3e73a1a8",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::h3.140": {
+      "id": "home::h3.140",
+      "kind": "string",
+      "source": "<span data-icon=\"cloud-off\"></span>Your files, on your Mac",
+      "source_hash": "2f4051be3fd585f2",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.141": {
+      "id": "home::p.141",
+      "kind": "string",
+      "source": "Everything lives in <code>~/Universal Like Button</code> or any folder you choose. The app fetches media you save, checks GitHub for signed updates (toggleable in Settings), and posts to Discord only when you trigger a configured webhook.",
+      "source_hash": "8eaaa753e735bfda",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.142": {
+      "id": "home::h3.142",
+      "kind": "string",
+      "source": "<span data-icon=\"lock\"></span>Minimal macOS permissions",
+      "source_hash": "596b9fc34be7d4b9",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.143": {
+      "id": "home::p.143",
+      "kind": "string",
+      "source": "Saving needs no Accessibility, Screen Recording, or protected-folder access. Speech Recognition is requested only if you enable on-device transcription.",
+      "source_hash": "13cbd92041771847",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.144": {
+      "id": "home::h3.144",
+      "kind": "string",
+      "source": "<span data-icon=\"puzzle\"></span>Seven named sites, more only if allowed",
+      "source_hash": "80316352bb03a54e",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.145": {
+      "id": "home::p.145",
+      "kind": "string",
+      "source": "Content scripts run on X, YouTube, Reddit, GitHub, Bluesky, Pinterest, and Discord. Other sites are read only if you enable <strong>All sites</strong> (switching away revokes that host permission) or press <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>. Nothing runs in private windows.",
+      "source_hash": "112f491ac5eec414",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.146": {
+      "id": "home::h3.146",
+      "kind": "string",
+      "source": "<span data-icon=\"trash\"></span>Nothing deleted for good",
+      "source_hash": "2f0e9fe691a745e2",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.147": {
+      "id": "home::p.147",
+      "kind": "string",
+      "source": "Removing an item or reaction moves it to the Trash, and <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> puts it back. Writes are staged and never overwrite another file.",
+      "source_hash": "160d5e7ed976a675",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.148": {
+      "id": "home::h3.148",
+      "kind": "string",
+      "source": "<span data-icon=\"database-off\"></span>Rebuildable cache outside your store",
+      "source_hash": "9fe8b68dc694ab4b",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.149": {
+      "id": "home::p.149",
+      "kind": "string",
+      "source": "Pro's search index lives in macOS Caches—outside your store folder so iCloud sync stays clean—and can be deleted and rebuilt anytime. Vision OCR and Speech Recognition run on device.",
+      "source_hash": "68e5320256d57759",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.150": {
+      "id": "home::h3.150",
+      "kind": "string",
+      "source": "<span data-icon=\"shield-check\"></span>Opt-in networking &amp; offline keys",
+      "source_hash": "81d99d90acbdd07c",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<h3> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.151": {
+      "id": "home::p.151",
+      "kind": "string",
+      "source": "Link and README indexing, Account Backfill, Wayback lookups, price refreshes, and link audits never poll in the background. Optional Pro checkout uses Polar via <code>licenses@memorysynchub.com</code>; keys verify 100% offline.",
+      "source_hash": "78032436da7853dc",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::summary.152": {
+      "id": "home::summary.152",
+      "kind": "string",
+      "source": "Technical &amp; permission details",
+      "source_hash": "cc58700364f45c34",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<summary> element"
+    },
+    "home::li.153": {
+      "id": "home::li.153",
+      "kind": "string",
+      "source": "<strong>Extension permissions (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> talks directly to the local app or <code>like-button-host</code> on your computer—no developer server exists. <code>contextMenus</code> adds the right-click <em>Save with reaction</em> menu, and <code>scripting</code> injects on-demand capture helpers only when you invoke them. <code>alarms</code> flushes batched daily post counts (when enabled), retries disconnected host connections, resends reactions saved while offline once a minute until recorded, and checks unpacked <code>manifest.json</code> updates only in developer installs. <code>storage</code> mirrors local app toggles, keeps a disconnected retry queue of up to 500 pending reactions for up to a week (excluding signed Discord attachment addresses), and stores volatile session-only post-impression FNV-1a digests capped at 10,000 keys per day—never plaintext browsing URLs.",
+      "source_hash": "8be8e9ed70526426",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.154": {
+      "id": "home::li.154",
+      "kind": "string",
+      "source": "<strong>Site checks &amp; optional switches:</strong> On sites where reaction recording is enabled, the extension checks whether posts and readable reaction buttons are present and records only calendar days (never page addresses) in <code>site-checks.json</code>, warning after three days without a working button. Count Posts Seen stays off by default (and never runs on Discord). Note Where Copies Come From stays off by default, excludes Discord Direct Messages, and sends only the page's address, title and time—never what you copied.",
+      "source_hash": "68c416a1a5734ff7",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.155": {
+      "id": "home::li.155",
+      "kind": "string",
+      "source": "<strong>Browser scope &amp; offline retry:</strong> Static content scripts run on the seven named sites (plus X's syndication embedding service, <code>cdn.syndication.twimg.com</code>, for streamed video URLs) and refresh open tabs on those sites when the extension updates. On-demand capture uses <code>activeTab</code> and reads only the target under the pointer or selection until you pick a reaction. The manifest declares <code>\"incognito\": \"not_allowed\"</code>. Keep the Mac app open when saving with the bundled Safari extension. Browser extension 0.1.132 or later can queue a reaction in your browser while the app is unreachable and retry for up to a week.",
+      "source_hash": "eeb88106d7ffa2b5",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.156": {
+      "id": "home::li.156",
+      "kind": "string",
+      "source": "<strong>Keychain secrets, webhooks &amp; backfill:</strong> Released builds check a signed Sparkle update feed automatically (toggleable in Settings → General → Automatic) without sending history or user data. Optional Discord channel/thread webhook URLs and optional Pro Backlog Rescue API tokens (GitHub Stars, Bluesky Likes) live strictly in your macOS login keychain—never in store folders, <code>settings.json</code>, <code>export</code> or <code>serve-mcp</code>. Outbound Discord uploads strip embedded ULB metadata from PNG/JPEG images before sending directly to <code>discord.com</code> on an explicit send or bound-reaction drop. Pro-gated Scroll Rescue runs only when licensed and explicitly started while scrolling a Likes, Bookmarks or Saved page.",
+      "source_hash": "8b9efd5dc16112ba",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::li.157": {
+      "id": "home::li.157",
+      "kind": "string",
+      "source": "<strong>Local AI, indexing &amp; optional Pro checkout:</strong> Local Apple Vision OCR and Speech Recognition run on device. The rebuildable search cache lives outside your store folder in macOS Caches. Opt-in readable link and GitHub README indexing (off by default), manual Wayback Machine lookups, manual price refreshes, manual link checks and manual Account Backfill use HTTPS-only redirects and block private network addresses, with zero background polling. Scoped MCP Context Packs, per-client bearer-token hashes and a local append-only read audit log live strictly on your Mac in Application Support (restricted to your user account and never transmitted). The optional warm Streamable HTTP MCP server stays off by default, binds strictly to <code>127.0.0.1</code>, rejects foreign <code>Origin</code>/<code>Host</code> headers and requires a bearer token. Ask Your Archive (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) restricts local Ollama/LM Studio endpoints to loopback (<code>127.0.0.1</code> / <code>localhost</code>) unless you explicitly opt in to a remote LLM host. Optional $19 Pro checkout is handled by Polar with email key fulfillment from <code>licenses@memorysynchub.com</code>; activation verifies Ed25519 keys 100% offline with zero license-server calls.",
+      "source_hash": "cf66cee425e67cdb",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<li> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.158": {
+      "id": "home::p.158",
+      "kind": "string",
+      "source": "This demo keeps changes in memory until you leave. The website uses cookieless Cloudflare Web Analytics for aggregate traffic and performance metrics. The Mac app has no analytics.",
+      "source_hash": "146d19f16a341904",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h2.159": {
+      "id": "home::h2.159",
+      "kind": "string",
+      "source": "Get started on your Mac",
+      "source_hash": "63301221e97e46d7",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h2> element"
+    },
+    "home::p.160": {
+      "id": "home::p.160",
+      "kind": "string",
+      "source": "Free for Apple silicon Macs running macOS 14 or later. The floating button works on its own—browser extensions are optional.",
+      "source_hash": "20ab366c47caf4af",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::h3.161": {
+      "id": "home::h3.161",
+      "kind": "string",
+      "source": "Install the app",
+      "source_hash": "927af2adce7d9c0a",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h3> element"
+    },
+    "home::p.162": {
+      "id": "home::p.162",
+      "kind": "string",
+      "source": "Download the signed disk image and drag Universal Like Button to Applications, or install via Homebrew below.",
+      "source_hash": "9858737ded405b01",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::a.163": {
+      "id": "home::a.163",
+      "kind": "string",
+      "source": "<span data-icon=\"download\"></span>Download free for Mac",
+      "source_hash": "d4c92d2808753935",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<a> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.164": {
+      "id": "home::h3.164",
+      "kind": "string",
+      "source": "Make your first save",
+      "source_hash": "a8a948b8dd5601af",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h3> element"
+    },
+    "home::p.165": {
+      "id": "home::p.165",
+      "kind": "string",
+      "source": "Drag a picture onto the floating button and drop it on Love. Open <code>~/Universal Like Button/Love</code> in Finder to see the ordinary file right away.",
+      "source_hash": "2196260feaddae3b",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::h3.166": {
+      "id": "home::h3.166",
+      "kind": "string",
+      "source": "Enable the browser extension",
+      "source_hash": "4c16d401d499c272",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<h3> element"
+    },
+    "home::p.167": {
+      "id": "home::p.167",
+      "kind": "string",
+      "source": "<strong>Safari (included):</strong> open Safari → Settings → Extensions, enable Universal Like Button, and allow the sites you choose. Keep the Mac app open while saving.",
+      "source_hash": "b6ea74112034c22b",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.168": {
+      "id": "home::p.168",
+      "kind": "string",
+      "source": "Chromium browsers",
+      "source_hash": "305622c358d2125d",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<p> element"
+    },
+    "home::a.169": {
+      "id": "home::a.169",
+      "kind": "string",
+      "source": "<span data-icon=\"brand-chrome\"></span>Add to Chrome",
+      "source_hash": "e7b7e1f344863eaf",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<a> element (preserve inline HTML tags verbatim)"
+    },
+    "home::span.170": {
+      "id": "home::span.170",
+      "kind": "string",
+      "source": "Homebrew",
+      "source_hash": "8eb18f362833e1dd",
+      "placeholders": [],
+      "formatted": false,
+      "comment": "<span> element"
+    },
+    "home::p.171": {
+      "id": "home::p.171",
+      "kind": "string",
+      "source": "<a href=\"https://github.com/fluffyrabbot/ulb/releases/latest\">Get the Mac disk image from GitHub Releases</a>",
+      "source_hash": "6bc199ce4d1c6723",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.172": {
+      "id": "home::p.172",
+      "kind": "string",
+      "source": "On Linux and Windows, the browser extension and its native host (<code>like-button-host</code>) build from source and save into <code>Universal Like Button</code> in your home folder, where your file manager is the history. There is no desktop window on those platforms yet.",
+      "source_hash": "95c0edb820637883",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.173": {
+      "id": "home::p.173",
+      "kind": "string",
+      "source": "Universal Like Button <span data-release-text=\"version\"></span> · Published by <a href=\"https://memorysynchub.com/\">Memory Sync Hub LLC</a> (<a href=\"https://memorysynchub.com/privacy\">Privacy</a> · <a href=\"https://memorysynchub.com/terms\">Terms</a> · <a href=\"https://memorysynchub.com/support\">Support</a> · <a href=\"https://memorysynchub.com/refund-policy\">Refund Policy</a>)",
+      "source_hash": "91f9461f03be5ea6",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    },
+    "home::p.174": {
+      "id": "home::p.174",
+      "kind": "string",
+      "source": "Icons from <a href=\"https://tabler.io/icons\">Tabler</a> and animal pictures from <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a> (MIT). Sample artwork from the Art Institute of Chicago (CC0), NASA, and Wikimedia Commons (Public Domain). <a data-release-link=\"sourceAddress\" hidden>Source</a>",
+      "source_hash": "ceb0304921c5f9af",
+      "placeholders": [],
+      "formatted": false,
+      "html_inline": true,
+      "comment": "<p> element (preserve inline HTML tags verbatim)"
+    }
+  }
+}

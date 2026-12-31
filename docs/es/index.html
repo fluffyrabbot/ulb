@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="es-419">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Universal Like Button — Tus “me gusta”, guardados en Finder en Mac</title>
+  <meta name="description" content="Ten un historial personal de lo que te gusta. Guarda fotos, enlaces, citas y publicaciones en las reacciones que elijas, como archivos comunes de Finder con su origen y fecha intactos. Gratis para Mac con Apple silicon y macOS 14 o posterior.">
+  <link rel="canonical" href="https://memorysynchub.com/universal-like-button/es/">
+  <link rel="alternate" hreflang="en" href="https://memorysynchub.com/universal-like-button/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://memorysynchub.com/universal-like-button/zh-hans/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://memorysynchub.com/universal-like-button/zh-hant/">
+  <link rel="alternate" hreflang="es-419" href="https://memorysynchub.com/universal-like-button/es/">
+  <link rel="alternate" hreflang="vi" href="https://memorysynchub.com/universal-like-button/vi/">
+  <link rel="alternate" hreflang="x-default" href="https://memorysynchub.com/universal-like-button/">
+  <meta name="theme-color" content="#5856D6">
+  <meta property="og:site_name" content="Universal Like Button">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://memorysynchub.com/universal-like-button/es/">
+  <meta property="og:title" content="Universal Like Button">
+  <meta property="og:description" content="Ten tus “me gusta” en Mac: guarda fotos, enlaces, citas y publicaciones en las reacciones que elijas, como archivos comunes de Finder con procedencia de origen y fecha, sin base de datos propietaria ni cuenta.">
+  <meta property="og:image" content="https://memorysynchub.com/universal-like-button/mac/drop.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="720">
+  <meta property="og:image:alt" content="Arrastrando una imagen de un velero a la barra de reacciones flotante de Universal Like Button en macOS">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../page.css">
+  <script type="module" src="../page.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Saltar al contenido</a>
+
+  <header class="masthead">
+    <a class="masthead-name" href="#main"><img src="../icon.png" width="32" height="32" alt="">Universal Like Button</a>
+    <nav class="masthead-links" aria-label="Secciones">
+      <a href="#try">Pruébalo</a>
+      <a href="#history">Historial</a>
+      <a href="#browser">Navegador</a>
+      <a href="#profiles">Personalizar</a>
+      <a href="#pro">Pro</a>
+      <a href="#privacy">Privacidad</a>
+      <a href="#install">Descargar</a>
+    </nav>
+      <nav class="lang-switch" aria-label="Idiomas">
+        <a href="/universal-like-button/" hreflang="en" lang="en">English</a>
+        <a href="/universal-like-button/zh-hans/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+        <a href="/universal-like-button/zh-hant/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+        <a href="/universal-like-button/es/" hreflang="es-419" lang="es-419" aria-current="page">Español</a>
+        <a href="/universal-like-button/vi/" hreflang="vi" lang="vi">Tiếng Việt</a>
+      </nav>
+    </header>
+
+  <!-- The page's working copy of the application's button. It comes before the content
+       so that the keyboard reaches it first; page.js fills it with the reactions. -->
+  <div id="reaction-button" class="reaction-button" role="toolbar" aria-label="Botón de reacción"></div>
+
+  <main id="main">
+    <!-- A button someone shared, drawn by page.js from the part of the address after
+         the hash when that tells a set of reactions; hidden otherwise. -->
+    <section id="shared-set" class="shared-set" aria-labelledby="shared-set-heading" hidden>
+      <p class="shared-set-label">Un botón de me gusta compartido contigo</p>
+      <h2 id="shared-set-heading"></h2>
+      <ul class="shared-set-reactions" id="shared-set-reactions"></ul>
+      <p class="shared-set-lines" id="shared-set-lines"></p>
+      <p class="shared-set-action"><a class="secondary-action" id="shared-set-application">Abrir en la aplicación</a></p>
+      <p class="shared-set-note">Si Universal Like Button está en esta computadora, se abrirá con este botón como punto de partida y no cambiará nada hasta que lo aceptes ahí. Si no está, puedes <a href="#install">elegir un botón propio</a> cuando lo tengas. Tu navegador dibujó esto solo a partir de la dirección: la parte después del # no se envía a este sitio.</p>
+    </section>
+
+    <section class="shared-set" id="license-activation" hidden aria-labelledby="license-activation-heading">
+      <p class="shared-set-label">Activación de licencia Pro sin conexión</p>
+      <h2 id="license-activation-heading">Activa Universal Like Button Pro</h2>
+      <p class="shared-set-lines">Abre esta clave directamente en Universal Like Button en tu Mac o cópiala para pegarla en Configuración → General → Licencia.</p>
+      <div class="license-activation-actions">
+        <a class="primary-action" id="license-activation-open">Activar en Universal Like Button</a>
+        <button type="button" class="quiet-action" id="license-activation-copy">Copiar clave de licencia</button>
+      </div>
+      <p class="license-activation-code"><code id="license-activation-key"></code></p>
+      <p class="shared-set-note">Tu navegador leyó esta clave solo a partir de la dirección: la parte después del # nunca se envía a este sitio. Universal Like Button la verifica 100 % sin conexión y te pide confirmación antes de activarla. ¿Necesitas la app primero? <a href="#install">Descarga Universal Like Button para macOS</a>.</p>
+    </section>
+
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-words">
+        <h1 id="hero-heading">Tus “me gusta” son tuyos.<br>Conserva de dónde vienen.</h1>
+        <p class="lede">Guarda fotos, enlaces, citas y publicaciones en la reacción que les diste, como archivos simples de Finder que conservan su origen, fecha y copia originales intactos.</p>
+        <div class="release-control">
+          <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Descarga gratis para Mac</a>
+          <p class="release-note"><strong>Apple silicon</strong> · Marcado por reacción · Origen y fecha adjuntos · Sin cuenta</p>
+          <p class="release-note" data-release-note="diskImageAddress"></p>
+        </div>
+      </div>
+      <div class="hero-try">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Cat on a Cushion (Steinlen, 1909)","fileName":"winter-cat.jpg","source":"artic.edu","address":"https://www.artic.edu/artworks/51719","picture":"samples/winter-cat.jpg"}'>
+          <img src="../samples/winter-cat.jpg" alt="Litografía de 1909 de Théophile-Alexandre Steinlen de un gato atigrado de ojos verdes recostado en un cojín rosa" width="720" height="553" draggable="false">
+        </div>
+        <p class="hero-hint"><span data-icon="hand-move"></span><span>Pruébalo aquí. Arrastra el gato de Steinlen de 1909 a una reacción para ver el archivo de Finder y el origen que conserva, o tócalo y elige una.</span></p>
+      </div>
+    </section>
+
+    <aside id="mobile-handoff" class="mobile-handoff" aria-labelledby="mobile-handoff-heading">
+      <div class="mobile-handoff-copy">
+        <p class="mobile-handoff-title" id="mobile-handoff-heading"><span data-icon="device-mobile"></span>¿Estás en iPhone? Envía este enlace a tu Mac</p>
+      </div>
+      <div class="mobile-handoff-actions">
+        <button type="button" class="quiet-action" id="mobile-send-link"><span data-icon="share"></span>Enviar enlace a Mac</button>
+      </div>
+    </aside>
+
+    <section id="try" aria-labelledby="try-heading">
+      <h2 id="try-heading">Todo puede gustarte</h2>
+      <p class="section-lede">Suelta una imagen, enlace, cita o archivo sobre el botón flotante para verlo aterrizar en Finder con su origen intacto. Todo aquí se queda en la memoria de esta página.</p>
+      <div class="samples">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Frog flipping a rabbit (Chōjū-giga)","fileName":"frog-rabbit-sumo.jpg","source":"commons.wikimedia.org","address":"https://commons.wikimedia.org/wiki/File:Chouju_sumou.jpg","picture":"samples/frog-rabbit-sumo.jpg"}'>
+          <img src="../samples/frog-rabbit-sumo.jpg" alt="Pergamino de tinta Chōjū-giga del siglo XII que muestra a ranas animando mientras una rana voltea a un conejo en sumo" width="720" height="456" draggable="false">
+          <span class="sample-kind">Una imagen</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"links","title":"List of animals awarded human credentials","address":"https://en.wikipedia.org/wiki/List_of_animals_awarded_human_credentials","source":"en.wikipedia.org"}'>
+          <span class="sample-link"><span data-icon="link"></span><span>en.wikipedia.org/wiki/<wbr>List_of_animals_<wbr>awarded_human_<wbr>credentials</span></span>
+          <span class="sample-kind">Un enlace</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"text","text":"418 I’m a teapot — the resulting entity body MAY be short and stout.","source":"rfc-editor.org","address":"https://www.rfc-editor.org/rfc/rfc2324"}'>
+          <span class="sample-quotation">418 Soy una tetera: el cuerpo de la entidad resultante PUEDE ser corto y rechoncho.</span>
+          <span class="sample-kind">Un pasaje de texto</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"files","fileName":"Brown-butter-cookies.pdf","source":"Finder"}'>
+          <span class="sample-file"><span data-icon="file"></span>Brown-butter-cookies.pdf</span>
+          <span class="sample-kind">Un archivo</span>
+        </div>
+      </div>
+
+      <div class="video-showcase">
+        <div class="video-card" id="mac-preview">
+          <div class="video-card-head">
+            <h3>De tu escritorio a una carpeta</h3>
+            <span class="video-card-meta">0:09 · Silencioso</span>
+          </div>
+          <video controls muted playsinline preload="none" poster="../mac/drop.png" width="1280" height="720" aria-label="Demostración silenciosa de nueve segundos de cómo se arrastra una imagen de un velero a Love en una Mac">
+            <source src="../mac/drop.mp4" type="video/mp4">
+          </video>
+          <p class="video-card-caption">Grabación real en Mac: suelta el velero en Love y aterriza directamente en Finder.</p>
+        </div>
+
+        <section class="video-card demo-panel" id="demo" aria-labelledby="demo-heading">
+          <div class="video-card-head">
+            <h3 id="demo-heading">Recorrido completo por el producto</h3>
+            <span class="video-card-meta">0:35 · Con subtítulos</span>
+          </div>
+          <video class="demo-video" controls muted playsinline loop preload="metadata" width="1280" height="720" aria-label="Recorrido silencioso con subtítulos de 35 segundos que cubre arrastrar y soltar del botón flotante a archivos de Finder, archivado de siete sitios en X, GitHub, Reddit y más, Historial con Quick Look sin conexión, clasificación en Revisión con Command-R y la búsqueda Pro opcional de $19">
+            <source src="../demo.mp4" type="video/mp4">
+            <p class="demo-fallback">Tu navegador no puede reproducir video MP4 dentro de la página. <a href="../demo.mp4">Descarga el video del recorrido (MP4)</a>.</p>
+          </video>
+          <p class="video-card-caption">Arrastrar desde el escritorio, archivado en siete sitios, Quick Look, modo de revisión y búsqueda.</p>
+        </section>
+      </div>
+    </section>
+
+    <section id="files" aria-labelledby="files-heading">
+      <div class="split-row">
+        <div class="section-words">
+          <h2 id="files-heading">Tus “me gusta” son archivos comunes</h2>
+          <p class="section-lede">Todo se guarda en <code>~/Universal Like Button</code> (o en cualquier carpeta que elijas), una carpeta por reacción, con la página de origen, la app y la fecha de guardado en cada archivo. Sin base de datos propietaria, sin cuenta y sin ataduras.</p>
+          <ul class="points">
+            <li>Suelta un archivo en una carpeta de reacción en Finder y aparecerá en Historial.</li>
+            <li>Mueve un archivo para cambiar su reacción o cambia el nombre de una carpeta para renombrar la reacción.</li>
+            <li>Los enlaces se guardan como <code>.webloc</code> en macOS (<code>.url</code> en Linux y Windows), el texto como <code>.txt</code>, y las imágenes incrustan metadatos de origen dentro del archivo para que la sincronización en la nube nunca los quite.</li>
+          </ul>
+        </div>
+        <div class="window" aria-label="La carpeta del almacén tal como la muestra Finder">
+          <div class="window-bar">
+            <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="window-title"><span data-icon="folder"></span>Universal Like Button</span>
+            <span class="window-count" id="listing-count"></span>
+          </div>
+          <ul class="listing" id="listing"></ul>
+        </div>
+      </div>
+
+      <details class="captures">
+        <summary>Mira las carpetas reales de Finder y la ventana de Historial</summary>
+        <div class="capture-grid">
+          <img loading="lazy" src="../mac/reaction-folders.png" alt="Una carpeta de Finder para cada una de las cinco reacciones">
+          <img loading="lazy" src="../mac/love-folder.png" alt="El velero y dos imágenes más guardadas en Love">
+          <img loading="lazy" src="../mac/history.png" alt="La ventana Historial de la app para Mac que muestra siete guardados en cinco reacciones">
+        </div>
+      </details>
+
+      <section id="history" class="sub-section" aria-labelledby="history-heading">
+        <h2 id="history-heading">Un historial que puedes buscar, agrupar y revisar</h2>
+        <p class="section-lede">Haz clic en cualquier reacción del botón flotante para abrir Historial ahí. Filtra por reacción, tipo o sitio.</p>
+        <div class="window history" aria-label="La ventana de Historial">
+          <div class="history-sidebar" id="history-sidebar"></div>
+          <div class="history-main">
+            <div class="history-bar">
+              <p class="history-title"><strong id="history-title">Todos los elementos</strong> <span id="history-count"></span></p>
+              <label class="search-field">
+                <span data-icon="search"></span>
+                <span class="visually-hidden">Buscar en el historial</span>
+                <input id="history-search" type="search" placeholder="Buscar" autocomplete="off">
+              </label>
+            </div>
+            <div class="history-items" id="history-items"></div>
+          </div>
+        </div>
+        <ul class="points points-row">
+          <li><strong>Vistas flexibles:</strong> agrupa por sesión, día, semana, mes, sitio o app, o cambia a una lista ordenable.</li>
+          <li><strong>Modo de revisión:</strong> presiona <kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>, luego <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> para mover o copiar, <kbd class="shortcut" data-keys="delete">Delete</kbd> para enviar a la Papelera y <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> para deshacer.</li>
+          <li><strong>Quick Look y búsqueda:</strong> presiona <kbd class="shortcut" data-keys="space">Space</kbd> para previsualizar, arrastra elementos a cualquier app o busca títulos, URL y texto guardado sin conexión.</li>
+        </ul>
+      </section>
+    </section>
+
+    <section id="sites" aria-labelledby="sites-heading">
+      <h2 id="sites-heading">Guarda lo que te gusta en siete sitios</h2>
+      <p class="section-lede">Conecta la extensión incluida de Safari o Chromium para que los me gusta y guardados de siete sitios lleguen a <code>~/Universal Like Button</code>, con copias locales conservadas antes de que las publicaciones desaparezcan.</p>
+      <div class="site-grid">
+        <article class="site-card">
+          <h3><span data-icon="heart"></span>X</h3>
+          <p>Me gusta (corazón o <kbd class="shortcut" data-keys="l">L</kbd>) y marcadores (<kbd class="shortcut" data-keys="b">B</kbd>). Guarda imágenes a tamaño completo, videos MP4 de hasta 250 MB o el texto de la publicación.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="bookmark"></span>Bluesky</h3>
+          <p>Me gusta y publicaciones guardadas en 53 idiomas. Guarda imágenes a tamaño completo o el texto de la publicación.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="thumb-up"></span>Reddit</h3>
+          <p>Votos positivos y guardados. Guarda imágenes, texto de publicaciones o enlaces.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="pin"></span>Pinterest</h3>
+          <p>Pines guardados (interfaz en inglés). Guarda la imagen del pin.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="movie"></span>YouTube</h3>
+          <p>Videos y Shorts que te gustaron. Guarda un enlace con título y URL.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-github"></span>GitHub</h3>
+          <p>Repositorios con estrella. Guarda un enlace con título y descripción.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-discord"></span>Discord</h3>
+          <p>Haz clic derecho en mensajes, medios o incrustaciones en <code>discord.com</code> para transcripciones y copias locales de adjuntos. El registro opcional 🔖 omite los mensajes directos de forma predeterminada.</p>
+        </article>
+      </div>
+      <ul class="points points-row">
+        <li>Quitar una reacción en un sitio mueve su copia a la Papelera, mientras que los elementos clasificados en las reacciones de tu propio botón quedan intactos.</li>
+        <li>Arrastra un sitio sobre otro en “Dado en otro lugar” para explorarlos juntos sin dejar de tener carpetas separadas en el disco.</li>
+        <li>Un interruptor desactiva el registro de sitios en todas partes. “Contar publicaciones vistas” permanece desactivado de forma predeterminada y solo cuenta totales diarios.</li>
+      </ul>
+
+      <section id="browser" class="sub-section" aria-labelledby="browser-heading">
+        <div class="split-row is-reversed">
+          <div class="section-words">
+            <h2 id="browser-heading">Extensión de Safari y barra de captura con clic derecho</h2>
+            <p class="section-lede">Activa la extensión de Safari incluida en Configuración de Safari o agrega la extensión de Chromium. Haz clic derecho en cualquier cosa o presiona <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd> para guardar directo desde el puntero.</p>
+            <ul class="points">
+              <li><strong>Siete sitios de fábrica:</strong> permite el acceso opcional a <strong>Todos los sitios</strong> para la barra del puntero en el resto. Los editores interactivos como Figma, Google Docs y Miro se omiten de forma predeterminada: mantén presionada <kbd class="shortcut" data-keys="opt" data-keys-other="alt">Opción</kbd> para omitir la barra una vez o haz clic en <strong>Ocultar en el sitio</strong>.</li>
+              <li><strong>Objetivos inteligentes:</strong> las fotos enlazadas ofrecen <strong>Imagen</strong> o <strong>Enlace</strong>, arXiv ofrece <strong>Artículo</strong> o <strong>PDF</strong>, Hacker News divide en <strong>Artículo</strong>, <strong>Debate</strong> y <strong>Comentario</strong>, y el código se guarda como Markdown.</li>
+              <li><strong>Captura con teclado en cualquier lugar:</strong> presiona <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd> en cualquier pestaña (incluidos PDF), usa <span class="key-group"><kbd class="shortcut" data-keys="[">[</kbd><span class="key-sep" aria-hidden="true">/</span><kbd class="shortcut" data-keys="]">]</kbd></span> para cambiar de objetivo y <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> para guardar.</li>
+            </ul>
+          </div>
+          <div class="window browser" id="browser-window" aria-label="Una ventana de navegador que muestra la barra de captura del puntero">
+            <div class="window-bar">
+              <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="browser-address" id="browser-address">artic.edu/artworks/24645</span>
+            </div>
+            <div class="browser-page">
+              <div class="browser-scenes" id="browser-scenes" role="group" aria-label="Objetivo de página simulado"></div>
+              <div class="browser-scene" data-browser-scene="picture">
+                <img id="browser-picture" src="../samples/great-wave.jpg" alt="Grabado en madera de Katsushika Hokusai Bajo la ola en Kanagawa (La gran ola)" width="720" height="493" draggable="false">
+              </div>
+              <div class="browser-scene browser-scene-card" data-browser-scene="code" hidden>
+                <p class="browser-scene-kicker">MDN · text-wrap de CSS</p>
+                <pre class="browser-code" id="browser-code"><code>h1 { text-wrap: balance; }</code></pre>
+              </div>
+              <div class="browser-scene browser-scene-card" data-browser-scene="paper" hidden>
+                <p class="browser-scene-kicker">arXiv:2305.07324 · Samuel J. Harris y N. R. McDonald</p>
+                <h3 class="browser-paper-title" id="browser-paper">Pingüinos apiñados: un modelo continuo</h3>
+                <p class="browser-paper-abstract">Independientemente de la forma inicial, los grupos de pingüinos apiñados con viento frío evolucionan hacia una forma estable similar a un huevo.</p>
+              </div>
+              <div class="browser-controls">
+                <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">Haz clic derecho en el objetivo o muestra el menú</button>
+                <button type="button" class="quiet-action" id="browser-keyboard-button" aria-haspopup="dialog" aria-expanded="false">Prueba la captura con teclado <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd></button>
+              </div>
+              <div class="context-menu" id="context-menu" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="profiles" aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading">Personalizar: configuraciones iniciales y editor de reacciones</h2>
+      <p class="section-lede">Elige una configuración preestablecida para actualizar el botón en vivo, las carpetas de Finder y el Historial, y luego personaliza hasta nueve reacciones.</p>
+      <div class="profile-grid" id="profile-grid"></div>
+      <div class="profile-detail" id="profile-detail" hidden>
+        <div class="profile-detail-copy">
+          <h3 id="profile-detail-title"></h3>
+          <p id="profile-detail-summary"></p>
+          <p class="profile-detail-note" id="profile-detail-note" hidden></p>
+        </div>
+        <div class="profile-detail-actions">
+          <a class="secondary-action" id="profile-apply-app">Abrir en la aplicación</a>
+          <button type="button" class="quiet-action" id="profile-copy-link">Copiar enlace de configuración</button>
+          <button type="button" class="quiet-action" id="profile-reset">Restablecer demostración</button>
+        </div>
+      </div>
+
+      <section id="reactions" class="sub-section" aria-labelledby="reactions-heading">
+        <div class="split-row">
+          <div class="section-words">
+            <h2 id="reactions-heading">Reacciones a tu gusto</h2>
+            <p class="section-lede">Conserva hasta nueve reacciones como emoji o iconos Tabler con tinte. Los cambios aquí actualizan en vivo el botón, las carpetas y el Historial.</p>
+            <ul class="points">
+              <li>En la app para Mac también puedes agregar ilustraciones personalizadas y arrastrar las reacciones para ordenarlas.</li>
+              <li>El atajo del portapapeles <kbd class="shortcut" data-keys="ctrl+opt+cmd+l">Control-Option-Command-L</kbd> guarda en tu primera reacción.</li>
+            </ul>
+          </div>
+          <div class="editor" id="editor">
+            <div class="editor-style" role="group" aria-label="Mostrar reacciones como">
+              <span class="editor-style-label">Mostrar reacciones como</span>
+              <button type="button" data-style="emoji" aria-pressed="false">Emoji</button>
+              <button type="button" data-style="icons" aria-pressed="false">Iconos</button>
+            </div>
+            <ul class="editor-rows" id="editor-rows"></ul>
+            <div class="editor-foot">
+              <div class="editor-foot-actions">
+                <button type="button" class="quiet-action" id="add-reaction"><span data-icon="plus"></span>Agregar reacción</button>
+                <button type="button" class="quiet-action" id="share-button"><span data-icon="share"></span>Compartir este botón</button>
+              </div>
+              <span class="editor-count" id="editor-count"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="ai" aria-labelledby="ai-heading">
+      <h2 id="ai-heading">IA local y MCP de solo lectura</h2>
+      <p class="section-lede">Conecta Claude Desktop, Claude Code, Cursor o scripts locales con <code>serve-mcp</code> integrado, directamente desde tu carpeta de Finder, gratis y de solo lectura.</p>
+      <pre class="mcp-snippet"><code>claude mcp add universal-like-button -- "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp</code></pre>
+      <ul class="points points-row">
+        <li><span data-icon="terminal"></span> Cinco herramientas de solo lectura (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>), recursos <code>ulb://</code> y tres indicaciones de síntesis.</li>
+        <li>El texto web guardado se marca como datos no confiables, y los archivos que solo están en la nube nunca se descargan durante las lecturas.</li>
+        <li>Se ejecuta localmente en tu Mac (o mediante <code>like-button-host serve-mcp</code> en Linux y Windows). Revisa la política de privacidad de cualquier asistente conectado antes de conceder acceso.</li>
+      </ul>
+    </section>
+
+    <section id="pro" aria-labelledby="pro-heading">
+      <div class="pro-header">
+        <div class="pro-header-copy">
+          <h2 id="pro-heading">Gratis en Mac, con&nbsp;$19&nbsp;Pro opcional</h2>
+          <p class="section-lede">Una sola clave personal sin conexión desbloquea las 11 herramientas Pro en cada Mac que uses: sin suscripción, sin cuenta y sin servidor de licencias.</p>
+        </div>
+        <div class="release-control pro-action">
+          <a class="primary-action" data-release-link="checkoutAddress"><span data-icon="key"></span>Obtén Pro ($19)</a>
+          <p class="release-note release-status-pill" data-release-note="checkoutAddress"></p>
+        </div>
+      </div>
+
+      <div class="cards pro-cards">
+        <article class="card">
+          <h3><span data-icon="circle-check"></span>Gratis para siempre (código abierto)</h3>
+          <p>Botón flotante, carpetas de Finder, archivado en siete sitios, extensión de Safari, Historial, Revisión (<kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>), importaciones de marcadores, <code>export</code> JSONL y <code>serve-mcp</code> local. Compila <code>like-button-host</code> desde el código fuente en Linux y Windows.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="key"></span>Pro unificado · $19 pago único (macOS 14+)</h3>
+          <p>Desbloquea las 11 herramientas de poder locales dentro de la app oficial para Mac. Todo se ejecuta en tu Mac; la indexación opcional de enlaces y los LLM remotos permanecen desactivados de forma predeterminada.</p>
+        </article>
+      </div>
+
+      <div class="pro-feature-grid">
+        <article class="card">
+          <h3><span data-icon="scan"></span>Búsqueda y recuperación</h3>
+          <ul class="pro-list">
+            <li>OCR de Apple Vision en el dispositivo para imágenes y PDF</li>
+            <li>Búsqueda semántica local y elementos relacionados</li>
+            <li>Búsqueda visual (color, escena, tamaño) y resolución de casi duplicados</li>
+            <li>Transcripción de audio, video y YouTube en el dispositivo</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3><span data-icon="markdown"></span>Biblioteca y bóveda</h3>
+          <ul class="pro-list">
+            <li>Puente de bóveda de Obsidian y Markdown (<code>export-markdown</code>) e instantáneas <code>.md</code> sin conexión</li>
+            <li>Rescate de pendientes (HUD de rescate al desplazarse + sincronización de estrellas de GitHub y me gusta de Bluesky)</li>
+            <li>Comparación de productos, historial de precios e higiene de la colección (revisión de enlaces y Wayback)</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3><span data-icon="world-search"></span>Automatización e IA</h3>
+          <ul class="pro-list">
+            <li>Indexación opcional de enlaces legibles y README de GitHub (desactivada de forma predeterminada)</li>
+            <li>Reglas de clasificación automática y resúmenes semanales/mensuales</li>
+            <li>Paquetes de contexto MCP con alcance y MCP HTTP en localhost</li>
+            <li>Pregunta a tu colección (<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>) con LLM locales o remotos autorizados</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">Privacidad y permisos</h2>
+      <div class="cards privacy-cards">
+        <article class="card">
+          <h3><span data-icon="cloud-off"></span>Tus archivos, en tu Mac</h3>
+          <p>Todo vive en <code>~/Universal Like Button</code> o en cualquier carpeta que elijas. La app obtiene los medios que guardas, comprueba si hay actualizaciones firmadas en GitHub (puedes activarlo o desactivarlo en Configuración) y publica en Discord solo cuando usas un webhook configurado.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="lock"></span>Permisos mínimos de macOS</h3>
+          <p>Guardar no requiere acceso a Accesibilidad, Grabación de pantalla ni carpetas protegidas. El reconocimiento de voz se solicita solo si activas la transcripción en el dispositivo.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="puzzle"></span>Siete sitios nombrados, más solo si lo permites</h3>
+          <p>Los scripts de contenido se ejecutan en X, YouTube, Reddit, GitHub, Bluesky, Pinterest y Discord. Otros sitios solo se leen si activas <strong>Todos los sitios</strong> (cambiar a otra opción revoca ese permiso de host) o presionas <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>. No se ejecuta nada en ventanas privadas.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="trash"></span>Nada se elimina para siempre</h3>
+          <p>Quitar un elemento o una reacción lo mueve a la Papelera, y <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> lo devuelve. Las escrituras se preparan por etapas y nunca sobrescriben otro archivo.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="database-off"></span>Caché reconstruible fuera de tu almacén</h3>
+          <p>El índice de búsqueda de Pro vive en Cachés de macOS, fuera de tu carpeta del almacén para que la sincronización de iCloud siga limpia, y se puede eliminar y reconstruir en cualquier momento. El OCR de Vision y el reconocimiento de voz se ejecutan en el dispositivo.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="shield-check"></span>Red opcional y claves sin conexión</h3>
+          <p>La indexación de enlaces y README, el backfill de cuentas, las consultas a Wayback, las actualizaciones de precios y las auditorías de enlaces nunca sondean en segundo plano. El pago opcional de Pro se gestiona con Polar mediante <code>licenses@memorysynchub.com</code>; las claves se verifican 100 % sin conexión.</p>
+        </article>
+      </div>
+      <details class="privacy-details">
+        <summary>Detalles técnicos y de permisos</summary>
+        <ul>
+          <li><strong>Permisos de la extensión (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> se comunica directamente con la app local o con <code>like-button-host</code> en tu computadora: no existe ningún servidor de desarrollador. <code>contextMenus</code> agrega el menú <em>Guardar con reacción</em> al hacer clic derecho, y <code>scripting</code> inyecta ayudantes de captura bajo demanda solo cuando los invocas. <code>alarms</code> envía los recuentos diarios de publicaciones en lotes (cuando está activado), reintenta conexiones de host desconectadas, reenvía las reacciones guardadas sin conexión una vez por minuto hasta que se registran y comprueba actualizaciones de <code>manifest.json</code> sin empaquetar solo en instalaciones de desarrollador. <code>storage</code> refleja los interruptores de la app local, mantiene una cola de reintentos desconectada de hasta 500 reacciones pendientes por hasta una semana (excluyendo direcciones de adjuntos de Discord firmadas) y almacena resúmenes FNV-1a volátiles de impresiones de publicaciones solo de sesión, limitados a 10,000 claves por día; nunca URL de navegación en texto plano.</li>
+          <li><strong>Comprobaciones de sitios e interruptores opcionales:</strong> En los sitios donde está activado el registro de reacciones, la extensión comprueba si hay publicaciones y botones de reacción legibles y registra solo días de calendario (nunca direcciones de páginas) en <code>site-checks.json</code>, con una advertencia tras tres días sin un botón funcional. “Contar publicaciones vistas” permanece desactivado de forma predeterminada (y nunca se ejecuta en Discord). Anotar de dónde vienen las copias permanece desactivado de forma predeterminada, excluye los mensajes directos de Discord y envía solo la dirección, el título y la hora de la página; nunca lo que copiaste.</li>
+          <li><strong>Alcance del navegador y reintento sin conexión:</strong> Los scripts de contenido estáticos se ejecutan en los siete sitios nombrados (además del servicio de incrustación de sindicación de X, <code>cdn.syndication.twimg.com</code>, para URL de video transmitido) y actualizan las pestañas abiertas en esos sitios cuando se actualiza la extensión. La captura bajo demanda usa <code>activeTab</code> y lee solo el objetivo bajo el puntero o la selección hasta que eliges una reacción. El manifiesto declara <code>"incognito": "not_allowed"</code>. Mantén abierta la app para Mac cuando guardes con la extensión de Safari incluida. La extensión de navegador 0.1.132 o posterior puede poner en cola una reacción en tu navegador mientras la app no está disponible y reintentar durante hasta una semana.</li>
+          <li><strong>Secretos del llavero, webhooks y backfill:</strong> Las versiones publicadas comprueban automáticamente un canal de actualizaciones Sparkle firmado (se puede activar o desactivar en Configuración → General → Automático) sin enviar historial ni datos de usuario. Las URL opcionales de webhooks de canales/hilos de Discord y los tokens opcionales de la API de Pro Backlog Rescue (estrellas de GitHub, me gusta de Bluesky) viven estrictamente en tu llavero de inicio de sesión de macOS; nunca en carpetas del almacén, <code>settings.json</code>, <code>export</code> o <code>serve-mcp</code>. Las cargas salientes a Discord eliminan los metadatos ULB incrustados en imágenes PNG/JPEG antes de enviarlas directamente a <code>discord.com</code> en un envío explícito o al soltar sobre una reacción vinculada. El Rescate al desplazarse, exclusivo de Pro, se ejecuta solo cuando hay licencia y se inicia explícitamente al desplazarse por una página de Me gusta, Marcadores o Guardados.</li>
+          <li><strong>IA local, indexación y pago opcional de Pro:</strong> El OCR de Apple Vision y el reconocimiento de voz locales se ejecutan en el dispositivo. La caché de búsqueda reconstruible vive fuera de tu carpeta del almacén, en Cachés de macOS. La indexación opcional de enlaces legibles y README de GitHub (desactivada de forma predeterminada), las consultas manuales a Wayback Machine, las actualizaciones manuales de precios, las comprobaciones manuales de enlaces y el backfill manual de cuentas usan redirecciones solo HTTPS y bloquean direcciones de red privadas, sin sondeo en segundo plano. Los paquetes de contexto MCP con alcance, los hashes de tokens bearer por cliente y un registro de auditoría de lectura local de solo agregado viven estrictamente en tu Mac, en Application Support (restringido a tu cuenta de usuario y nunca transmitido). El servidor MCP HTTP Streamable opcional permanece desactivado de forma predeterminada, se enlaza estrictamente a <code>127.0.0.1</code>, rechaza encabezados <code>Origin</code>/<code>Host</code> ajenos y requiere un token bearer. Pregunta a tu colección (<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>) restringe los endpoints locales de Ollama/LM Studio a loopback (<code>127.0.0.1</code> / <code>localhost</code>) a menos que autorices explícitamente un host de LLM remoto. El pago opcional de $19 Pro lo gestiona Polar con entrega de clave por correo desde <code>licenses@memorysynchub.com</code>; la activación verifica claves Ed25519 100 % sin conexión, sin ninguna llamada a un servidor de licencias.</li>
+        </ul>
+      </details>
+      <p class="aside">Esta demostración conserva los cambios en memoria hasta que te vas. El sitio web usa Cloudflare Web Analytics sin cookies para métricas agregadas de tráfico y rendimiento. La app para Mac no tiene analítica.</p>
+    </section>
+
+    <section id="install" aria-labelledby="install-heading">
+      <h2 id="install-heading">Empieza en tu Mac</h2>
+      <p class="section-lede">Gratis para Mac con Apple silicon y macOS 14 o posterior. El botón flotante funciona por sí solo; las extensiones de navegador son opcionales.</p>
+      <ol class="steps">
+        <li class="step">
+          <h3>Instala la app</h3>
+          <p>Descarga la imagen de disco firmada y arrastra Universal Like Button a Aplicaciones, o instálalo con Homebrew a continuación.</p>
+          <div class="release-control">
+            <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Descarga gratis para Mac</a>
+            <p class="release-note" data-release-note="diskImageAddress"></p>
+          </div>
+        </li>
+        <li class="step">
+          <h3>Haz tu primer guardado</h3>
+          <p>Arrastra una imagen al botón flotante y suéltala en Love. Abre <code>~/Universal Like Button/Love</code> en Finder para ver el archivo común de inmediato.</p>
+        </li>
+        <li class="step" id="extension">
+          <h3>Activa la extensión del navegador</h3>
+          <p><strong>Safari (incluido):</strong> abre Safari → Configuración → Extensiones, activa Universal Like Button y permite los sitios que elijas. Mantén abierta la app para Mac mientras guardas.</p>
+          <div class="extension-divider">
+            <p class="extension-label">Navegadores Chromium</p>
+            <div class="release-control">
+              <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>Agregar a Chrome</a>
+              <p class="release-note release-status-pill" data-release-note="extensionAddress"></p>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div class="brew-bar">
+        <span class="brew-bar-label">Homebrew</span>
+        <pre class="brew-snippet"><code>brew install --cask fluffyrabbot/tap/universal-like-button</code></pre>
+      </div>
+      <noscript><p><a href="https://github.com/fluffyrabbot/ulb/releases/latest">Obtén la imagen de disco para Mac desde las versiones de GitHub</a></p></noscript>
+      <p class="aside">En Linux y Windows, la extensión de navegador y su host nativo (<code>like-button-host</code>) se compilan desde el código fuente y guardan tu contenido en <code>Universal Like Button</code> dentro de tu carpeta de inicio, donde tu administrador de archivos es el historial. Todavía no hay ventana de escritorio en esas plataformas.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Universal Like Button <span data-release-text="version"></span> · Publicado por <a href="https://memorysynchub.com/">Memory Sync Hub LLC</a> (<a href="https://memorysynchub.com/privacy">Privacidad</a> · <a href="https://memorysynchub.com/terms">Términos</a> · <a href="https://memorysynchub.com/support">Soporte</a> · <a href="https://memorysynchub.com/refund-policy">Política de reembolsos</a>)</p>
+    <p>Iconos de <a href="https://tabler.io/icons">Tabler</a> e imágenes de animales de <a href="https://github.com/microsoft/fluentui-emoji">Fluent UI Emoji</a> (MIT). Ilustraciones de muestra del Art Institute of Chicago (CC0), NASA y Wikimedia Commons (dominio público). <a data-release-link="sourceAddress" hidden>Código fuente</a></p>
+  </footer>
+
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+</body>
+</html>

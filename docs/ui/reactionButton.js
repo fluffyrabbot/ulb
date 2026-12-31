@@ -43,7 +43,7 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
   }
 
   function chooseReactionNotice() {
-    const lang = (doc.documentElement.lang || "en").toLowerCase();
+    const lang = (doc?.documentElement?.lang || "en").toLowerCase();
     if (lang.startsWith("zh-hans")) return "现在请在按钮上选择一个反应";
     if (lang.startsWith("zh-hant")) return "現在請在按鈕上選擇一個反應";
     if (lang.startsWith("es")) return "Ahora elige una reacción en el botón";

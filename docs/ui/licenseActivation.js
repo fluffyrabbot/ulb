@@ -56,7 +56,7 @@ export function mountLicenseActivation({ doc, win, notice }) {
   let activeKey = null;
 
   function licenseCopyNotices() {
-    const lang = (doc.documentElement.lang || "en").toLowerCase();
+    const lang = (doc?.documentElement?.lang || "en").toLowerCase();
     if (lang.startsWith("zh-hans")) {
       return {
         copied: "许可证密钥已复制。请在“设置 → 通用 → 许可证”中粘贴。",

@@ -1,0 +1,911 @@
+{
+  "schema_version": 1,
+  "project_id": "ulb-web",
+  "adapter": "static_html",
+  "generated_at": "2026-12-31T03:20:48.699Z",
+  "chunks": [
+    "home"
+  ],
+  "keys": {
+    "home::meta.title": {
+      "chunk": "home",
+      "source_hash": "da1621a2e19775a2",
+      "kind": "string"
+    },
+    "home::meta.description": {
+      "chunk": "home",
+      "source_hash": "e62333603ca40c2f",
+      "kind": "string"
+    },
+    "home::meta.og_title": {
+      "chunk": "home",
+      "source_hash": "2d35120c104f152b",
+      "kind": "string"
+    },
+    "home::meta.og_description": {
+      "chunk": "home",
+      "source_hash": "58b5cda57be7dc3b",
+      "kind": "string"
+    },
+    "home::meta.og_image_alt": {
+      "chunk": "home",
+      "source_hash": "b45c488022a548ab",
+      "kind": "string"
+    },
+    "home::a.001": {
+      "chunk": "home",
+      "source_hash": "fa9690a8ded3ca00",
+      "kind": "string"
+    },
+    "home::attr.aria_label.002": {
+      "chunk": "home",
+      "source_hash": "06f2e669eb81f8d9",
+      "kind": "string"
+    },
+    "home::a.003": {
+      "chunk": "home",
+      "source_hash": "a4875ca77b10ba70",
+      "kind": "string"
+    },
+    "home::a.004": {
+      "chunk": "home",
+      "source_hash": "de4ee62694da85c3",
+      "kind": "string"
+    },
+    "home::a.005": {
+      "chunk": "home",
+      "source_hash": "5159b18a348d8c6c",
+      "kind": "string"
+    },
+    "home::a.006": {
+      "chunk": "home",
+      "source_hash": "48546feb99d6945c",
+      "kind": "string"
+    },
+    "home::a.007": {
+      "chunk": "home",
+      "source_hash": "5a6af04df9f87e37",
+      "kind": "string"
+    },
+    "home::a.008": {
+      "chunk": "home",
+      "source_hash": "3a1999b0b22f6d12",
+      "kind": "string"
+    },
+    "home::a.009": {
+      "chunk": "home",
+      "source_hash": "2558d0c03473b599",
+      "kind": "string"
+    },
+    "home::attr.aria_label.010": {
+      "chunk": "home",
+      "source_hash": "b992b565154bc0fc",
+      "kind": "string"
+    },
+    "home::p.011": {
+      "chunk": "home",
+      "source_hash": "d31ed9b4ba66d0c0",
+      "kind": "string"
+    },
+    "home::p.012": {
+      "chunk": "home",
+      "source_hash": "58ac2df793816268",
+      "kind": "string"
+    },
+    "home::p.013": {
+      "chunk": "home",
+      "source_hash": "fab2d3fc26a1dfe4",
+      "kind": "string"
+    },
+    "home::p.014": {
+      "chunk": "home",
+      "source_hash": "6125313fca6ccee1",
+      "kind": "string"
+    },
+    "home::h2.015": {
+      "chunk": "home",
+      "source_hash": "0187e4d18825579d",
+      "kind": "string"
+    },
+    "home::p.016": {
+      "chunk": "home",
+      "source_hash": "8a6765f2c26853b4",
+      "kind": "string"
+    },
+    "home::a.017": {
+      "chunk": "home",
+      "source_hash": "1d45fdf028196b8b",
+      "kind": "string"
+    },
+    "home::button.018": {
+      "chunk": "home",
+      "source_hash": "315578dea835b052",
+      "kind": "string"
+    },
+    "home::p.019": {
+      "chunk": "home",
+      "source_hash": "7bc72422f5280043",
+      "kind": "string"
+    },
+    "home::h1.020": {
+      "chunk": "home",
+      "source_hash": "44b2faaaf4178fde",
+      "kind": "string"
+    },
+    "home::p.021": {
+      "chunk": "home",
+      "source_hash": "88c468082bddf94e",
+      "kind": "string"
+    },
+    "home::a.022": {
+      "chunk": "home",
+      "source_hash": "d4c92d2808753935",
+      "kind": "string"
+    },
+    "home::p.023": {
+      "chunk": "home",
+      "source_hash": "86b68d723ad74263",
+      "kind": "string"
+    },
+    "home::attr.alt.024": {
+      "chunk": "home",
+      "source_hash": "3801ccb5738cd5e2",
+      "kind": "string"
+    },
+    "home::p.025": {
+      "chunk": "home",
+      "source_hash": "86e6b544690f3551",
+      "kind": "string"
+    },
+    "home::p.026": {
+      "chunk": "home",
+      "source_hash": "5c6fb9de210de662",
+      "kind": "string"
+    },
+    "home::button.027": {
+      "chunk": "home",
+      "source_hash": "cbe69177f414580a",
+      "kind": "string"
+    },
+    "home::h2.028": {
+      "chunk": "home",
+      "source_hash": "ada461288f0edf64",
+      "kind": "string"
+    },
+    "home::p.029": {
+      "chunk": "home",
+      "source_hash": "a6665f9bbeba3fd1",
+      "kind": "string"
+    },
+    "home::attr.alt.030": {
+      "chunk": "home",
+      "source_hash": "8792ea0b770789fd",
+      "kind": "string"
+    },
+    "home::span.031": {
+      "chunk": "home",
+      "source_hash": "4a0d955e61519634",
+      "kind": "string"
+    },
+    "home::span.032": {
+      "chunk": "home",
+      "source_hash": "cded78f09023ec5d",
+      "kind": "string"
+    },
+    "home::span.033": {
+      "chunk": "home",
+      "source_hash": "7f5ac986b3aec976",
+      "kind": "string"
+    },
+    "home::span.034": {
+      "chunk": "home",
+      "source_hash": "7b8a77b2fe0611a0",
+      "kind": "string"
+    },
+    "home::span.035": {
+      "chunk": "home",
+      "source_hash": "e8b6db38dbe78be8",
+      "kind": "string"
+    },
+    "home::span.036": {
+      "chunk": "home",
+      "source_hash": "1950cebd5ff35e18",
+      "kind": "string"
+    },
+    "home::h3.037": {
+      "chunk": "home",
+      "source_hash": "eaf87c84f416772a",
+      "kind": "string"
+    },
+    "home::span.038": {
+      "chunk": "home",
+      "source_hash": "38186f18745a9e15",
+      "kind": "string"
+    },
+    "home::attr.aria_label.039": {
+      "chunk": "home",
+      "source_hash": "0641e3c0eaf5f1e3",
+      "kind": "string"
+    },
+    "home::p.040": {
+      "chunk": "home",
+      "source_hash": "727b49e2869b3a16",
+      "kind": "string"
+    },
+    "home::h3.041": {
+      "chunk": "home",
+      "source_hash": "90202a92c758ac1e",
+      "kind": "string"
+    },
+    "home::span.042": {
+      "chunk": "home",
+      "source_hash": "a3f4e67fa41e01d3",
+      "kind": "string"
+    },
+    "home::attr.aria_label.043": {
+      "chunk": "home",
+      "source_hash": "fb3c870b9b4e8f40",
+      "kind": "string"
+    },
+    "home::p.044": {
+      "chunk": "home",
+      "source_hash": "43f7e60401aaf00e",
+      "kind": "string"
+    },
+    "home::p.045": {
+      "chunk": "home",
+      "source_hash": "4bf4a2db35a0b05c",
+      "kind": "string"
+    },
+    "home::h2.046": {
+      "chunk": "home",
+      "source_hash": "66f533e0b6309118",
+      "kind": "string"
+    },
+    "home::p.047": {
+      "chunk": "home",
+      "source_hash": "fea6a48785cad8cc",
+      "kind": "string"
+    },
+    "home::li.048": {
+      "chunk": "home",
+      "source_hash": "a79f2b35e5e78c98",
+      "kind": "string"
+    },
+    "home::li.049": {
+      "chunk": "home",
+      "source_hash": "13643e83e0801585",
+      "kind": "string"
+    },
+    "home::li.050": {
+      "chunk": "home",
+      "source_hash": "5fca879008d4e1c2",
+      "kind": "string"
+    },
+    "home::attr.aria_label.051": {
+      "chunk": "home",
+      "source_hash": "4415c9a11e9c9cdc",
+      "kind": "string"
+    },
+    "home::span.052": {
+      "chunk": "home",
+      "source_hash": "ba49e31a3df9c9ce",
+      "kind": "string"
+    },
+    "home::summary.053": {
+      "chunk": "home",
+      "source_hash": "75c7fca81c72b022",
+      "kind": "string"
+    },
+    "home::attr.alt.054": {
+      "chunk": "home",
+      "source_hash": "8d2127bc0074c071",
+      "kind": "string"
+    },
+    "home::attr.alt.055": {
+      "chunk": "home",
+      "source_hash": "c5cffa1eb1bb39c8",
+      "kind": "string"
+    },
+    "home::attr.alt.056": {
+      "chunk": "home",
+      "source_hash": "6ecc7a2d485c1a53",
+      "kind": "string"
+    },
+    "home::h2.057": {
+      "chunk": "home",
+      "source_hash": "aa67b247f7bed04e",
+      "kind": "string"
+    },
+    "home::p.058": {
+      "chunk": "home",
+      "source_hash": "53662b871ed7639b",
+      "kind": "string"
+    },
+    "home::attr.aria_label.059": {
+      "chunk": "home",
+      "source_hash": "fb4da1dceca0c1db",
+      "kind": "string"
+    },
+    "home::p.060": {
+      "chunk": "home",
+      "source_hash": "3f122e6cc223ec91",
+      "kind": "string"
+    },
+    "home::span.061": {
+      "chunk": "home",
+      "source_hash": "80ff0e890c9451df",
+      "kind": "string"
+    },
+    "home::attr.placeholder.001": {
+      "chunk": "home",
+      "source_hash": "f108aad0c46ab5a6",
+      "kind": "string"
+    },
+    "home::li.062": {
+      "chunk": "home",
+      "source_hash": "16d4f0f78aabd2f1",
+      "kind": "string"
+    },
+    "home::li.063": {
+      "chunk": "home",
+      "source_hash": "b5745a4337401100",
+      "kind": "string"
+    },
+    "home::li.064": {
+      "chunk": "home",
+      "source_hash": "22dbaa5174cd5fbe",
+      "kind": "string"
+    },
+    "home::h2.065": {
+      "chunk": "home",
+      "source_hash": "4073cf048e9762ec",
+      "kind": "string"
+    },
+    "home::p.066": {
+      "chunk": "home",
+      "source_hash": "0374b8e57d309b87",
+      "kind": "string"
+    },
+    "home::p.067": {
+      "chunk": "home",
+      "source_hash": "0f9fa448be7c6b78",
+      "kind": "string"
+    },
+    "home::h3.068": {
+      "chunk": "home",
+      "source_hash": "9847326e02b9167d",
+      "kind": "string"
+    },
+    "home::p.069": {
+      "chunk": "home",
+      "source_hash": "a8ad26fa2bd189c7",
+      "kind": "string"
+    },
+    "home::h3.070": {
+      "chunk": "home",
+      "source_hash": "4dcd2b22e1f121ce",
+      "kind": "string"
+    },
+    "home::p.071": {
+      "chunk": "home",
+      "source_hash": "19272bec470b25db",
+      "kind": "string"
+    },
+    "home::h3.072": {
+      "chunk": "home",
+      "source_hash": "ec42908f8170c9e8",
+      "kind": "string"
+    },
+    "home::p.073": {
+      "chunk": "home",
+      "source_hash": "46bb9b524a84ab94",
+      "kind": "string"
+    },
+    "home::h3.074": {
+      "chunk": "home",
+      "source_hash": "fe40a26a745a7ebf",
+      "kind": "string"
+    },
+    "home::p.075": {
+      "chunk": "home",
+      "source_hash": "a29e9c53691f4bb2",
+      "kind": "string"
+    },
+    "home::h3.076": {
+      "chunk": "home",
+      "source_hash": "15fe5d17617b4c93",
+      "kind": "string"
+    },
+    "home::p.077": {
+      "chunk": "home",
+      "source_hash": "a08c19dd0e90bf60",
+      "kind": "string"
+    },
+    "home::h3.078": {
+      "chunk": "home",
+      "source_hash": "3911d509ad34d350",
+      "kind": "string"
+    },
+    "home::p.079": {
+      "chunk": "home",
+      "source_hash": "9d6ac77f25306932",
+      "kind": "string"
+    },
+    "home::li.080": {
+      "chunk": "home",
+      "source_hash": "96a405e414c84e34",
+      "kind": "string"
+    },
+    "home::li.081": {
+      "chunk": "home",
+      "source_hash": "fe7af1a277cb05fc",
+      "kind": "string"
+    },
+    "home::li.082": {
+      "chunk": "home",
+      "source_hash": "67d9a2068178cb41",
+      "kind": "string"
+    },
+    "home::h2.083": {
+      "chunk": "home",
+      "source_hash": "5b54608b577652ea",
+      "kind": "string"
+    },
+    "home::p.084": {
+      "chunk": "home",
+      "source_hash": "acb73989f04d96f3",
+      "kind": "string"
+    },
+    "home::li.085": {
+      "chunk": "home",
+      "source_hash": "9fbeb0bc0fd71b3a",
+      "kind": "string"
+    },
+    "home::li.086": {
+      "chunk": "home",
+      "source_hash": "928c49897be3944c",
+      "kind": "string"
+    },
+    "home::li.087": {
+      "chunk": "home",
+      "source_hash": "55c7abe8fe0ba180",
+      "kind": "string"
+    },
+    "home::attr.aria_label.088": {
+      "chunk": "home",
+      "source_hash": "a9b72021f113bd66",
+      "kind": "string"
+    },
+    "home::span.089": {
+      "chunk": "home",
+      "source_hash": "beb70c9bca9c34d2",
+      "kind": "string"
+    },
+    "home::attr.aria_label.090": {
+      "chunk": "home",
+      "source_hash": "2a5ac58abaeb1f83",
+      "kind": "string"
+    },
+    "home::attr.alt.091": {
+      "chunk": "home",
+      "source_hash": "de5679516cfd9020",
+      "kind": "string"
+    },
+    "home::p.092": {
+      "chunk": "home",
+      "source_hash": "b4b0f3e64773195a",
+      "kind": "string"
+    },
+    "home::p.093": {
+      "chunk": "home",
+      "source_hash": "222ed98db6231b53",
+      "kind": "string"
+    },
+    "home::h3.094": {
+      "chunk": "home",
+      "source_hash": "58ffe65ec13648ed",
+      "kind": "string"
+    },
+    "home::p.095": {
+      "chunk": "home",
+      "source_hash": "8a391b40b34b998b",
+      "kind": "string"
+    },
+    "home::button.096": {
+      "chunk": "home",
+      "source_hash": "99692cbe180cd6ba",
+      "kind": "string"
+    },
+    "home::button.097": {
+      "chunk": "home",
+      "source_hash": "6f4aea5879fcca3b",
+      "kind": "string"
+    },
+    "home::h2.098": {
+      "chunk": "home",
+      "source_hash": "1bce2750ae3d7009",
+      "kind": "string"
+    },
+    "home::p.099": {
+      "chunk": "home",
+      "source_hash": "5e5a593606119296",
+      "kind": "string"
+    },
+    "home::a.100": {
+      "chunk": "home",
+      "source_hash": "1b6b07d14e08df84",
+      "kind": "string"
+    },
+    "home::button.101": {
+      "chunk": "home",
+      "source_hash": "b0719dc1602efb05",
+      "kind": "string"
+    },
+    "home::button.102": {
+      "chunk": "home",
+      "source_hash": "fc53ad022db73439",
+      "kind": "string"
+    },
+    "home::h2.103": {
+      "chunk": "home",
+      "source_hash": "684fcddf935a101a",
+      "kind": "string"
+    },
+    "home::p.104": {
+      "chunk": "home",
+      "source_hash": "3690cf8ead437678",
+      "kind": "string"
+    },
+    "home::li.105": {
+      "chunk": "home",
+      "source_hash": "666508ceaedaede9",
+      "kind": "string"
+    },
+    "home::li.106": {
+      "chunk": "home",
+      "source_hash": "0bc6f96faf9fb06b",
+      "kind": "string"
+    },
+    "home::attr.aria_label.107": {
+      "chunk": "home",
+      "source_hash": "2457b0083ab4cb58",
+      "kind": "string"
+    },
+    "home::span.108": {
+      "chunk": "home",
+      "source_hash": "2457b0083ab4cb58",
+      "kind": "string"
+    },
+    "home::button.109": {
+      "chunk": "home",
+      "source_hash": "9662ee76bc867985",
+      "kind": "string"
+    },
+    "home::button.110": {
+      "chunk": "home",
+      "source_hash": "f80da4e8956d0255",
+      "kind": "string"
+    },
+    "home::button.111": {
+      "chunk": "home",
+      "source_hash": "0be0538a563c1fb4",
+      "kind": "string"
+    },
+    "home::button.112": {
+      "chunk": "home",
+      "source_hash": "e43124a9752b36ad",
+      "kind": "string"
+    },
+    "home::h2.113": {
+      "chunk": "home",
+      "source_hash": "d5b2a2c93f3fdbc4",
+      "kind": "string"
+    },
+    "home::p.114": {
+      "chunk": "home",
+      "source_hash": "dca0020dadade7a7",
+      "kind": "string"
+    },
+    "home::li.115": {
+      "chunk": "home",
+      "source_hash": "031d0a8b4abecf49",
+      "kind": "string"
+    },
+    "home::li.116": {
+      "chunk": "home",
+      "source_hash": "6d861f39993e0289",
+      "kind": "string"
+    },
+    "home::li.117": {
+      "chunk": "home",
+      "source_hash": "44bc7a78fab6cbcc",
+      "kind": "string"
+    },
+    "home::h2.118": {
+      "chunk": "home",
+      "source_hash": "e8e037ff47a4cfe7",
+      "kind": "string"
+    },
+    "home::p.119": {
+      "chunk": "home",
+      "source_hash": "5a843c69a9f5b6f4",
+      "kind": "string"
+    },
+    "home::a.120": {
+      "chunk": "home",
+      "source_hash": "61fd7b1c328a3df2",
+      "kind": "string"
+    },
+    "home::h3.121": {
+      "chunk": "home",
+      "source_hash": "46309e0cf4baad41",
+      "kind": "string"
+    },
+    "home::p.122": {
+      "chunk": "home",
+      "source_hash": "3f4a83e2e738d5ec",
+      "kind": "string"
+    },
+    "home::h3.123": {
+      "chunk": "home",
+      "source_hash": "d729b6ffc5bb7cf4",
+      "kind": "string"
+    },
+    "home::p.124": {
+      "chunk": "home",
+      "source_hash": "6a6c2c74889de44c",
+      "kind": "string"
+    },
+    "home::h3.125": {
+      "chunk": "home",
+      "source_hash": "240bca44150f4608",
+      "kind": "string"
+    },
+    "home::li.126": {
+      "chunk": "home",
+      "source_hash": "a3768482607545fb",
+      "kind": "string"
+    },
+    "home::li.127": {
+      "chunk": "home",
+      "source_hash": "bcb679f6cff1a719",
+      "kind": "string"
+    },
+    "home::li.128": {
+      "chunk": "home",
+      "source_hash": "bb8b5c228e5eb386",
+      "kind": "string"
+    },
+    "home::li.129": {
+      "chunk": "home",
+      "source_hash": "07dd0905ec65af6b",
+      "kind": "string"
+    },
+    "home::h3.130": {
+      "chunk": "home",
+      "source_hash": "f36c4cbdbc6017a0",
+      "kind": "string"
+    },
+    "home::li.131": {
+      "chunk": "home",
+      "source_hash": "6c87e4d7ac066dcc",
+      "kind": "string"
+    },
+    "home::li.132": {
+      "chunk": "home",
+      "source_hash": "ae732a366942ea82",
+      "kind": "string"
+    },
+    "home::li.133": {
+      "chunk": "home",
+      "source_hash": "4b1feb7f9ae4443a",
+      "kind": "string"
+    },
+    "home::h3.134": {
+      "chunk": "home",
+      "source_hash": "353b4257b49306d1",
+      "kind": "string"
+    },
+    "home::li.135": {
+      "chunk": "home",
+      "source_hash": "8bf89990831ebe93",
+      "kind": "string"
+    },
+    "home::li.136": {
+      "chunk": "home",
+      "source_hash": "7ec74522a93e35c3",
+      "kind": "string"
+    },
+    "home::li.137": {
+      "chunk": "home",
+      "source_hash": "09e0f7d9bbac4e2d",
+      "kind": "string"
+    },
+    "home::li.138": {
+      "chunk": "home",
+      "source_hash": "aa85a4bdb3df517f",
+      "kind": "string"
+    },
+    "home::h2.139": {
+      "chunk": "home",
+      "source_hash": "a7ceca1f3e73a1a8",
+      "kind": "string"
+    },
+    "home::h3.140": {
+      "chunk": "home",
+      "source_hash": "2f4051be3fd585f2",
+      "kind": "string"
+    },
+    "home::p.141": {
+      "chunk": "home",
+      "source_hash": "8eaaa753e735bfda",
+      "kind": "string"
+    },
+    "home::h3.142": {
+      "chunk": "home",
+      "source_hash": "596b9fc34be7d4b9",
+      "kind": "string"
+    },
+    "home::p.143": {
+      "chunk": "home",
+      "source_hash": "13cbd92041771847",
+      "kind": "string"
+    },
+    "home::h3.144": {
+      "chunk": "home",
+      "source_hash": "80316352bb03a54e",
+      "kind": "string"
+    },
+    "home::p.145": {
+      "chunk": "home",
+      "source_hash": "112f491ac5eec414",
+      "kind": "string"
+    },
+    "home::h3.146": {
+      "chunk": "home",
+      "source_hash": "2f0e9fe691a745e2",
+      "kind": "string"
+    },
+    "home::p.147": {
+      "chunk": "home",
+      "source_hash": "160d5e7ed976a675",
+      "kind": "string"
+    },
+    "home::h3.148": {
+      "chunk": "home",
+      "source_hash": "9fe8b68dc694ab4b",
+      "kind": "string"
+    },
+    "home::p.149": {
+      "chunk": "home",
+      "source_hash": "68e5320256d57759",
+      "kind": "string"
+    },
+    "home::h3.150": {
+      "chunk": "home",
+      "source_hash": "81d99d90acbdd07c",
+      "kind": "string"
+    },
+    "home::p.151": {
+      "chunk": "home",
+      "source_hash": "78032436da7853dc",
+      "kind": "string"
+    },
+    "home::summary.152": {
+      "chunk": "home",
+      "source_hash": "cc58700364f45c34",
+      "kind": "string"
+    },
+    "home::li.153": {
+      "chunk": "home",
+      "source_hash": "8be8e9ed70526426",
+      "kind": "string"
+    },
+    "home::li.154": {
+      "chunk": "home",
+      "source_hash": "68c416a1a5734ff7",
+      "kind": "string"
+    },
+    "home::li.155": {
+      "chunk": "home",
+      "source_hash": "eeb88106d7ffa2b5",
+      "kind": "string"
+    },
+    "home::li.156": {
+      "chunk": "home",
+      "source_hash": "8b9efd5dc16112ba",
+      "kind": "string"
+    },
+    "home::li.157": {
+      "chunk": "home",
+      "source_hash": "cf66cee425e67cdb",
+      "kind": "string"
+    },
+    "home::p.158": {
+      "chunk": "home",
+      "source_hash": "146d19f16a341904",
+      "kind": "string"
+    },
+    "home::h2.159": {
+      "chunk": "home",
+      "source_hash": "63301221e97e46d7",
+      "kind": "string"
+    },
+    "home::p.160": {
+      "chunk": "home",
+      "source_hash": "20ab366c47caf4af",
+      "kind": "string"
+    },
+    "home::h3.161": {
+      "chunk": "home",
+      "source_hash": "927af2adce7d9c0a",
+      "kind": "string"
+    },
+    "home::p.162": {
+      "chunk": "home",
+      "source_hash": "9858737ded405b01",
+      "kind": "string"
+    },
+    "home::a.163": {
+      "chunk": "home",
+      "source_hash": "d4c92d2808753935",
+      "kind": "string"
+    },
+    "home::h3.164": {
+      "chunk": "home",
+      "source_hash": "a8a948b8dd5601af",
+      "kind": "string"
+    },
+    "home::p.165": {
+      "chunk": "home",
+      "source_hash": "2196260feaddae3b",
+      "kind": "string"
+    },
+    "home::h3.166": {
+      "chunk": "home",
+      "source_hash": "4c16d401d499c272",
+      "kind": "string"
+    },
+    "home::p.167": {
+      "chunk": "home",
+      "source_hash": "b6ea74112034c22b",
+      "kind": "string"
+    },
+    "home::p.168": {
+      "chunk": "home",
+      "source_hash": "305622c358d2125d",
+      "kind": "string"
+    },
+    "home::a.169": {
+      "chunk": "home",
+      "source_hash": "e7b7e1f344863eaf",
+      "kind": "string"
+    },
+    "home::span.170": {
+      "chunk": "home",
+      "source_hash": "8eb18f362833e1dd",
+      "kind": "string"
+    },
+    "home::p.171": {
+      "chunk": "home",
+      "source_hash": "6bc199ce4d1c6723",
+      "kind": "string"
+    },
+    "home::p.172": {
+      "chunk": "home",
+      "source_hash": "95c0edb820637883",
+      "kind": "string"
+    },
+    "home::p.173": {
+      "chunk": "home",
+      "source_hash": "91f9461f03be5ea6",
+      "kind": "string"
+    },
+    "home::p.174": {
+      "chunk": "home",
+      "source_hash": "ceb0304921c5f9af",
+      "kind": "string"
+    }
+  }
+}

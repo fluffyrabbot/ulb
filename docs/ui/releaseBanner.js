@@ -62,7 +62,7 @@ function releaseNotesForLang(langAttr, version, system, releaseData) {
 
 export function renderRelease(doc, releaseData = release) {
   const system = releaseData.minimumSystemVersion.replace(/\.0$/, "");
-  const notes = releaseNotesForLang(doc.documentElement.lang, releaseData.version, system, releaseData);
+  const notes = releaseNotesForLang(doc?.documentElement?.lang, releaseData.version, system, releaseData);
   for (const link of doc.querySelectorAll("[data-release-link]")) {
     const address = releaseData[link.dataset.releaseLink];
     if (address) {

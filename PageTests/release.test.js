@@ -147,7 +147,12 @@ test("the page source loads only local assets and declares its production addres
   assert.match(markup, /<meta property="og:image:alt" content="[^"]+">/);
   assert.match(markup, /<meta name="twitter:card" content="summary_large_image">/);
   assert.match(markup, /<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon\.png">/);
-  const resources = markup.replace(/<link rel="canonical"[^>]+>/g, "");
+  const resources = markup
+    .replace(/<link rel="canonical"[^>]+>/g, "")
+    .replace(
+      /<link rel="alternate" hreflang="[^"]+" href="https:\/\/memorysynchub\.com\/universal-like-button\/(?:[a-z-]+\/)?">/g,
+      "",
+    );
   const loaded = [...resources.matchAll(/<(?:script|link|img|source|video|iframe)\b[^>]*\b(?:src|href)="([^"]+)"/g)].map((match) => match[1]);
   assert.ok(loaded.length >= 8);
   assert.ok(loaded.includes("demo.mp4"), "expected self-hosted demo.mp4 in page markup");
@@ -499,4 +504,43 @@ for (const engine of engines) {
       await page.close();
     });
   }
+
+  test(`Localized San Jose subsite pages render cleanly with zero 404s and working sample drops (${engine.name})`, { skip }, async () => {
+    const locales = [
+      { slug: "zh-hans", lang: "zh-Hans", allItems: "所有项目", placeholder: "搜索", checkoutRe: /即将开放/ },
+      { slug: "zh-hant", lang: "zh-Hant", allItems: "所有項目", placeholder: "搜尋", checkoutRe: /即將開放/ },
+      { slug: "es", lang: "es-419", allItems: "Todos los elementos", placeholder: "Buscar", checkoutRe: /Próximamente/ },
+      { slug: "vi", lang: "vi", allItems: "Tất cả mục", placeholder: "Tìm kiếm", checkoutRe: /Sắp mở bán/ },
+    ];
+    for (const loc of locales) {
+      const page = await browser.newPage({ viewport: { width: 320, height: 720 }, reducedMotion: "reduce" });
+      const problems = [];
+      page.on("pageerror", (error) => problems.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") problems.push(message.text());
+      });
+      page.on("response", (response) => {
+        if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`);
+      });
+
+      await navigate(page, `${releaseServer.origin}/${loc.slug}/index.html`);
+      assert.equal(await page.locator("html").getAttribute("lang"), loc.lang);
+      const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(scrollWidth <= 320, `/${loc.slug}/ overflows 320px viewport (${scrollWidth}px)`);
+      assert.equal((await page.locator("#history-title").textContent()).trim(), loc.allItems);
+      assert.equal(await page.locator("#history-search").getAttribute("placeholder"), loc.placeholder);
+      assert.match(await page.locator('[data-release-note="checkoutAddress"]').textContent(), loc.checkoutRe);
+
+      // Verify H1 fix: clicking the winter cat sample and saving to Love loads a real non-broken image thumbnail.
+      await page.locator('.sample[data-capture*="winter-cat.jpg"]').click();
+      await page.locator('#reaction-button button[data-reaction="heart"]').click();
+      const catThumb = page.locator('#history-items img[src*="winter-cat.jpg"]');
+      await catThumb.waitFor({ state: "visible" });
+      const loadedOk = await catThumb.evaluate((img) => img.complete && img.naturalWidth > 0);
+      assert.equal(loadedOk, true, `/${loc.slug}/ saved winter-cat.jpg thumbnail failed to load`);
+
+      assert.deepEqual(problems, [], `/${loc.slug}/ reported errors: ${problems.join("; ")}`);
+      await page.close();
+    }
+  });
 }

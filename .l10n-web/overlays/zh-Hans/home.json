@@ -1,0 +1,718 @@
+{
+  "home::a.001": {
+    "value": "跳到正文",
+    "source_hash": "fa9690a8ded3ca00"
+  },
+  "home::a.003": {
+    "value": "试一试",
+    "source_hash": "a4875ca77b10ba70"
+  },
+  "home::a.004": {
+    "value": "历史记录",
+    "source_hash": "de4ee62694da85c3"
+  },
+  "home::a.005": {
+    "value": "浏览器",
+    "source_hash": "5159b18a348d8c6c"
+  },
+  "home::a.006": {
+    "value": "自定义",
+    "source_hash": "48546feb99d6945c"
+  },
+  "home::a.007": {
+    "value": "Pro 版",
+    "source_hash": "5a6af04df9f87e37"
+  },
+  "home::a.008": {
+    "value": "隐私",
+    "source_hash": "3a1999b0b22f6d12"
+  },
+  "home::a.009": {
+    "value": "下载",
+    "source_hash": "2558d0c03473b599"
+  },
+  "home::a.017": {
+    "value": "在 Universal Like Button 中激活",
+    "source_hash": "1d45fdf028196b8b"
+  },
+  "home::a.022": {
+    "value": "<span data-icon=\"download\"></span>免费下载 Mac 版",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.100": {
+    "value": "在应用中打开",
+    "source_hash": "1b6b07d14e08df84"
+  },
+  "home::a.120": {
+    "value": "<span data-icon=\"key\"></span>获取 Pro ($19)",
+    "source_hash": "61fd7b1c328a3df2"
+  },
+  "home::a.163": {
+    "value": "<span data-icon=\"download\"></span>免费下载 Mac 版",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.169": {
+    "value": "<span data-icon=\"brand-chrome\"></span>添加到 Chrome",
+    "source_hash": "e7b7e1f344863eaf"
+  },
+  "home::attr.alt.024": {
+    "value": "Théophile-Alexandre Steinlen 1909 年的石版画：一只绿眼睛的虎斑猫懒洋洋地趴在粉色垫子上",
+    "source_hash": "3801ccb5738cd5e2"
+  },
+  "home::attr.alt.030": {
+    "value": "12 世纪的《鸟兽人物戏画》水墨画卷，画中青蛙们正为一只青蛙在相扑中摔倒兔子而欢呼",
+    "source_hash": "8792ea0b770789fd"
+  },
+  "home::attr.alt.054": {
+    "value": "五种反应各对应一个 Finder 文件夹",
+    "source_hash": "8d2127bc0074c071"
+  },
+  "home::attr.alt.055": {
+    "value": "帆船和另外两张图片保存在 Love 下",
+    "source_hash": "c5cffa1eb1bb39c8"
+  },
+  "home::attr.alt.056": {
+    "value": "Mac 应用的历史记录窗口，显示五个反应下的七条保存记录",
+    "source_hash": "6ecc7a2d485c1a53"
+  },
+  "home::attr.alt.091": {
+    "value": "葛饰北斋的木版画《神奈川冲浪里》（《大浪》）",
+    "source_hash": "de5679516cfd9020"
+  },
+  "home::attr.aria_label.002": {
+    "value": "页面分区",
+    "source_hash": "06f2e669eb81f8d9"
+  },
+  "home::attr.aria_label.010": {
+    "value": "反应按钮",
+    "source_hash": "b992b565154bc0fc"
+  },
+  "home::attr.aria_label.039": {
+    "value": "九秒无声演示：在 Mac 上把一张帆船图片拖到 Love 上",
+    "source_hash": "0641e3c0eaf5f1e3"
+  },
+  "home::attr.aria_label.043": {
+    "value": "35 秒带字幕的无声演示：演示悬浮按钮拖放至 Finder 文件、跨 X、GitHub、Reddit 等七个站点的归档、离线快速查看历史记录、Command-R 审阅整理，以及可选的 $19 Pro 搜索",
+    "source_hash": "fb3c870b9b4e8f40"
+  },
+  "home::attr.aria_label.051": {
+    "value": "存储文件夹",
+    "source_hash": "b9dc3d3d041535ef"
+  },
+  "home::attr.aria_label.059": {
+    "value": "历史记录窗口",
+    "source_hash": "fb4da1dceca0c1db"
+  },
+  "home::attr.aria_label.088": {
+    "value": "显示指针捕捉栏的浏览器窗口",
+    "source_hash": "a9b72021f113bd66"
+  },
+  "home::attr.aria_label.090": {
+    "value": "模拟页面目标",
+    "source_hash": "2a5ac58abaeb1f83"
+  },
+  "home::attr.aria_label.107": {
+    "value": "将反应显示为",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::button.018": {
+    "value": "复制许可证密钥",
+    "source_hash": "315578dea835b052"
+  },
+  "home::button.027": {
+    "value": "<span data-icon=\"share\"></span>把链接发送到 Mac",
+    "source_hash": "cbe69177f414580a"
+  },
+  "home::button.096": {
+    "value": "右键点击目标，或显示菜单",
+    "source_hash": "99692cbe180cd6ba"
+  },
+  "home::button.097": {
+    "value": "试用键盘捕捉 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
+    "source_hash": "6f4aea5879fcca3b"
+  },
+  "home::button.101": {
+    "value": "复制设置链接",
+    "source_hash": "b0719dc1602efb05"
+  },
+  "home::button.102": {
+    "value": "重置演示",
+    "source_hash": "fc53ad022db73439"
+  },
+  "home::button.109": {
+    "value": "表情符号",
+    "source_hash": "9662ee76bc867985"
+  },
+  "home::button.110": {
+    "value": "图标",
+    "source_hash": "f80da4e8956d0255"
+  },
+  "home::button.111": {
+    "value": "<span data-icon=\"plus\"></span>添加反应",
+    "source_hash": "0be0538a563c1fb4"
+  },
+  "home::button.112": {
+    "value": "<span data-icon=\"share\"></span>分享此按钮",
+    "source_hash": "e43124a9752b36ad"
+  },
+  "home::h1.020": {
+    "value": "让点赞属于你自己。<br>留住它们的来源。",
+    "source_hash": "44b2faaaf4178fde"
+  },
+  "home::h2.015": {
+    "value": "激活 Universal Like Button Pro",
+    "source_hash": "0187e4d18825579d"
+  },
+  "home::h2.028": {
+    "value": "什么都可以点赞",
+    "source_hash": "ada461288f0edf64"
+  },
+  "home::h2.046": {
+    "value": "你的点赞就是普通文件",
+    "source_hash": "66f533e0b6309118"
+  },
+  "home::h2.057": {
+    "value": "可搜索、可分组、可审阅的历史记录",
+    "source_hash": "aa67b247f7bed04e"
+  },
+  "home::h2.065": {
+    "value": "在七个站点保留你喜欢的内容",
+    "source_hash": "4073cf048e9762ec"
+  },
+  "home::h2.083": {
+    "value": "Safari 扩展和右键捕捉栏",
+    "source_hash": "5b54608b577652ea"
+  },
+  "home::h2.098": {
+    "value": "自定义：初始方案与反应编辑器",
+    "source_hash": "1bce2750ae3d7009"
+  },
+  "home::h2.103": {
+    "value": "属于你的反应",
+    "source_hash": "684fcddf935a101a"
+  },
+  "home::h2.113": {
+    "value": "本地 AI 与只读 MCP",
+    "source_hash": "d5b2a2c93f3fdbc4"
+  },
+  "home::h2.118": {
+    "value": "Mac 上免费，可选&nbsp;$19&nbsp;Pro",
+    "source_hash": "e8e037ff47a4cfe7"
+  },
+  "home::h2.139": {
+    "value": "隐私与权限",
+    "source_hash": "a7ceca1f3e73a1a8"
+  },
+  "home::h2.159": {
+    "value": "在你的 Mac 上开始使用",
+    "source_hash": "63301221e97e46d7"
+  },
+  "home::h3.037": {
+    "value": "从桌面到文件夹",
+    "source_hash": "eaf87c84f416772a"
+  },
+  "home::h3.041": {
+    "value": "完整产品演示",
+    "source_hash": "90202a92c758ac1e"
+  },
+  "home::h3.068": {
+    "value": "<span data-icon=\"bookmark\"></span>Bluesky 社交平台",
+    "source_hash": "9847326e02b9167d"
+  },
+  "home::h3.070": {
+    "value": "<span data-icon=\"thumb-up\"></span>Reddit 社区",
+    "source_hash": "4dcd2b22e1f121ce"
+  },
+  "home::h3.072": {
+    "value": "<span data-icon=\"pin\"></span>Pinterest 图片",
+    "source_hash": "ec42908f8170c9e8"
+  },
+  "home::h3.074": {
+    "value": "<span data-icon=\"movie\"></span>YouTube 视频",
+    "source_hash": "fe40a26a745a7ebf"
+  },
+  "home::h3.076": {
+    "value": "<span data-icon=\"brand-github\"></span>GitHub 代码托管",
+    "source_hash": "15fe5d17617b4c93"
+  },
+  "home::h3.078": {
+    "value": "<span data-icon=\"brand-discord\"></span>Discord 聊天",
+    "source_hash": "3911d509ad34d350"
+  },
+  "home::h3.094": {
+    "value": "企鹅抱团：连续体模型",
+    "source_hash": "58ffe65ec13648ed"
+  },
+  "home::h3.121": {
+    "value": "<span data-icon=\"circle-check\"></span>永久免费（开源）",
+    "source_hash": "46309e0cf4baad41"
+  },
+  "home::h3.123": {
+    "value": "<span data-icon=\"key\"></span>统一 Pro · $19 一次性买断（macOS 14+）",
+    "source_hash": "d729b6ffc5bb7cf4"
+  },
+  "home::h3.125": {
+    "value": "<span data-icon=\"scan\"></span>搜索与回忆",
+    "source_hash": "240bca44150f4608"
+  },
+  "home::h3.130": {
+    "value": "<span data-icon=\"markdown\"></span>资料库与保险库",
+    "source_hash": "f36c4cbdbc6017a0"
+  },
+  "home::h3.134": {
+    "value": "<span data-icon=\"world-search\"></span>自动化与 AI",
+    "source_hash": "353b4257b49306d1"
+  },
+  "home::h3.140": {
+    "value": "<span data-icon=\"cloud-off\"></span>你的文件，就在你的 Mac 上",
+    "source_hash": "2f4051be3fd585f2"
+  },
+  "home::h3.142": {
+    "value": "<span data-icon=\"lock\"></span>最少的 macOS 权限",
+    "source_hash": "596b9fc34be7d4b9"
+  },
+  "home::h3.144": {
+    "value": "<span data-icon=\"puzzle\"></span>七个指定站点，其他站点仅在允许后启用",
+    "source_hash": "80316352bb03a54e"
+  },
+  "home::h3.146": {
+    "value": "<span data-icon=\"trash\"></span>不会永久删除任何内容",
+    "source_hash": "2f0e9fe691a745e2"
+  },
+  "home::h3.148": {
+    "value": "<span data-icon=\"database-off\"></span>位于存储文件夹之外的可重建缓存",
+    "source_hash": "9fe8b68dc694ab4b"
+  },
+  "home::h3.150": {
+    "value": "<span data-icon=\"shield-check\"></span>可选择启用的联网与离线密钥",
+    "source_hash": "81d99d90acbdd07c"
+  },
+  "home::h3.161": {
+    "value": "安装应用",
+    "source_hash": "927af2adce7d9c0a"
+  },
+  "home::h3.164": {
+    "value": "完成第一次保存",
+    "source_hash": "a8a948b8dd5601af"
+  },
+  "home::h3.166": {
+    "value": "启用浏览器扩展",
+    "source_hash": "4c16d401d499c272"
+  },
+  "home::li.048": {
+    "value": "在 Finder 中把文件拖入某个反应文件夹，它就会出现在历史记录里。",
+    "source_hash": "a79f2b35e5e78c98"
+  },
+  "home::li.049": {
+    "value": "移动文件即可更改它的反应，重命名文件夹即可重命名该反应。",
+    "source_hash": "13643e83e0801585"
+  },
+  "home::li.050": {
+    "value": "链接在 macOS 上保存为 <code>.webloc</code>（在 Linux 和 Windows 上为 <code>.url</code>），文本保存为 <code>.txt</code>，图片则将来源元数据嵌入文件内部，这样云同步永远不会剥离它。",
+    "source_hash": "5fca879008d4e1c2"
+  },
+  "home::li.062": {
+    "value": "<strong>灵活视图：</strong>可按一次会话、天、周、月、站点或应用分组，也可切换为可排序的列表。",
+    "source_hash": "16d4f0f78aabd2f1"
+  },
+  "home::li.063": {
+    "value": "<strong>审阅模式：</strong>按 <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>，然后用 <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> 移动或复制，按 <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> 移到废纸篓，按 <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> 撤销。",
+    "source_hash": "b5745a4337401100"
+  },
+  "home::li.064": {
+    "value": "<strong>快速查看与搜索：</strong>按 <kbd class=\"shortcut\" data-keys=\"space\">Space</kbd> 预览，将项目拖入任意应用，或离线搜索标题、URL 和已保存的文本。",
+    "source_hash": "22dbaa5174cd5fbe"
+  },
+  "home::li.080": {
+    "value": "在站点取消反应会将其副本移到废纸篓，而归入你自己的按钮反应下的项目保持不变。",
+    "source_hash": "96a405e414c84e34"
+  },
+  "home::li.081": {
+    "value": "在“别处给出”下把一个站点拖到另一个站点上，可一起浏览，同时在磁盘上保留各自的文件夹。",
+    "source_hash": "fe7af1a277cb05fc"
+  },
+  "home::li.082": {
+    "value": "一个开关即可在所有地方关闭站点记录。统计看过的帖子默认关闭，且只统计每日数量。",
+    "source_hash": "67d9a2068178cb41"
+  },
+  "home::li.085": {
+    "value": "<strong>开箱即用支持七个站点：</strong>可选择允许<strong>所有站点</strong>访问，让指针栏在其他地方也能使用。Figma、Google Docs 和 Miro 等交互式编辑器默认跳过——按住 <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Option</kbd> 临时绕过一次，或点击<strong>在此站点隐藏</strong>。",
+    "source_hash": "9fbeb0bc0fd71b3a"
+  },
+  "home::li.086": {
+    "value": "<strong>智能目标：</strong>带链接的照片提供<strong>图片</strong>或<strong>链接</strong>，arXiv 提供<strong>论文</strong>或 <strong>PDF</strong>，Hacker News 细分为<strong>文章</strong>、<strong>讨论</strong>和<strong>评论</strong>，代码则保存为 Markdown。",
+    "source_hash": "928c49897be3944c"
+  },
+  "home::li.087": {
+    "value": "<strong>随处键盘捕捉：</strong>在任意标签页（包括 PDF）按 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>，用 <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> 切换目标，用 <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> 保存。",
+    "source_hash": "55c7abe8fe0ba180"
+  },
+  "home::li.105": {
+    "value": "在 Mac 应用中，你还可以添加自定义图案，并拖动反应调整顺序。",
+    "source_hash": "666508ceaedaede9"
+  },
+  "home::li.106": {
+    "value": "剪贴板快捷键 <kbd class=\"shortcut\" data-keys=\"ctrl+opt+cmd+l\">Control-Option-Command-L</kbd> 会保存到你的第一个反应。",
+    "source_hash": "0bc6f96faf9fb06b"
+  },
+  "home::li.115": {
+    "value": "<span data-icon=\"terminal\"></span> 五个只读工具（<code>reactions</code>、<code>sessions</code>、<code>items</code>、<code>item</code>、<code>related</code>）、<code>ulb://</code> 资源，以及三个综合提示。",
+    "source_hash": "031d0a8b4abecf49"
+  },
+  "home::li.116": {
+    "value": "保存的网页文本会标记为不受信任的数据，读取时绝不会下载已被云端移除的文件。",
+    "source_hash": "6d861f39993e0289"
+  },
+  "home::li.117": {
+    "value": "在你的 Mac 上本地运行（或在 Linux 和 Windows 上通过 <code>like-button-host serve-mcp</code> 运行）。授予访问权限前，请查看所连接助手的隐私政策。",
+    "source_hash": "44bc7a78fab6cbcc"
+  },
+  "home::li.126": {
+    "value": "用于图片和 PDF 的设备端 Apple Vision OCR",
+    "source_hash": "a3768482607545fb"
+  },
+  "home::li.127": {
+    "value": "本地语义搜索与相关项目",
+    "source_hash": "bcb679f6cff1a719"
+  },
+  "home::li.128": {
+    "value": "视觉搜索（颜色、场景、尺寸）与近似重复项解析",
+    "source_hash": "bb8b5c228e5eb386"
+  },
+  "home::li.129": {
+    "value": "设备端音频、视频和 YouTube 转写",
+    "source_hash": "07dd0905ec65af6b"
+  },
+  "home::li.131": {
+    "value": "Obsidian 与 Markdown 库桥接（<code>export-markdown</code>）及离线 <code>.md</code> 快照",
+    "source_hash": "6c87e4d7ac066dcc"
+  },
+  "home::li.132": {
+    "value": "Backlog Rescue（Scroll Rescue HUD + GitHub Stars 与 Bluesky Likes 同步）",
+    "source_hash": "ae732a366942ea82"
+  },
+  "home::li.133": {
+    "value": "商品比较、价格历史与归档整理（链接与 Wayback 检查）",
+    "source_hash": "4b1feb7f9ae4443a"
+  },
+  "home::li.135": {
+    "value": "可选择启用的可读链接与 GitHub README 索引（默认关闭）",
+    "source_hash": "8bf89990831ebe93"
+  },
+  "home::li.136": {
+    "value": "自动归类规则与每周/每月摘要",
+    "source_hash": "7ec74522a93e35c3"
+  },
+  "home::li.137": {
+    "value": "限定范围的 MCP 上下文包与 localhost HTTP MCP",
+    "source_hash": "09e0f7d9bbac4e2d"
+  },
+  "home::li.138": {
+    "value": "向你的归档提问（<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>），可使用本地或经选择启用的远程 LLM",
+    "source_hash": "aa85a4bdb3df517f"
+  },
+  "home::li.153": {
+    "value": "<strong>扩展权限（<code>alarms</code>、<code>storage</code>、<code>nativeMessaging</code>、<code>contextMenus</code>、<code>scripting</code>）：</strong> <code>nativeMessaging</code> 直接与你电脑上的本地应用或 <code>like-button-host</code> 通信——不存在开发者服务器。<code>contextMenus</code> 添加右键<em>用反应保存</em>菜单，<code>scripting</code> 只在你主动调用时按需注入捕捉辅助脚本。<code>alarms</code> 会刷新批量统计的每日帖子数（启用时）、重试断开的宿主连接、每分钟重发离线期间保存的反应直至记录成功，并仅在开发者安装中检查未打包的 <code>manifest.json</code> 更新。<code>storage</code> 同步本地应用的开关，保留最多 500 条待处理反应、最长一周的离线重试队列（不包括签名过的 Discord 附件地址），并存储仅限会话的易失性帖子曝光 FNV-1a 摘要，每天最多 10,000 个键——绝不保存明文浏览 URL。",
+    "source_hash": "8be8e9ed70526426"
+  },
+  "home::li.154": {
+    "value": "<strong>站点检查与可选开关：</strong>在启用反应记录的站点上，扩展会检查帖子和可读的反应按钮是否存在，并只在 <code>site-checks.json</code> 中记录日历日期（绝不记录页面地址），连续三天没有可用按钮时会发出警告。统计看过的帖子默认关闭（且从不在 Discord 上运行）。记录副本来源默认关闭，会排除 Discord 私信，并且只发送页面的地址、标题和时间——绝不发送你复制的内容。",
+    "source_hash": "68c416a1a5734ff7"
+  },
+  "home::li.155": {
+    "value": "<strong>浏览器范围与离线重试：</strong>静态内容脚本在七个指定站点上运行（外加 X 的聚合嵌入服务 <code>cdn.syndication.twimg.com</code>，用于流式视频 URL），并在扩展更新时刷新这些站点上已打开的标签页。按需捕捉使用 <code>activeTab</code>，在你选择反应之前只读取指针下或选中的目标。清单文件声明 <code>\"incognito\": \"not_allowed\"</code>。使用内置 Safari 扩展保存时请保持 Mac 应用打开。0.1.132 或更高版本的浏览器扩展可以在应用无法连接时在浏览器中排队一个反应，并重试最长一周。",
+    "source_hash": "eeb88106d7ffa2b5"
+  },
+  "home::li.156": {
+    "value": "<strong>钥匙串密钥、Webhook 与回填：</strong>正式版本会自动检查签名的 Sparkle 更新源（可在 设置 → 通用 → 自动 中开关），不会发送历史或用户数据。可选的 Discord 频道/线程 Webhook URL 和可选的 Pro Backlog Rescue API 令牌（GitHub Stars、Bluesky Likes）严格存放在你的 macOS 登录钥匙串中——绝不出现在存储文件夹、<code>settings.json</code>、<code>export</code> 或 <code>serve-mcp</code> 中。主动发送或拖放已绑定反应时，发往 Discord 的上传会从 PNG/JPEG 图片中剥离嵌入的 ULB 元数据，然后直接发送至 <code>discord.com</code>。需 Pro 授权的 Scroll Rescue 仅在已授权且你在点赞、书签或已保存页面滚动并明确启动时运行。",
+    "source_hash": "8b9efd5dc16112ba"
+  },
+  "home::li.157": {
+    "value": "<strong>本地 AI、索引与可选的 Pro 购买：</strong>本地 Apple Vision OCR 和语音识别均在设备上运行。可重建的搜索缓存存放在 macOS 缓存目录中，位于你的存储文件夹之外。可选择启用的可读链接与 GitHub README 索引（默认关闭）、手动 Wayback Machine 查询、手动价格刷新、手动链接检查和手动账号回填仅使用 HTTPS 重定向并屏蔽私有网络地址，且完全不进行后台轮询。限定范围的 MCP 上下文包、按客户端区分的 bearer 令牌哈希以及本地只追加的读取审计日志严格保存在你 Mac 的 Application Support 中（仅限于你的用户账号，绝不传输）。可选的常驻 Streamable HTTP MCP 服务器默认关闭，严格绑定到 <code>127.0.0.1</code>，拒绝外部 <code>Origin</code>/<code>Host</code> 请求头并要求 bearer 令牌。向你的归档提问（<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>）会将本地 Ollama/LM Studio 端点限制为回环地址（<code>127.0.0.1</code> / <code>localhost</code>），除非你明确选择启用远程 LLM 主机。可选的 $19 Pro 购买由 Polar 处理，密钥通过 <code>licenses@memorysynchub.com</code> 邮件发放；激活时 100% 离线验证 Ed25519 密钥，绝不会调用许可证服务器。",
+    "source_hash": "cf66cee425e67cdb"
+  },
+  "home::meta.description": {
+    "value": "拥有一份属于你自己的点赞历史。把你喜欢的照片、链接、引语和帖子保存在你选择的反应下——它们是普通的 Finder 文件，来源和日期完好保留。适用于搭载 macOS 14 或更高版本的 Apple 芯片 Mac，免费使用。",
+    "source_hash": "e62333603ca40c2f"
+  },
+  "home::meta.og_description": {
+    "value": "在 Mac 上拥有你的点赞：把你喜欢的照片、链接、引语和帖子保存在你选择的反应下——它们是带有来源和日期信息的普通 Finder 文件，没有专有数据库，也无需账号。",
+    "source_hash": "58b5cda57be7dc3b"
+  },
+  "home::meta.og_image_alt": {
+    "value": "在 macOS 上把一张帆船图片拖到悬浮的 Universal Like Button 反应栏上",
+    "source_hash": "b45c488022a548ab"
+  },
+  "home::meta.og_title": {
+    "value": "Universal Like Button",
+    "source_hash": "2d35120c104f152b"
+  },
+  "home::meta.title": {
+    "value": "Universal Like Button — 拥有你的点赞，保存在 Mac 的 Finder 中",
+    "source_hash": "da1621a2e19775a2"
+  },
+  "home::p.011": {
+    "value": "别人与你分享的点赞按钮",
+    "source_hash": "d31ed9b4ba66d0c0"
+  },
+  "home::p.012": {
+    "value": "<a class=\"secondary-action\" id=\"shared-set-application\">在应用中打开</a>",
+    "source_hash": "58ac2df793816268"
+  },
+  "home::p.013": {
+    "value": "如果这台电脑装有 Universal Like Button，它就会打开并以此按钮作为起点，在你于其中确认之前不会做任何更改。如果尚未安装，你可以<a href=\"#install\">选择你自己的按钮</a>。你的浏览器仅凭地址绘制了这一页面：# 后面的部分不会发送到本站。",
+    "source_hash": "fab2d3fc26a1dfe4"
+  },
+  "home::p.014": {
+    "value": "离线 Pro 许可证激活",
+    "source_hash": "6125313fca6ccee1"
+  },
+  "home::p.016": {
+    "value": "在你的 Mac 上直接在 Universal Like Button 中打开此密钥，或复制它，粘贴到 设置 → 通用 → 许可证 中。",
+    "source_hash": "8a6765f2c26853b4"
+  },
+  "home::p.019": {
+    "value": "你的浏览器仅凭地址读取了此密钥：# 后面的部分绝不会发送到本站。Universal Like Button 会 100% 离线验证它，并在激活前请求你确认。还需要先安装应用？<a href=\"#install\">下载适用于 macOS 的 Universal Like Button</a>。",
+    "source_hash": "7bc72422f5280043"
+  },
+  "home::p.021": {
+    "value": "把你给出反应的照片、链接、引语和帖子保存在对应反应下——它们是普通的 Finder 文件，保留原始来源、日期和副本内容。",
+    "source_hash": "88c468082bddf94e"
+  },
+  "home::p.023": {
+    "value": "<strong>Apple 芯片</strong> · 按反应标记 · 附带来源与日期 · 无需账号",
+    "source_hash": "86b68d723ad74263"
+  },
+  "home::p.025": {
+    "value": "<span data-icon=\"hand-move\"></span><span>在这里试试。把 Steinlen 1909 年的猫拖到某个反应上，看看它保留的 Finder 文件和来源——也可以点一下它再选择一个反应。</span>",
+    "source_hash": "86e6b544690f3551"
+  },
+  "home::p.026": {
+    "value": "<span data-icon=\"device-mobile\"></span>在 iPhone 上？把这个链接发送到你的 Mac",
+    "source_hash": "5c6fb9de210de662"
+  },
+  "home::p.029": {
+    "value": "把图片、链接、引语或文件拖到悬浮按钮上，看它带着完整来源落进 Finder。这里的一切只保留在本页面的内存中。",
+    "source_hash": "a6665f9bbeba3fd1"
+  },
+  "home::p.040": {
+    "value": "Mac 实机录屏：把帆船拖到 Love 上，它就会直接落入 Finder。",
+    "source_hash": "727b49e2869b3a16"
+  },
+  "home::p.044": {
+    "value": "你的浏览器无法内嵌播放 MP4 视频。<a href=\"demo.mp4\">下载演示视频（MP4）</a>。",
+    "source_hash": "43f7e60401aaf00e"
+  },
+  "home::p.045": {
+    "value": "桌面拖放、七站点归档、快速查看、审阅模式和搜索。",
+    "source_hash": "4bf4a2db35a0b05c"
+  },
+  "home::p.047": {
+    "value": "所有内容都保存到 <code>~/Universal Like Button</code>（或你选择的任意文件夹），每个反应一个文件夹——来源页面、应用和保存日期都直接保留在各自文件上。没有专有数据库，无需账号，也没有锁定。",
+    "source_hash": "fea6a48785cad8cc"
+  },
+  "home::p.058": {
+    "value": "点击悬浮按钮上的任意反应即可在那里打开历史记录。可按反应、类型或站点筛选。",
+    "source_hash": "53662b871ed7639b"
+  },
+  "home::p.060": {
+    "value": "<strong id=\"history-title\">所有项目</strong> <span id=\"history-count\"></span>",
+    "source_hash": "3f122e6cc223ec91"
+  },
+  "home::p.066": {
+    "value": "连接内置的 Safari 或 Chromium 扩展，让七个站点上的点赞和保存内容落入 <code>~/Universal Like Button</code>——在帖子消失之前就保留本地副本。",
+    "source_hash": "0374b8e57d309b87"
+  },
+  "home::p.067": {
+    "value": "点赞（心形或 <kbd class=\"shortcut\" data-keys=\"l\">L</kbd>）和书签（<kbd class=\"shortcut\" data-keys=\"b\">B</kbd>）。保存全尺寸图片、最大 250 MB 的 MP4 视频或帖子文本。",
+    "source_hash": "0f9fa448be7c6b78"
+  },
+  "home::p.069": {
+    "value": "支持 53 种语言的点赞和已保存帖子。保存全尺寸图片或帖子文本。",
+    "source_hash": "a8ad26fa2bd189c7"
+  },
+  "home::p.071": {
+    "value": "赞成票和保存内容。保存图片、帖子文本或链接。",
+    "source_hash": "19272bec470b25db"
+  },
+  "home::p.073": {
+    "value": "已保存的图钉（英文界面）。保存图钉图片。",
+    "source_hash": "46bb9b524a84ab94"
+  },
+  "home::p.075": {
+    "value": "点赞的视频和 Shorts。保存带标题和 URL 的链接。",
+    "source_hash": "a29e9c53691f4bb2"
+  },
+  "home::p.077": {
+    "value": "标星仓库。保存带标题和描述的链接。",
+    "source_hash": "a08c19dd0e90bf60"
+  },
+  "home::p.079": {
+    "value": "在 <code>discord.com</code> 上右键点击消息、媒体或嵌入内容，获取文字记录和本地附件副本。可选的 🔖 记录默认跳过私信。",
+    "source_hash": "9d6ac77f25306932"
+  },
+  "home::p.084": {
+    "value": "在 Safari 设置中启用内置的 Safari 扩展，或添加 Chromium 扩展。右键点击任何内容——或按 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>——即可直接从指针处保存。",
+    "source_hash": "acb73989f04d96f3"
+  },
+  "home::p.092": {
+    "value": "MDN · CSS 文本换行",
+    "source_hash": "b4b0f3e64773195a"
+  },
+  "home::p.093": {
+    "value": "arXiv:2305.07324 · Samuel J. Harris、N. R. McDonald 著",
+    "source_hash": "222ed98db6231b53"
+  },
+  "home::p.095": {
+    "value": "无论初始形状如何，寒风中的企鹅群最终都会演变成类似蛋形的稳定形状。",
+    "source_hash": "8a391b40b34b998b"
+  },
+  "home::p.099": {
+    "value": "选择一个预设即可更新实时按钮、Finder 文件夹和历史记录，然后最多可自定义九个反应。",
+    "source_hash": "5e5a593606119296"
+  },
+  "home::p.104": {
+    "value": "最多保留九个反应，可使用表情符号或带色的 Tabler 图标。在此处的编辑会实时更新按钮、文件夹和历史记录。",
+    "source_hash": "3690cf8ead437678"
+  },
+  "home::p.114": {
+    "value": "通过内置的 <code>serve-mcp</code> 连接 Claude Desktop、Claude Code、Cursor 或本地脚本——直接来自你的 Finder 文件夹，免费且只读。",
+    "source_hash": "dca0020dadade7a7"
+  },
+  "home::p.119": {
+    "value": "一个个人离线密钥即可在你使用的每台 Mac 上解锁全部 11 个 Pro 工具——无需订阅、账号或许可证服务器。",
+    "source_hash": "5a843c69a9f5b6f4"
+  },
+  "home::p.122": {
+    "value": "悬浮按钮、Finder 文件夹、七站点归档、Safari 扩展、历史记录、审阅（<kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>）、书签导入、JSONL <code>export</code> 和本地 <code>serve-mcp</code>。在 Linux 和 Windows 上可从源码构建 <code>like-button-host</code>。",
+    "source_hash": "3f4a83e2e738d5ec"
+  },
+  "home::p.124": {
+    "value": "解锁官方 Mac 应用内的全部 11 个本地强力工具。一切都在你的 Mac 上运行；可选的链接索引和远程 LLM 默认关闭。",
+    "source_hash": "6a6c2c74889de44c"
+  },
+  "home::p.141": {
+    "value": "一切都存放在 <code>~/Universal Like Button</code> 或你选择的任意文件夹中。应用会获取你保存的媒体、在 GitHub 检查签名更新（可在设置中开关），并且只在你触发已配置的 Webhook 时才向 Discord 发送内容。",
+    "source_hash": "8eaaa753e735bfda"
+  },
+  "home::p.143": {
+    "value": "保存不需要辅助功能、屏幕录制或受保护文件夹的访问权限。只有在你启用设备端转写时才会请求语音识别权限。",
+    "source_hash": "13cbd92041771847"
+  },
+  "home::p.145": {
+    "value": "内容脚本在 X、YouTube、Reddit、GitHub、Bluesky、Pinterest 和 Discord 上运行。只有当你启用<strong>所有站点</strong>（切换关闭即撤销该主机权限）或按下 <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> 时，才会读取其他站点。无痕窗口中不会运行任何内容。",
+    "source_hash": "112f491ac5eec414"
+  },
+  "home::p.147": {
+    "value": "移除项目或反应会把它移到废纸篓，按 <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> 可将其放回。写入采用暂存方式，绝不会覆盖其他文件。",
+    "source_hash": "160d5e7ed976a675"
+  },
+  "home::p.149": {
+    "value": "Pro 的搜索索引位于 macOS 缓存目录中——在你的存储文件夹之外，让 iCloud 同步保持干净——并且可以随时删除重建。Vision OCR 和语音识别均在设备上运行。",
+    "source_hash": "68e5320256d57759"
+  },
+  "home::p.151": {
+    "value": "链接和 README 索引、账号回填、Wayback 查询、价格刷新和链接审计绝不会在后台轮询。可选的 Pro 购买通过 Polar 处理，密钥从 <code>licenses@memorysynchub.com</code> 发放；密钥 100% 离线验证。",
+    "source_hash": "78032436da7853dc"
+  },
+  "home::p.158": {
+    "value": "本演示会将更改保留在内存中，直到你离开。网站使用无 Cookie 的 Cloudflare Web Analytics 获取汇总流量和性能指标。Mac 应用没有任何分析统计。",
+    "source_hash": "146d19f16a341904"
+  },
+  "home::p.160": {
+    "value": "适用于运行 macOS 14 或更高版本的 Apple 芯片 Mac，免费使用。悬浮按钮可独立工作——浏览器扩展是可选的。",
+    "source_hash": "20ab366c47caf4af"
+  },
+  "home::p.162": {
+    "value": "下载签名的磁盘映像并把 Universal Like Button 拖到应用程序文件夹，或使用下方的 Homebrew 安装。",
+    "source_hash": "9858737ded405b01"
+  },
+  "home::p.165": {
+    "value": "把一张图片拖到悬浮按钮上，然后放到 Love 上。在 Finder 中打开 <code>~/Universal Like Button/Love</code>，就能立刻看到那个普通文件。",
+    "source_hash": "2196260feaddae3b"
+  },
+  "home::p.167": {
+    "value": "<strong>Safari（内置）：</strong>打开 Safari → 设置 → 扩展，启用 Universal Like Button，并允许你选择的站点。保存时请保持 Mac 应用打开。",
+    "source_hash": "b6ea74112034c22b"
+  },
+  "home::p.168": {
+    "value": "Chromium 浏览器",
+    "source_hash": "305622c358d2125d"
+  },
+  "home::p.171": {
+    "value": "<a href=\"https://github.com/fluffyrabbot/ulb/releases/latest\">从 GitHub Releases 获取 Mac 磁盘映像</a>",
+    "source_hash": "6bc199ce4d1c6723"
+  },
+  "home::p.172": {
+    "value": "在 Linux 和 Windows 上，浏览器扩展及其本机宿主（<code>like-button-host</code>）可从源码构建，并保存到主目录中的 <code>Universal Like Button</code>，你的文件管理器就是历史记录。这些平台上目前还没有桌面窗口。",
+    "source_hash": "95c0edb820637883"
+  },
+  "home::p.173": {
+    "value": "Universal Like Button <span data-release-text=\"version\"></span> · 由 <a href=\"https://memorysynchub.com/\">Memory Sync Hub LLC</a> 发布（<a href=\"https://memorysynchub.com/privacy\">隐私</a> · <a href=\"https://memorysynchub.com/terms\">条款</a> · <a href=\"https://memorysynchub.com/support\">支持</a> · <a href=\"https://memorysynchub.com/refund-policy\">退款政策</a>）",
+    "source_hash": "91f9461f03be5ea6"
+  },
+  "home::p.174": {
+    "value": "图标来自 <a href=\"https://tabler.io/icons\">Tabler</a>，动物图片来自 <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a>（MIT）。示例艺术作品来自芝加哥艺术博物馆（CC0）、NASA 和 Wikimedia Commons（公有领域）。<a data-release-link=\"sourceAddress\" hidden>源码</a>",
+    "source_hash": "ceb0304921c5f9af"
+  },
+  "home::span.031": {
+    "value": "一张图片",
+    "source_hash": "4a0d955e61519634"
+  },
+  "home::span.032": {
+    "value": "一个链接",
+    "source_hash": "cded78f09023ec5d"
+  },
+  "home::span.033": {
+    "value": "418 我是茶壶——返回的实体正文可能又矮又胖。",
+    "source_hash": "7f5ac986b3aec976"
+  },
+  "home::span.034": {
+    "value": "一段文本",
+    "source_hash": "7b8a77b2fe0611a0"
+  },
+  "home::span.035": {
+    "value": "<span data-icon=\"file\"></span>布朗黄油曲奇.pdf",
+    "source_hash": "e8b6db38dbe78be8"
+  },
+  "home::span.036": {
+    "value": "一个文件",
+    "source_hash": "1950cebd5ff35e18"
+  },
+  "home::span.038": {
+    "value": "0:09 · 无声",
+    "source_hash": "38186f18745a9e15"
+  },
+  "home::span.042": {
+    "value": "0:35 · 带字幕",
+    "source_hash": "a3f4e67fa41e01d3"
+  },
+  "home::span.052": {
+    "value": "<span data-icon=\"folder\"></span>Universal Like Button",
+    "source_hash": "ba49e31a3df9c9ce"
+  },
+  "home::span.061": {
+    "value": "搜索历史记录",
+    "source_hash": "80ff0e890c9451df"
+  },
+  "home::span.089": {
+    "value": "artic.edu/artworks/24645（芝加哥艺术博物馆藏品）",
+    "source_hash": "beb70c9bca9c34d2"
+  },
+  "home::span.108": {
+    "value": "将反应显示为",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::span.170": {
+    "value": "Homebrew 安装",
+    "source_hash": "8eb18f362833e1dd"
+  },
+  "home::summary.053": {
+    "value": "查看真实的 Finder 文件夹和历史记录窗口",
+    "source_hash": "75c7fca81c72b022"
+  },
+  "home::summary.152": {
+    "value": "技术与权限详情",
+    "source_hash": "cc58700364f45c34"
+  }
+}

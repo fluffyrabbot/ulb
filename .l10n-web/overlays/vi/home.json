@@ -1,0 +1,718 @@
+{
+  "home::a.001": {
+    "value": "Chuyển đến nội dung",
+    "source_hash": "fa9690a8ded3ca00"
+  },
+  "home::a.003": {
+    "value": "Dùng thử",
+    "source_hash": "a4875ca77b10ba70"
+  },
+  "home::a.004": {
+    "value": "Lịch sử",
+    "source_hash": "de4ee62694da85c3"
+  },
+  "home::a.005": {
+    "value": "Trình duyệt",
+    "source_hash": "5159b18a348d8c6c"
+  },
+  "home::a.006": {
+    "value": "Tùy chỉnh",
+    "source_hash": "48546feb99d6945c"
+  },
+  "home::a.007": {
+    "value": "Pro",
+    "source_hash": "5a6af04df9f87e37"
+  },
+  "home::a.008": {
+    "value": "Quyền riêng tư",
+    "source_hash": "3a1999b0b22f6d12"
+  },
+  "home::a.009": {
+    "value": "Tải xuống",
+    "source_hash": "2558d0c03473b599"
+  },
+  "home::a.017": {
+    "value": "Kích hoạt trong Universal Like Button",
+    "source_hash": "1d45fdf028196b8b"
+  },
+  "home::a.022": {
+    "value": "<span data-icon=\"download\"></span>Tải miễn phí cho Mac",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.100": {
+    "value": "Mở trong ứng dụng",
+    "source_hash": "1b6b07d14e08df84"
+  },
+  "home::a.120": {
+    "value": "<span data-icon=\"key\"></span>Mua Pro ($19)",
+    "source_hash": "61fd7b1c328a3df2"
+  },
+  "home::a.163": {
+    "value": "<span data-icon=\"download\"></span>Tải miễn phí cho Mac",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.169": {
+    "value": "<span data-icon=\"brand-chrome\"></span>Thêm vào Chrome",
+    "source_hash": "e7b7e1f344863eaf"
+  },
+  "home::attr.alt.024": {
+    "value": "Bức thạch bản năm 1909 của Théophile-Alexandre Steinlen vẽ chú mèo mướp mắt xanh đang nằm thư giãn trên đệm hồng",
+    "source_hash": "3801ccb5738cd5e2"
+  },
+  "home::attr.alt.030": {
+    "value": "Cuộn tranh mực Chōjū-giga thế kỷ 12 mô tả những chú ếch cổ vũ khi một chú ếch vật ngã một chú thỏ trong môn sumo",
+    "source_hash": "8792ea0b770789fd"
+  },
+  "home::attr.alt.054": {
+    "value": "Một thư mục Finder cho mỗi phản ứng trong năm phản ứng",
+    "source_hash": "8d2127bc0074c071"
+  },
+  "home::attr.alt.055": {
+    "value": "Thuyền buồm và hai ảnh nữa được lưu dưới Love",
+    "source_hash": "c5cffa1eb1bb39c8"
+  },
+  "home::attr.alt.056": {
+    "value": "Cửa sổ Lịch sử của ứng dụng Mac hiển thị bảy mục đã lưu thuộc năm phản ứng",
+    "source_hash": "6ecc7a2d485c1a53"
+  },
+  "home::attr.alt.091": {
+    "value": "Bản in gỗ mộc của Katsushika Hokusai mang tên Dưới con sóng ngoài khơi Kanagawa (Sóng lớn)",
+    "source_hash": "de5679516cfd9020"
+  },
+  "home::attr.aria_label.002": {
+    "value": "Các mục",
+    "source_hash": "06f2e669eb81f8d9"
+  },
+  "home::attr.aria_label.010": {
+    "value": "Nút phản ứng",
+    "source_hash": "b992b565154bc0fc"
+  },
+  "home::attr.aria_label.039": {
+    "value": "Đoạn minh họa im lặng dài chín giây khi kéo ảnh thuyền buồm vào Love trên Mac",
+    "source_hash": "0641e3c0eaf5f1e3"
+  },
+  "home::attr.aria_label.043": {
+    "value": "Đoạn hướng dẫn im lặng có phụ đề dài 35 giây bao gồm kéo thả nút nổi vào tệp Finder, lưu trữ bảy trang web trên X, GitHub, Reddit và hơn nữa, Lịch sử Quick Look ngoại tuyến, phân loại Xem lại bằng Command-R và tìm kiếm Pro $19 tùy chọn",
+    "source_hash": "fb3c870b9b4e8f40"
+  },
+  "home::attr.aria_label.051": {
+    "value": "Kho lưu",
+    "source_hash": "b9dc3d3d041535ef"
+  },
+  "home::attr.aria_label.059": {
+    "value": "Cửa sổ lịch sử",
+    "source_hash": "fb4da1dceca0c1db"
+  },
+  "home::attr.aria_label.088": {
+    "value": "Cửa sổ trình duyệt hiển thị thanh thu thập tại con trỏ",
+    "source_hash": "a9b72021f113bd66"
+  },
+  "home::attr.aria_label.090": {
+    "value": "Mục tiêu trang được mô phỏng",
+    "source_hash": "2a5ac58abaeb1f83"
+  },
+  "home::attr.aria_label.107": {
+    "value": "Hiển thị phản ứng dưới dạng",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::button.018": {
+    "value": "Sao chép khóa giấy phép",
+    "source_hash": "315578dea835b052"
+  },
+  "home::button.027": {
+    "value": "<span data-icon=\"share\"></span>Gửi liên kết đến Mac",
+    "source_hash": "cbe69177f414580a"
+  },
+  "home::button.096": {
+    "value": "Nhấp chuột phải vào mục tiêu, hoặc hiện menu",
+    "source_hash": "99692cbe180cd6ba"
+  },
+  "home::button.097": {
+    "value": "Thử thu thập bằng bàn phím <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
+    "source_hash": "6f4aea5879fcca3b"
+  },
+  "home::button.101": {
+    "value": "Sao chép liên kết thiết lập",
+    "source_hash": "b0719dc1602efb05"
+  },
+  "home::button.102": {
+    "value": "Đặt lại bản minh họa",
+    "source_hash": "fc53ad022db73439"
+  },
+  "home::button.109": {
+    "value": "Emoji",
+    "source_hash": "9662ee76bc867985"
+  },
+  "home::button.110": {
+    "value": "Biểu tượng",
+    "source_hash": "f80da4e8956d0255"
+  },
+  "home::button.111": {
+    "value": "<span data-icon=\"plus\"></span>Thêm phản ứng",
+    "source_hash": "0be0538a563c1fb4"
+  },
+  "home::button.112": {
+    "value": "<span data-icon=\"share\"></span>Chia sẻ nút này",
+    "source_hash": "e43124a9752b36ad"
+  },
+  "home::h1.020": {
+    "value": "Sở hữu lượt thích của bạn.<br>Giữ nguyên nguồn gốc.",
+    "source_hash": "44b2faaaf4178fde"
+  },
+  "home::h2.015": {
+    "value": "Kích hoạt Universal Like Button Pro",
+    "source_hash": "0187e4d18825579d"
+  },
+  "home::h2.028": {
+    "value": "Mọi thứ đều có thể được thích",
+    "source_hash": "ada461288f0edf64"
+  },
+  "home::h2.046": {
+    "value": "Lượt thích của bạn là những tệp thông thường",
+    "source_hash": "66f533e0b6309118"
+  },
+  "home::h2.057": {
+    "value": "Lịch sử có thể tìm kiếm, nhóm và xem lại",
+    "source_hash": "aa67b247f7bed04e"
+  },
+  "home::h2.065": {
+    "value": "Lưu những gì bạn thích trên bảy trang web",
+    "source_hash": "4073cf048e9762ec"
+  },
+  "home::h2.083": {
+    "value": "Tiện ích Safari &amp; thanh thu thập nhấp chuột phải",
+    "source_hash": "5b54608b577652ea"
+  },
+  "home::h2.098": {
+    "value": "Tùy chỉnh: thiết lập khởi đầu &amp; trình chỉnh sửa phản ứng",
+    "source_hash": "1bce2750ae3d7009"
+  },
+  "home::h2.103": {
+    "value": "Phản ứng của riêng bạn",
+    "source_hash": "684fcddf935a101a"
+  },
+  "home::h2.113": {
+    "value": "AI cục bộ &amp; MCP chỉ đọc",
+    "source_hash": "d5b2a2c93f3fdbc4"
+  },
+  "home::h2.118": {
+    "value": "Miễn phí trên Mac, có tùy chọn&nbsp;$19&nbsp;Pro",
+    "source_hash": "e8e037ff47a4cfe7"
+  },
+  "home::h2.139": {
+    "value": "Quyền riêng tư &amp; quyền truy cập",
+    "source_hash": "a7ceca1f3e73a1a8"
+  },
+  "home::h2.159": {
+    "value": "Bắt đầu trên Mac của bạn",
+    "source_hash": "63301221e97e46d7"
+  },
+  "home::h3.037": {
+    "value": "Từ màn hình của bạn đến thư mục",
+    "source_hash": "eaf87c84f416772a"
+  },
+  "home::h3.041": {
+    "value": "Hướng dẫn đầy đủ về sản phẩm",
+    "source_hash": "90202a92c758ac1e"
+  },
+  "home::h3.068": {
+    "value": "<span data-icon=\"bookmark\"></span>Bluesky (mạng xã hội)",
+    "source_hash": "9847326e02b9167d"
+  },
+  "home::h3.070": {
+    "value": "<span data-icon=\"thumb-up\"></span>Reddit (diễn đàn)",
+    "source_hash": "4dcd2b22e1f121ce"
+  },
+  "home::h3.072": {
+    "value": "<span data-icon=\"pin\"></span>Pinterest (bảng ghim)",
+    "source_hash": "ec42908f8170c9e8"
+  },
+  "home::h3.074": {
+    "value": "<span data-icon=\"movie\"></span>YouTube (video)",
+    "source_hash": "fe40a26a745a7ebf"
+  },
+  "home::h3.076": {
+    "value": "<span data-icon=\"brand-github\"></span>GitHub (mã nguồn)",
+    "source_hash": "15fe5d17617b4c93"
+  },
+  "home::h3.078": {
+    "value": "<span data-icon=\"brand-discord\"></span>Discord (trò chuyện)",
+    "source_hash": "3911d509ad34d350"
+  },
+  "home::h3.094": {
+    "value": "Sự tụ họp của chim cánh cụt: mô hình liên tục",
+    "source_hash": "58ffe65ec13648ed"
+  },
+  "home::h3.121": {
+    "value": "<span data-icon=\"circle-check\"></span>Miễn phí mãi mãi (mã nguồn mở)",
+    "source_hash": "46309e0cf4baad41"
+  },
+  "home::h3.123": {
+    "value": "<span data-icon=\"key\"></span>Pro hợp nhất · trả một lần $19 (macOS 14+)",
+    "source_hash": "d729b6ffc5bb7cf4"
+  },
+  "home::h3.125": {
+    "value": "<span data-icon=\"scan\"></span>Tìm kiếm &amp; Gợi nhớ",
+    "source_hash": "240bca44150f4608"
+  },
+  "home::h3.130": {
+    "value": "<span data-icon=\"markdown\"></span>Thư viện &amp; Kho lưu",
+    "source_hash": "f36c4cbdbc6017a0"
+  },
+  "home::h3.134": {
+    "value": "<span data-icon=\"world-search\"></span>Tự động hóa &amp; AI",
+    "source_hash": "353b4257b49306d1"
+  },
+  "home::h3.140": {
+    "value": "<span data-icon=\"cloud-off\"></span>Tệp của bạn, trên Mac của bạn",
+    "source_hash": "2f4051be3fd585f2"
+  },
+  "home::h3.142": {
+    "value": "<span data-icon=\"lock\"></span>Quyền macOS tối thiểu",
+    "source_hash": "596b9fc34be7d4b9"
+  },
+  "home::h3.144": {
+    "value": "<span data-icon=\"puzzle\"></span>Bảy trang web được chỉ định, thêm nữa chỉ khi được cho phép",
+    "source_hash": "80316352bb03a54e"
+  },
+  "home::h3.146": {
+    "value": "<span data-icon=\"trash\"></span>Không có gì bị xóa vĩnh viễn",
+    "source_hash": "2f0e9fe691a745e2"
+  },
+  "home::h3.148": {
+    "value": "<span data-icon=\"database-off\"></span>Bộ nhớ đệm có thể dựng lại bên ngoài kho lưu của bạn",
+    "source_hash": "9fe8b68dc694ab4b"
+  },
+  "home::h3.150": {
+    "value": "<span data-icon=\"shield-check\"></span>Kết nối mạng tự nguyện &amp; khóa ngoại tuyến",
+    "source_hash": "81d99d90acbdd07c"
+  },
+  "home::h3.161": {
+    "value": "Cài đặt ứng dụng",
+    "source_hash": "927af2adce7d9c0a"
+  },
+  "home::h3.164": {
+    "value": "Thực hiện lần lưu đầu tiên",
+    "source_hash": "a8a948b8dd5601af"
+  },
+  "home::h3.166": {
+    "value": "Bật tiện ích trình duyệt",
+    "source_hash": "4c16d401d499c272"
+  },
+  "home::li.048": {
+    "value": "Thả một tệp vào thư mục phản ứng trong Finder và nó sẽ xuất hiện trong Lịch sử.",
+    "source_hash": "a79f2b35e5e78c98"
+  },
+  "home::li.049": {
+    "value": "Di chuyển tệp để đổi phản ứng của tệp, hoặc đổi tên thư mục để đổi tên phản ứng.",
+    "source_hash": "13643e83e0801585"
+  },
+  "home::li.050": {
+    "value": "Liên kết được lưu dưới dạng <code>.webloc</code> trên macOS (<code>.url</code> trên Linux và Windows), văn bản dưới dạng <code>.txt</code>, và ảnh nhúng siêu dữ liệu nguồn gốc vào bên trong tệp để đồng bộ đám mây không bao giờ làm mất nó.",
+    "source_hash": "5fca879008d4e1c2"
+  },
+  "home::li.062": {
+    "value": "<strong>Chế độ xem linh hoạt:</strong> nhóm theo phiên, ngày, tuần, tháng, trang web hoặc ứng dụng, hoặc chuyển sang danh sách có thể sắp xếp.",
+    "source_hash": "16d4f0f78aabd2f1"
+  },
+  "home::li.063": {
+    "value": "<strong>Chế độ xem lại:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, sau đó <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> để di chuyển hoặc sao chép, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> để chuyển vào Thùng rác, và <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> để hoàn tác.",
+    "source_hash": "b5745a4337401100"
+  },
+  "home::li.064": {
+    "value": "<strong>Xem nhanh &amp; tìm kiếm:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"space\">Space</kbd> để xem trước, kéo mục vào bất kỳ ứng dụng nào, hoặc tìm kiếm tiêu đề, URL và văn bản đã lưu khi ngoại tuyến.",
+    "source_hash": "22dbaa5174cd5fbe"
+  },
+  "home::li.080": {
+    "value": "Bỏ phản ứng trên một trang web sẽ chuyển bản sao của mục đó vào Thùng rác, trong khi các mục được xếp dưới phản ứng trên nút của riêng bạn vẫn giữ nguyên.",
+    "source_hash": "96a405e414c84e34"
+  },
+  "home::li.081": {
+    "value": "Kéo một trang web vào trang web khác trong Given Elsewhere để duyệt chúng cùng nhau mà vẫn giữ các thư mục riêng trên ổ đĩa.",
+    "source_hash": "fe7af1a277cb05fc"
+  },
+  "home::li.082": {
+    "value": "Một công tắc tắt ghi nhận trang web ở mọi nơi. Đếm bài đăng đã xem mặc định tắt và chỉ thống kê số lượng hàng ngày.",
+    "source_hash": "67d9a2068178cb41"
+  },
+  "home::li.085": {
+    "value": "<strong>Bảy trang web có sẵn:</strong> cho phép quyền truy cập tùy chọn <strong>Tất cả trang web</strong> để thanh con trỏ hoạt động ở mọi nơi khác. Các trình soạn thảo tương tác như Figma, Google Docs và Miro mặc định được bỏ qua—giữ <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Option</kbd> để bỏ qua một lần hoặc nhấp <strong>Ẩn trên trang web</strong>.",
+    "source_hash": "9fbeb0bc0fd71b3a"
+  },
+  "home::li.086": {
+    "value": "<strong>Mục tiêu thông minh:</strong> ảnh có liên kết cho phép chọn <strong>Ảnh</strong> hoặc <strong>Liên kết</strong>, arXiv cho phép chọn <strong>Bài báo</strong> hoặc <strong>PDF</strong>, Hacker News tách <strong>Bài viết</strong>, <strong>Thảo luận</strong> và <strong>Bình luận</strong>, còn mã được lưu dưới dạng Markdown.",
+    "source_hash": "928c49897be3944c"
+  },
+  "home::li.087": {
+    "value": "<strong>Thu thập bằng bàn phím ở mọi nơi:</strong> nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> trên bất kỳ thẻ nào (kể cả PDF), dùng <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> để chuyển mục tiêu, và <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> để lưu.",
+    "source_hash": "55c7abe8fe0ba180"
+  },
+  "home::li.105": {
+    "value": "Trong ứng dụng Mac, bạn cũng có thể thêm hình minh họa tùy chỉnh và kéo các phản ứng vào thứ tự.",
+    "source_hash": "666508ceaedaede9"
+  },
+  "home::li.106": {
+    "value": "Phím tắt bảng tạm <kbd class=\"shortcut\" data-keys=\"ctrl+opt+cmd+l\">Control-Option-Command-L</kbd> lưu vào phản ứng đầu tiên của bạn.",
+    "source_hash": "0bc6f96faf9fb06b"
+  },
+  "home::li.115": {
+    "value": "<span data-icon=\"terminal\"></span> Năm công cụ chỉ đọc (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>), tài nguyên <code>ulb://</code> và ba lời nhắc tổng hợp.",
+    "source_hash": "031d0a8b4abecf49"
+  },
+  "home::li.116": {
+    "value": "Văn bản web đã lưu được đánh dấu là dữ liệu không đáng tin cậy, và các tệp bị đám mây loại bỏ không bao giờ được tải xuống trong lúc đọc.",
+    "source_hash": "6d861f39993e0289"
+  },
+  "home::li.117": {
+    "value": "Chạy cục bộ trên Mac của bạn (hoặc qua <code>like-button-host serve-mcp</code> trên Linux và Windows). Hãy kiểm tra chính sách quyền riêng tư của trợ lý được kết nối trước khi cấp quyền truy cập.",
+    "source_hash": "44bc7a78fab6cbcc"
+  },
+  "home::li.126": {
+    "value": "OCR Apple Vision trên thiết bị cho ảnh &amp; PDF",
+    "source_hash": "a3768482607545fb"
+  },
+  "home::li.127": {
+    "value": "Tìm kiếm ngữ nghĩa cục bộ &amp; Mục liên quan",
+    "source_hash": "bcb679f6cff1a719"
+  },
+  "home::li.128": {
+    "value": "Tìm kiếm trực quan (màu sắc, cảnh, kích thước) &amp; Trình xử lý ảnh gần trùng",
+    "source_hash": "bb8b5c228e5eb386"
+  },
+  "home::li.129": {
+    "value": "Chép lời âm thanh, video &amp; YouTube trên thiết bị",
+    "source_hash": "07dd0905ec65af6b"
+  },
+  "home::li.131": {
+    "value": "Cầu nối kho Obsidian &amp; Markdown (<code>export-markdown</code>) &amp; ảnh chụp <code>.md</code> ngoại tuyến",
+    "source_hash": "6c87e4d7ac066dcc"
+  },
+  "home::li.132": {
+    "value": "Giải cứu mục tồn (HUD Giải cứu cuộn + đồng bộ GitHub Stars &amp; Bluesky Likes)",
+    "source_hash": "ae732a366942ea82"
+  },
+  "home::li.133": {
+    "value": "So sánh sản phẩm, lịch sử giá &amp; Vệ sinh kho lưu trữ (kiểm tra liên kết &amp; Wayback)",
+    "source_hash": "4b1feb7f9ae4443a"
+  },
+  "home::li.135": {
+    "value": "Lập chỉ mục liên kết dễ đọc &amp; GitHub README tự nguyện (mặc định tắt)",
+    "source_hash": "8bf89990831ebe93"
+  },
+  "home::li.136": {
+    "value": "Quy tắc tự động phân loại &amp; bản tóm tắt hàng tuần/hàng tháng",
+    "source_hash": "7ec74522a93e35c3"
+  },
+  "home::li.137": {
+    "value": "Gói ngữ cảnh MCP theo phạm vi &amp; HTTP MCP localhost",
+    "source_hash": "09e0f7d9bbac4e2d"
+  },
+  "home::li.138": {
+    "value": "Hỏi kho lưu trữ của bạn (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) với LLM cục bộ hoặc từ xa tự nguyện",
+    "source_hash": "aa85a4bdb3df517f"
+  },
+  "home::li.153": {
+    "value": "<strong>Quyền của tiện ích (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> trò chuyện trực tiếp với ứng dụng cục bộ hoặc <code>like-button-host</code> trên máy tính của bạn—không tồn tại máy chủ nhà phát triển nào. <code>contextMenus</code> thêm menu nhấp chuột phải <em>Lưu với phản ứng</em>, và <code>scripting</code> chèn các trợ giúp thu thập theo yêu cầu chỉ khi bạn gọi chúng. <code>alarms</code> xử lý số lượng bài đăng hàng ngày theo lô (khi được bật), thử lại kết nối máy chủ bị ngắt, gửi lại các phản ứng đã lưu khi ngoại tuyến mỗi phút một lần cho đến khi được ghi nhận, và kiểm tra cập nhật <code>manifest.json</code> chưa đóng gói chỉ trong bản cài đặt dành cho nhà phát triển. <code>storage</code> đồng bộ các công tắc của ứng dụng cục bộ, giữ hàng đợi thử lại khi ngắt kết nối tối đa 500 phản ứng đang chờ trong tối đa một tuần (không bao gồm địa chỉ tệp đính kèm Discord đã ký), và lưu trữ các bản tóm tắt FNV-1a của phiên hiển thị bài đăng tạm thời, giới hạn 10.000 khóa mỗi ngày—không bao giờ lưu URL duyệt web dạng văn bản thuần.",
+    "source_hash": "8be8e9ed70526426"
+  },
+  "home::li.154": {
+    "value": "<strong>Kiểm tra trang web &amp; công tắc tùy chọn:</strong> Trên các trang web có bật ghi nhận phản ứng, tiện ích kiểm tra xem có bài đăng và nút phản ứng đọc được hay không và chỉ ghi các ngày theo lịch (không bao giờ ghi địa chỉ trang) vào <code>site-checks.json</code>, cảnh báo sau ba ngày không có nút hoạt động. Đếm bài đăng đã xem mặc định tắt (và không bao giờ chạy trên Discord). Ghi lại nơi bản sao đến từ mặc định tắt, loại trừ Tin nhắn trực tiếp Discord và chỉ gửi địa chỉ, tiêu đề và thời gian của trang—không bao giờ gửi những gì bạn đã sao chép.",
+    "source_hash": "68c416a1a5734ff7"
+  },
+  "home::li.155": {
+    "value": "<strong>Phạm vi trình duyệt &amp; thử lại khi ngoại tuyến:</strong> Script nội dung tĩnh chạy trên bảy trang web được chỉ định (cùng dịch vụ nhúng phân phối của X, <code>cdn.syndication.twimg.com</code>, cho URL video truyền phát) và làm mới các thẻ đang mở trên những trang đó khi tiện ích cập nhật. Thu thập theo yêu cầu dùng <code>activeTab</code> và chỉ đọc mục tiêu dưới con trỏ hoặc vùng chọn cho đến khi bạn chọn một phản ứng. Tệp kê khai khai báo <code>\"incognito\": \"not_allowed\"</code>. Giữ ứng dụng Mac mở khi lưu bằng tiện ích Safari đi kèm. Tiện ích trình duyệt 0.1.132 trở lên có thể xếp hàng một phản ứng trong trình duyệt khi không liên lạc được với ứng dụng và thử lại trong tối đa một tuần.",
+    "source_hash": "eeb88106d7ffa2b5"
+  },
+  "home::li.156": {
+    "value": "<strong>Bí mật Chuỗi khóa, webhook &amp; bổ sung ngược:</strong> Các bản phát hành kiểm tra tự động một nguồn cập nhật Sparkle có chữ ký (có thể bật tắt trong Cài đặt → Chung → Tự động) mà không gửi lịch sử hay dữ liệu người dùng. URL webhook kênh/luồng Discord tùy chọn và mã thông báo API Giải cứu mục tồn Pro tùy chọn (GitHub Stars, Bluesky Likes) chỉ nằm trong chuỗi khóa đăng nhập macOS của bạn—không bao giờ trong thư mục lưu, <code>settings.json</code>, <code>export</code> hoặc <code>serve-mcp</code>. Tải lên Discord ra ngoài sẽ loại bỏ siêu dữ liệu ULB nhúng khỏi ảnh PNG/JPEG trước khi gửi trực tiếp đến <code>discord.com</code> khi bạn gửi rõ ràng hoặc thả phản ứng đã liên kết. Giải cứu cuộn chỉ dành cho Pro chạy khi đã kích hoạt giấy phép và được bắt đầu rõ ràng khi cuộn trang Likes, Bookmarks hoặc Saved.",
+    "source_hash": "8b9efd5dc16112ba"
+  },
+  "home::li.157": {
+    "value": "<strong>AI cục bộ, lập chỉ mục &amp; thanh toán Pro tùy chọn:</strong> OCR Apple Vision và Nhận dạng giọng nói cục bộ chạy trên thiết bị. Bộ nhớ đệm tìm kiếm có thể dựng lại nằm ngoài thư mục lưu của bạn trong Caches của macOS. Lập chỉ mục liên kết dễ đọc và GitHub README tự nguyện (mặc định tắt), tra cứu Wayback Machine thủ công, làm mới giá thủ công, kiểm tra liên kết thủ công và Bổ sung tài khoản thủ công đều dùng chuyển hướng chỉ HTTPS và chặn địa chỉ mạng riêng tư, không thăm dò ngầm. Gói ngữ cảnh MCP theo phạm vi, hàm băm mã thông báo bearer theo từng ứng dụng khách và nhật ký kiểm toán đọc chỉ nối thêm cục bộ chỉ nằm trên Mac của bạn trong Application Support (giới hạn cho tài khoản người dùng của bạn và không bao giờ được truyền đi). Máy chủ Streamable HTTP MCP ấm tùy chọn mặc định tắt, chỉ liên kết với <code>127.0.0.1</code>, từ chối tiêu đề <code>Origin</code>/<code>Host</code> lạ và yêu cầu mã thông báo bearer. Hỏi kho lưu trữ của bạn (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) giới hạn các điểm cuối Ollama/LM Studio cục bộ ở vòng lặp cục bộ (<code>127.0.0.1</code> / <code>localhost</code>) trừ khi bạn chủ động đồng ý dùng máy chủ LLM từ xa. Thanh toán Pro $19 tùy chọn được Polar xử lý với việc giao khóa qua email từ <code>licenses@memorysynchub.com</code>; kích hoạt xác minh khóa Ed25519 100% ngoại tuyến với không lần gọi máy chủ giấy phép nào.",
+    "source_hash": "cf66cee425e67cdb"
+  },
+  "home::meta.description": {
+    "value": "Sở hữu lịch sử cá nhân về những gì bạn thích. Lưu ảnh, liên kết, trích dẫn và bài đăng dưới các phản ứng bạn chọn—dưới dạng tệp Finder thông thường với nguồn và ngày còn nguyên vẹn. Miễn phí cho Mac Apple silicon chạy macOS 14 trở lên.",
+    "source_hash": "e62333603ca40c2f"
+  },
+  "home::meta.og_description": {
+    "value": "Sở hữu lượt thích của bạn trên Mac: lưu ảnh, liên kết, trích dẫn và bài đăng dưới các phản ứng bạn chọn—dưới dạng tệp Finder thông thường với nguồn gốc và ngày tháng, không cơ sở dữ liệu độc quyền và không cần tài khoản.",
+    "source_hash": "58b5cda57be7dc3b"
+  },
+  "home::meta.og_image_alt": {
+    "value": "Kéo một bức ảnh thuyền buồm vào thanh phản ứng nổi Universal Like Button trên macOS",
+    "source_hash": "b45c488022a548ab"
+  },
+  "home::meta.og_title": {
+    "value": "Universal Like Button",
+    "source_hash": "2d35120c104f152b"
+  },
+  "home::meta.title": {
+    "value": "Universal Like Button — Sở hữu lượt thích của bạn, được giữ trong Finder trên Mac",
+    "source_hash": "da1621a2e19775a2"
+  },
+  "home::p.011": {
+    "value": "Một nút thích được chia sẻ với bạn",
+    "source_hash": "d31ed9b4ba66d0c0"
+  },
+  "home::p.012": {
+    "value": "<a class=\"secondary-action\" id=\"shared-set-application\">Mở trong ứng dụng</a>",
+    "source_hash": "58ac2df793816268"
+  },
+  "home::p.013": {
+    "value": "Nếu Universal Like Button có trên máy tính này, nó sẽ mở với nút này để bắt đầu, và không thay đổi gì cho đến khi bạn chấp nhận ở đó. Nếu không có, bạn có thể <a href=\"#install\">chọn nút của riêng bạn</a> sau khi cài đặt. Trình duyệt của bạn đã vẽ nội dung này chỉ từ địa chỉ: phần sau dấu # không được gửi đến trang web này.",
+    "source_hash": "fab2d3fc26a1dfe4"
+  },
+  "home::p.014": {
+    "value": "Kích hoạt giấy phép Pro ngoại tuyến",
+    "source_hash": "6125313fca6ccee1"
+  },
+  "home::p.016": {
+    "value": "Mở khóa này trực tiếp trong Universal Like Button trên Mac của bạn, hoặc sao chép để dán trong Cài đặt → Chung → Giấy phép.",
+    "source_hash": "8a6765f2c26853b4"
+  },
+  "home::p.019": {
+    "value": "Trình duyệt của bạn đã đọc khóa này chỉ từ địa chỉ: phần sau dấu # không bao giờ được gửi đến trang web này. Universal Like Button xác minh khóa 100% ngoại tuyến và hỏi xác nhận của bạn trước khi kích hoạt. Cần ứng dụng trước? <a href=\"#install\">Tải xuống Universal Like Button cho macOS</a>.",
+    "source_hash": "7bc72422f5280043"
+  },
+  "home::p.021": {
+    "value": "Lưu ảnh, liên kết, trích dẫn và bài đăng dưới phản ứng bạn đã trao cho chúng—dưới dạng tệp Finder thông thường giữ nguyên nguồn gốc, ngày tháng và nội dung.",
+    "source_hash": "88c468082bddf94e"
+  },
+  "home::p.023": {
+    "value": "<strong>Apple silicon</strong> · Được đánh dấu theo phản ứng · Kèm nguồn &amp; ngày · Không cần tài khoản",
+    "source_hash": "86b68d723ad74263"
+  },
+  "home::p.025": {
+    "value": "<span data-icon=\"hand-move\"></span><span>Dùng thử tại đây. Kéo chú mèo năm 1909 của Steinlen vào một phản ứng để xem tệp Finder và nguồn gốc mà nó giữ lại—hoặc chạm vào nó và chọn một phản ứng.</span>",
+    "source_hash": "86e6b544690f3551"
+  },
+  "home::p.026": {
+    "value": "<span data-icon=\"device-mobile\"></span>Đang dùng iPhone? Gửi liên kết này đến Mac của bạn",
+    "source_hash": "5c6fb9de210de662"
+  },
+  "home::p.029": {
+    "value": "Thả ảnh, liên kết, trích dẫn hoặc tệp lên nút nổi để xem nó xuất hiện trong Finder với nguồn gốc còn nguyên vẹn. Mọi thứ ở đây chỉ nằm trong bộ nhớ của trang này.",
+    "source_hash": "a6665f9bbeba3fd1"
+  },
+  "home::p.040": {
+    "value": "Bản ghi thực tế trên Mac: thả thuyền buồm vào Love và nó xuất hiện ngay trong Finder.",
+    "source_hash": "727b49e2869b3a16"
+  },
+  "home::p.044": {
+    "value": "Trình duyệt của bạn không thể phát video MP4 trực tiếp. <a href=\"demo.mp4\">Tải video hướng dẫn (MP4)</a>.",
+    "source_hash": "43f7e60401aaf00e"
+  },
+  "home::p.045": {
+    "value": "Kéo thả trên màn hình, lưu trữ bảy trang web, Quick Look, chế độ Xem lại và tìm kiếm.",
+    "source_hash": "4bf4a2db35a0b05c"
+  },
+  "home::p.047": {
+    "value": "Mọi thứ được lưu vào <code>~/Universal Like Button</code> (hoặc bất kỳ thư mục nào bạn chọn), mỗi phản ứng một thư mục—giữ trang nguồn, ứng dụng và ngày lưu ngay trên từng tệp. Không cơ sở dữ liệu độc quyền, không cần tài khoản và không bị khóa cứng.",
+    "source_hash": "fea6a48785cad8cc"
+  },
+  "home::p.058": {
+    "value": "Nhấp vào bất kỳ phản ứng nào trên nút nổi để mở Lịch sử tại đó. Lọc theo phản ứng, loại hoặc trang web.",
+    "source_hash": "53662b871ed7639b"
+  },
+  "home::p.060": {
+    "value": "<strong id=\"history-title\">Tất cả mục</strong> <span id=\"history-count\"></span>",
+    "source_hash": "3f122e6cc223ec91"
+  },
+  "home::p.066": {
+    "value": "Kết nối tiện ích Safari hoặc Chromium đi kèm để lượt thích và mục đã lưu trên bảy trang web được lưu vào <code>~/Universal Like Button</code>—với bản sao cục bộ được giữ lại trước khi bài đăng biến mất.",
+    "source_hash": "0374b8e57d309b87"
+  },
+  "home::p.067": {
+    "value": "Lượt thích (trái tim hoặc <kbd class=\"shortcut\" data-keys=\"l\">L</kbd>) và dấu trang (<kbd class=\"shortcut\" data-keys=\"b\">B</kbd>). Lưu ảnh kích thước đầy đủ, video MP4 tối đa 250 MB hoặc văn bản bài đăng.",
+    "source_hash": "0f9fa448be7c6b78"
+  },
+  "home::p.069": {
+    "value": "Lượt thích và bài đăng đã lưu bằng 53 ngôn ngữ. Lưu ảnh kích thước đầy đủ hoặc văn bản bài đăng.",
+    "source_hash": "a8ad26fa2bd189c7"
+  },
+  "home::p.071": {
+    "value": "Lượt bình chọn và mục đã lưu. Lưu ảnh, văn bản bài đăng hoặc liên kết.",
+    "source_hash": "19272bec470b25db"
+  },
+  "home::p.073": {
+    "value": "Ghim đã lưu (giao diện tiếng Anh). Lưu ảnh đã ghim.",
+    "source_hash": "46bb9b524a84ab94"
+  },
+  "home::p.075": {
+    "value": "Video và Shorts đã thích. Lưu liên kết kèm tiêu đề và URL.",
+    "source_hash": "a29e9c53691f4bb2"
+  },
+  "home::p.077": {
+    "value": "Kho lưu trữ đã gắn sao. Lưu liên kết kèm tiêu đề và mô tả.",
+    "source_hash": "a08c19dd0e90bf60"
+  },
+  "home::p.079": {
+    "value": "Nhấp chuột phải vào tin nhắn, phương tiện hoặc nội dung nhúng trên <code>discord.com</code> để lấy bản ghi và bản sao tệp đính kèm cục bộ. Tính năng ghi 🔖 tùy chọn mặc định bỏ qua Tin nhắn trực tiếp.",
+    "source_hash": "9d6ac77f25306932"
+  },
+  "home::p.084": {
+    "value": "Bật tiện ích Safari đi kèm trong Cài đặt Safari, hoặc thêm tiện ích Chromium. Nhấp chuột phải vào bất cứ đâu—hoặc nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>—để lưu ngay từ con trỏ.",
+    "source_hash": "acb73989f04d96f3"
+  },
+  "home::p.092": {
+    "value": "MDN · Thuộc tính CSS text-wrap",
+    "source_hash": "b4b0f3e64773195a"
+  },
+  "home::p.093": {
+    "value": "arXiv:2305.07324 · Nghiên cứu của Samuel J. Harris, N. R. McDonald",
+    "source_hash": "222ed98db6231b53"
+  },
+  "home::p.095": {
+    "value": "Bất kể hình dạng ban đầu, đàn chim cánh cụt tụ họp trong gió lạnh sẽ tiến hóa thành hình dạng ổn định giống quả trứng.",
+    "source_hash": "8a391b40b34b998b"
+  },
+  "home::p.099": {
+    "value": "Chọn một mẫu đặt sẵn để cập nhật nút trực tiếp, thư mục Finder và Lịch sử, sau đó tùy chỉnh tối đa chín phản ứng.",
+    "source_hash": "5e5a593606119296"
+  },
+  "home::p.104": {
+    "value": "Giữ tối đa chín phản ứng dưới dạng emoji hoặc biểu tượng Tabler có màu. Chỉnh sửa tại đây cập nhật nút, thư mục và Lịch sử ngay lập tức.",
+    "source_hash": "3690cf8ead437678"
+  },
+  "home::p.114": {
+    "value": "Kết nối Claude Desktop, Claude Code, Cursor hoặc script cục bộ bằng <code>serve-mcp</code> tích hợp—ngay từ thư mục Finder của bạn, miễn phí và chỉ đọc.",
+    "source_hash": "dca0020dadade7a7"
+  },
+  "home::p.119": {
+    "value": "Một khóa cá nhân ngoại tuyến mở khóa tất cả 11 công cụ Pro trên mọi Mac bạn dùng—không đăng ký định kỳ, không tài khoản, không máy chủ giấy phép.",
+    "source_hash": "5a843c69a9f5b6f4"
+  },
+  "home::p.122": {
+    "value": "Nút nổi, thư mục Finder, lưu trữ bảy trang web, tiện ích Safari, Lịch sử, Xem lại (<kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>), nhập dấu trang, <code>export</code> JSONL và <code>serve-mcp</code> cục bộ. Tự biên dịch <code>like-button-host</code> từ mã nguồn trên Linux và Windows.",
+    "source_hash": "3f4a83e2e738d5ec"
+  },
+  "home::p.124": {
+    "value": "Mở khóa tất cả 11 công cụ mạnh mẽ cục bộ trong ứng dụng Mac chính thức. Mọi thứ chạy trên Mac của bạn; lập chỉ mục liên kết tùy chọn và LLM từ xa mặc định tắt.",
+    "source_hash": "6a6c2c74889de44c"
+  },
+  "home::p.141": {
+    "value": "Mọi thứ nằm trong <code>~/Universal Like Button</code> hoặc bất kỳ thư mục nào bạn chọn. Ứng dụng tải phương tiện bạn lưu, kiểm tra GitHub để nhận bản cập nhật có chữ ký (có thể bật tắt trong Cài đặt) và chỉ đăng lên Discord khi bạn kích hoạt webhook đã cấu hình.",
+    "source_hash": "8eaaa753e735bfda"
+  },
+  "home::p.143": {
+    "value": "Lưu không cần quyền Trợ năng, Ghi màn hình hoặc truy cập thư mục được bảo vệ. Nhận dạng giọng nói chỉ được yêu cầu nếu bạn bật chép lời trên thiết bị.",
+    "source_hash": "13cbd92041771847"
+  },
+  "home::p.145": {
+    "value": "Script nội dung chạy trên X, YouTube, Reddit, GitHub, Bluesky, Pinterest và Discord. Các trang khác chỉ được đọc nếu bạn bật <strong>Tất cả trang web</strong> (chuyển sang tùy chọn khác sẽ thu hồi quyền máy chủ đó) hoặc nhấn <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>. Không có gì chạy trong cửa sổ riêng tư.",
+    "source_hash": "112f491ac5eec414"
+  },
+  "home::p.147": {
+    "value": "Xóa một mục hoặc phản ứng sẽ chuyển nó vào Thùng rác, và <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> sẽ đưa nó trở lại. Các thao tác ghi được thực hiện theo bước và không bao giờ ghi đè tệp khác.",
+    "source_hash": "160d5e7ed976a675"
+  },
+  "home::p.149": {
+    "value": "Chỉ mục tìm kiếm của Pro nằm trong Caches của macOS—bên ngoài thư mục lưu của bạn để đồng bộ iCloud luôn gọn gàng—và có thể xóa rồi dựng lại bất cứ lúc nào. Vision OCR và Nhận dạng giọng nói chạy trên thiết bị.",
+    "source_hash": "68e5320256d57759"
+  },
+  "home::p.151": {
+    "value": "Lập chỉ mục liên kết và README, Bổ sung tài khoản, tra cứu Wayback, làm mới giá và kiểm tra liên kết không bao giờ thăm dò ngầm. Thanh toán Pro tùy chọn do Polar xử lý qua <code>licenses@memorysynchub.com</code>; khóa xác minh 100% ngoại tuyến.",
+    "source_hash": "78032436da7853dc"
+  },
+  "home::p.158": {
+    "value": "Bản minh họa này giữ các thay đổi trong bộ nhớ cho đến khi bạn rời đi. Trang web sử dụng Cloudflare Web Analytics không cookie cho các chỉ số lưu lượng và hiệu suất tổng hợp. Ứng dụng Mac không có phân tích.",
+    "source_hash": "146d19f16a341904"
+  },
+  "home::p.160": {
+    "value": "Miễn phí cho Mac Apple silicon chạy macOS 14 trở lên. Nút nổi hoạt động độc lập—tiện ích trình duyệt là tùy chọn.",
+    "source_hash": "20ab366c47caf4af"
+  },
+  "home::p.162": {
+    "value": "Tải xuống tệp ảnh đĩa có chữ ký và kéo Universal Like Button vào Applications, hoặc cài đặt qua Homebrew bên dưới.",
+    "source_hash": "9858737ded405b01"
+  },
+  "home::p.165": {
+    "value": "Kéo một bức ảnh lên nút nổi và thả vào Love. Mở <code>~/Universal Like Button/Love</code> trong Finder để thấy ngay tệp thông thường.",
+    "source_hash": "2196260feaddae3b"
+  },
+  "home::p.167": {
+    "value": "<strong>Safari (đi kèm):</strong> mở Safari → Cài đặt → Tiện ích, bật Universal Like Button và cho phép những trang web bạn chọn. Giữ ứng dụng Mac mở trong khi lưu.",
+    "source_hash": "b6ea74112034c22b"
+  },
+  "home::p.168": {
+    "value": "Trình duyệt Chromium",
+    "source_hash": "305622c358d2125d"
+  },
+  "home::p.171": {
+    "value": "<a href=\"https://github.com/fluffyrabbot/ulb/releases/latest\">Tải tệp ảnh đĩa Mac từ GitHub Releases</a>",
+    "source_hash": "6bc199ce4d1c6723"
+  },
+  "home::p.172": {
+    "value": "Trên Linux và Windows, tiện ích trình duyệt và máy chủ gốc đi kèm (<code>like-button-host</code>) được biên dịch từ mã nguồn và lưu vào <code>Universal Like Button</code> trong thư mục cá nhân của bạn, nơi trình quản lý tệp chính là lịch sử. Hiện chưa có cửa sổ máy tính để bàn trên các nền tảng đó.",
+    "source_hash": "95c0edb820637883"
+  },
+  "home::p.173": {
+    "value": "Universal Like Button <span data-release-text=\"version\"></span> · Xuất bản bởi <a href=\"https://memorysynchub.com/\">Memory Sync Hub LLC</a> (<a href=\"https://memorysynchub.com/privacy\">Quyền riêng tư</a> · <a href=\"https://memorysynchub.com/terms\">Điều khoản</a> · <a href=\"https://memorysynchub.com/support\">Hỗ trợ</a> · <a href=\"https://memorysynchub.com/refund-policy\">Chính sách hoàn tiền</a>)",
+    "source_hash": "91f9461f03be5ea6"
+  },
+  "home::p.174": {
+    "value": "Biểu tượng từ <a href=\"https://tabler.io/icons\">Tabler</a> và hình động vật từ <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a> (MIT). Tác phẩm mẫu từ Viện Nghệ thuật Chicago (CC0), NASA và Wikimedia Commons (Phạm vi công cộng). <a data-release-link=\"sourceAddress\" hidden>Mã nguồn</a>",
+    "source_hash": "ceb0304921c5f9af"
+  },
+  "home::span.031": {
+    "value": "Một ảnh",
+    "source_hash": "4a0d955e61519634"
+  },
+  "home::span.032": {
+    "value": "Một liên kết",
+    "source_hash": "cded78f09023ec5d"
+  },
+  "home::span.033": {
+    "value": "418 Tôi là ấm trà — phần thân thực thể thu được CÓ THỂ ngắn và bầu.",
+    "source_hash": "7f5ac986b3aec976"
+  },
+  "home::span.034": {
+    "value": "Một đoạn văn bản",
+    "source_hash": "7b8a77b2fe0611a0"
+  },
+  "home::span.035": {
+    "value": "<span data-icon=\"file\"></span>Tệp Brown-butter-cookies.pdf",
+    "source_hash": "e8b6db38dbe78be8"
+  },
+  "home::span.036": {
+    "value": "Một tệp",
+    "source_hash": "1950cebd5ff35e18"
+  },
+  "home::span.038": {
+    "value": "0:09 · Im lặng",
+    "source_hash": "38186f18745a9e15"
+  },
+  "home::span.042": {
+    "value": "0:35 · Có phụ đề",
+    "source_hash": "a3f4e67fa41e01d3"
+  },
+  "home::span.052": {
+    "value": "<span data-icon=\"folder\"></span>Universal Like Button",
+    "source_hash": "ba49e31a3df9c9ce"
+  },
+  "home::span.061": {
+    "value": "Tìm kiếm lịch sử",
+    "source_hash": "80ff0e890c9451df"
+  },
+  "home::span.089": {
+    "value": "Trang tác phẩm artic.edu/artworks/24645",
+    "source_hash": "beb70c9bca9c34d2"
+  },
+  "home::span.108": {
+    "value": "Hiển thị phản ứng dưới dạng",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::span.170": {
+    "value": "Homebrew",
+    "source_hash": "8eb18f362833e1dd"
+  },
+  "home::summary.053": {
+    "value": "Xem các thư mục Finder và cửa sổ Lịch sử thực tế",
+    "source_hash": "75c7fca81c72b022"
+  },
+  "home::summary.152": {
+    "value": "Chi tiết kỹ thuật &amp; quyền truy cập",
+    "source_hash": "cc58700364f45c34"
+  }
+}

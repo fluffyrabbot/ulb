@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "project_id": "ulb-web",
+  "name": "Universal Like Button Product Subsite (/universal-like-button/)",
+  "l10n_dir": ".l10n-web",
+  "adapter": "static_html",
+  "locales": [
+    "zh-Hans",
+    "zh-Hant",
+    "es-419",
+    "vi"
+  ],
+  "locale_map": {
+    "zh-Hans": "zh-hans",
+    "zh-Hant": "zh-hant",
+    "es-419": "es",
+    "vi": "vi"
+  },
+  "chunk_size": 160,
+  "adapter_config": {
+    "pages": [
+      {
+        "id": "home",
+        "source_path": "docs/index.html",
+        "output_pattern": "docs/{slug}/index.html",
+        "canonical_base": "https://memorysynchub.com/universal-like-button",
+        "canonical_suffix": "/",
+        "relative_asset_prefix": "../"
+      }
+    ],
+    "locale_slugs": {
+      "zh-Hans": "zh-hans",
+      "zh-Hant": "zh-hant",
+      "es-419": "es",
+      "vi": "vi"
+    },
+    "all_locales_nav": [
+      {
+        "hreflang": "en",
+        "slug": "",
+        "label": "English",
+        "og_locale": "en_US"
+      },
+      {
+        "hreflang": "zh-Hans",
+        "slug": "zh-hans",
+        "label": "简体中文",
+        "og_locale": "zh_CN"
+      },
+      {
+        "hreflang": "zh-Hant",
+        "slug": "zh-hant",
+        "label": "繁體中文",
+        "og_locale": "zh_TW"
+      },
+      {
+        "hreflang": "es-419",
+        "slug": "es",
+        "label": "Español",
+        "og_locale": "es_MX"
+      },
+      {
+        "hreflang": "vi",
+        "slug": "vi",
+        "label": "Tiếng Việt",
+        "og_locale": "vi_VN"
+      }
+    ],
+    "switcher_mode": "inject_header",
+    "update_source_nav": true
+  }
+}

@@ -33,7 +33,7 @@ export function mountHistoryView({ doc, store, notice }) {
   const historyItemsElement = doc.getElementById("history-items");
   const historyTitleElement = doc.getElementById("history-title");
   const allItemsLabel = historyTitleElement?.textContent?.trim() || "All Items";
-  const uiLabels = uiLabelsForLang(doc.documentElement.lang);
+  const uiLabels = uiLabelsForLang(doc?.documentElement?.lang);
   const historyCountElement = doc.getElementById("history-count");
   const historySearchElement = doc.getElementById("history-search");
   let historyFilter = { reactionId: null, kind: null };

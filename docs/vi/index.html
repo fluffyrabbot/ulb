@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Universal Like Button — Sở hữu lượt thích của bạn, được giữ trong Finder trên Mac</title>
+  <meta name="description" content="Sở hữu lịch sử cá nhân về những gì bạn thích. Lưu ảnh, liên kết, trích dẫn và bài đăng dưới các phản ứng bạn chọn—dưới dạng tệp Finder thông thường với nguồn và ngày còn nguyên vẹn. Miễn phí cho Mac Apple silicon chạy macOS 14 trở lên.">
+  <link rel="canonical" href="https://memorysynchub.com/universal-like-button/vi/">
+  <link rel="alternate" hreflang="en" href="https://memorysynchub.com/universal-like-button/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://memorysynchub.com/universal-like-button/zh-hans/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://memorysynchub.com/universal-like-button/zh-hant/">
+  <link rel="alternate" hreflang="es-419" href="https://memorysynchub.com/universal-like-button/es/">
+  <link rel="alternate" hreflang="vi" href="https://memorysynchub.com/universal-like-button/vi/">
+  <link rel="alternate" hreflang="x-default" href="https://memorysynchub.com/universal-like-button/">
+  <meta name="theme-color" content="#5856D6">
+  <meta property="og:site_name" content="Universal Like Button">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://memorysynchub.com/universal-like-button/vi/">
+  <meta property="og:title" content="Universal Like Button">
+  <meta property="og:description" content="Sở hữu lượt thích của bạn trên Mac: lưu ảnh, liên kết, trích dẫn và bài đăng dưới các phản ứng bạn chọn—dưới dạng tệp Finder thông thường với nguồn gốc và ngày tháng, không cơ sở dữ liệu độc quyền và không cần tài khoản.">
+  <meta property="og:image" content="https://memorysynchub.com/universal-like-button/mac/drop.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="720">
+  <meta property="og:image:alt" content="Kéo một bức ảnh thuyền buồm vào thanh phản ứng nổi Universal Like Button trên macOS">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="../icon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="../apple-touch-icon.png">
+  <link rel="stylesheet" href="../page.css">
+  <script type="module" src="../page.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Chuyển đến nội dung</a>
+
+  <header class="masthead">
+    <a class="masthead-name" href="#main"><img src="../icon.png" width="32" height="32" alt="">Universal Like Button</a>
+    <nav class="masthead-links" aria-label="Các mục">
+      <a href="#try">Dùng thử</a>
+      <a href="#history">Lịch sử</a>
+      <a href="#browser">Trình duyệt</a>
+      <a href="#profiles">Tùy chỉnh</a>
+      <a href="#pro">Pro</a>
+      <a href="#privacy">Quyền riêng tư</a>
+      <a href="#install">Tải xuống</a>
+    </nav>
+      <nav class="lang-switch" aria-label="Ngôn ngữ">
+        <a href="/universal-like-button/" hreflang="en" lang="en">English</a>
+        <a href="/universal-like-button/zh-hans/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+        <a href="/universal-like-button/zh-hant/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+        <a href="/universal-like-button/es/" hreflang="es-419" lang="es-419">Español</a>
+        <a href="/universal-like-button/vi/" hreflang="vi" lang="vi" aria-current="page">Tiếng Việt</a>
+      </nav>
+    </header>
+
+  <!-- The page's working copy of the application's button. It comes before the content
+       so that the keyboard reaches it first; page.js fills it with the reactions. -->
+  <div id="reaction-button" class="reaction-button" role="toolbar" aria-label="Nút phản ứng"></div>
+
+  <main id="main">
+    <!-- A button someone shared, drawn by page.js from the part of the address after
+         the hash when that tells a set of reactions; hidden otherwise. -->
+    <section id="shared-set" class="shared-set" aria-labelledby="shared-set-heading" hidden>
+      <p class="shared-set-label">Một nút thích được chia sẻ với bạn</p>
+      <h2 id="shared-set-heading"></h2>
+      <ul class="shared-set-reactions" id="shared-set-reactions"></ul>
+      <p class="shared-set-lines" id="shared-set-lines"></p>
+      <p class="shared-set-action"><a class="secondary-action" id="shared-set-application">Mở trong ứng dụng</a></p>
+      <p class="shared-set-note">Nếu Universal Like Button có trên máy tính này, nó sẽ mở với nút này để bắt đầu, và không thay đổi gì cho đến khi bạn chấp nhận ở đó. Nếu không có, bạn có thể <a href="#install">chọn nút của riêng bạn</a> sau khi cài đặt. Trình duyệt của bạn đã vẽ nội dung này chỉ từ địa chỉ: phần sau dấu # không được gửi đến trang web này.</p>
+    </section>
+
+    <section class="shared-set" id="license-activation" hidden aria-labelledby="license-activation-heading">
+      <p class="shared-set-label">Kích hoạt giấy phép Pro ngoại tuyến</p>
+      <h2 id="license-activation-heading">Kích hoạt Universal Like Button Pro</h2>
+      <p class="shared-set-lines">Mở khóa này trực tiếp trong Universal Like Button trên Mac của bạn, hoặc sao chép để dán trong Cài đặt → Chung → Giấy phép.</p>
+      <div class="license-activation-actions">
+        <a class="primary-action" id="license-activation-open">Kích hoạt trong Universal Like Button</a>
+        <button type="button" class="quiet-action" id="license-activation-copy">Sao chép khóa giấy phép</button>
+      </div>
+      <p class="license-activation-code"><code id="license-activation-key"></code></p>
+      <p class="shared-set-note">Trình duyệt của bạn đã đọc khóa này chỉ từ địa chỉ: phần sau dấu # không bao giờ được gửi đến trang web này. Universal Like Button xác minh khóa 100% ngoại tuyến và hỏi xác nhận của bạn trước khi kích hoạt. Cần ứng dụng trước? <a href="#install">Tải xuống Universal Like Button cho macOS</a>.</p>
+    </section>
+
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-words">
+        <h1 id="hero-heading">Sở hữu lượt thích của bạn.<br>Giữ nguyên nguồn gốc.</h1>
+        <p class="lede">Lưu ảnh, liên kết, trích dẫn và bài đăng dưới phản ứng bạn đã trao cho chúng—dưới dạng tệp Finder thông thường giữ nguyên nguồn gốc, ngày tháng và nội dung.</p>
+        <div class="release-control">
+          <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Tải miễn phí cho Mac</a>
+          <p class="release-note"><strong>Apple silicon</strong> · Được đánh dấu theo phản ứng · Kèm nguồn &amp; ngày · Không cần tài khoản</p>
+          <p class="release-note" data-release-note="diskImageAddress"></p>
+        </div>
+      </div>
+      <div class="hero-try">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Cat on a Cushion (Steinlen, 1909)","fileName":"winter-cat.jpg","source":"artic.edu","address":"https://www.artic.edu/artworks/51719","picture":"samples/winter-cat.jpg"}'>
+          <img src="../samples/winter-cat.jpg" alt="Bức thạch bản năm 1909 của Théophile-Alexandre Steinlen vẽ chú mèo mướp mắt xanh đang nằm thư giãn trên đệm hồng" width="720" height="553" draggable="false">
+        </div>
+        <p class="hero-hint"><span data-icon="hand-move"></span><span>Dùng thử tại đây. Kéo chú mèo năm 1909 của Steinlen vào một phản ứng để xem tệp Finder và nguồn gốc mà nó giữ lại—hoặc chạm vào nó và chọn một phản ứng.</span></p>
+      </div>
+    </section>
+
+    <aside id="mobile-handoff" class="mobile-handoff" aria-labelledby="mobile-handoff-heading">
+      <div class="mobile-handoff-copy">
+        <p class="mobile-handoff-title" id="mobile-handoff-heading"><span data-icon="device-mobile"></span>Đang dùng iPhone? Gửi liên kết này đến Mac của bạn</p>
+      </div>
+      <div class="mobile-handoff-actions">
+        <button type="button" class="quiet-action" id="mobile-send-link"><span data-icon="share"></span>Gửi liên kết đến Mac</button>
+      </div>
+    </aside>
+
+    <section id="try" aria-labelledby="try-heading">
+      <h2 id="try-heading">Mọi thứ đều có thể được thích</h2>
+      <p class="section-lede">Thả ảnh, liên kết, trích dẫn hoặc tệp lên nút nổi để xem nó xuất hiện trong Finder với nguồn gốc còn nguyên vẹn. Mọi thứ ở đây chỉ nằm trong bộ nhớ của trang này.</p>
+      <div class="samples">
+        <div class="sample sample-picture" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"images","title":"Frog flipping a rabbit (Chōjū-giga)","fileName":"frog-rabbit-sumo.jpg","source":"commons.wikimedia.org","address":"https://commons.wikimedia.org/wiki/File:Chouju_sumou.jpg","picture":"samples/frog-rabbit-sumo.jpg"}'>
+          <img src="../samples/frog-rabbit-sumo.jpg" alt="Cuộn tranh mực Chōjū-giga thế kỷ 12 mô tả những chú ếch cổ vũ khi một chú ếch vật ngã một chú thỏ trong môn sumo" width="720" height="456" draggable="false">
+          <span class="sample-kind">Một ảnh</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"links","title":"List of animals awarded human credentials","address":"https://en.wikipedia.org/wiki/List_of_animals_awarded_human_credentials","source":"en.wikipedia.org"}'>
+          <span class="sample-link"><span data-icon="link"></span><span>en.wikipedia.org/wiki/<wbr>List_of_animals_<wbr>awarded_human_<wbr>credentials</span></span>
+          <span class="sample-kind">Một liên kết</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"text","text":"418 I’m a teapot — the resulting entity body MAY be short and stout.","source":"rfc-editor.org","address":"https://www.rfc-editor.org/rfc/rfc2324"}'>
+          <span class="sample-quotation">418 Tôi là ấm trà — phần thân thực thể thu được CÓ THỂ ngắn và bầu.</span>
+          <span class="sample-kind">Một đoạn văn bản</span>
+        </div>
+        <div class="sample" role="button" tabindex="0" draggable="true"
+             data-capture='{"kind":"files","fileName":"Brown-butter-cookies.pdf","source":"Finder"}'>
+          <span class="sample-file"><span data-icon="file"></span>Brown-butter-cookies.pdf</span>
+          <span class="sample-kind">Một tệp</span>
+        </div>
+      </div>
+
+      <div class="video-showcase">
+        <div class="video-card" id="mac-preview">
+          <div class="video-card-head">
+            <h3>Từ màn hình nền của bạn đến thư mục</h3>
+            <span class="video-card-meta">0:09 · Không có tiếng</span>
+          </div>
+          <video controls muted playsinline preload="none" poster="../mac/drop.png" width="1280" height="720" aria-label="Đoạn minh họa im lặng dài chín giây khi kéo ảnh thuyền buồm vào Love trên Mac">
+            <source src="../mac/drop.mp4" type="video/mp4">
+          </video>
+          <p class="video-card-caption">Bản ghi thực tế trên Mac: thả thuyền buồm vào Love và nó xuất hiện ngay trong Finder.</p>
+        </div>
+
+        <section class="video-card demo-panel" id="demo" aria-labelledby="demo-heading">
+          <div class="video-card-head">
+            <h3 id="demo-heading">Hướng dẫn đầy đủ về sản phẩm</h3>
+            <span class="video-card-meta">0:35 · Có phụ đề</span>
+          </div>
+          <video class="demo-video" controls muted playsinline loop preload="metadata" width="1280" height="720" aria-label="Đoạn hướng dẫn im lặng có phụ đề dài 35 giây bao gồm kéo thả nút nổi vào tệp Finder, lưu trữ bảy trang web trên X, GitHub, Reddit và hơn nữa, Lịch sử Quick Look ngoại tuyến, phân loại Xem lại bằng Command-R và tìm kiếm Pro $19 tùy chọn">
+            <source src="../demo.mp4" type="video/mp4">
+            <p class="demo-fallback">Trình duyệt của bạn không thể phát video MP4 trực tiếp. <a href="../demo.mp4">Tải video hướng dẫn (MP4)</a>.</p>
+          </video>
+          <p class="video-card-caption">Kéo thả trên màn hình, lưu trữ bảy trang web, Quick Look, chế độ Xem lại và tìm kiếm.</p>
+        </section>
+      </div>
+    </section>
+
+    <section id="files" aria-labelledby="files-heading">
+      <div class="split-row">
+        <div class="section-words">
+          <h2 id="files-heading">Lượt thích của bạn là những tệp thông thường</h2>
+          <p class="section-lede">Mọi thứ được lưu vào <code>~/Universal Like Button</code> (hoặc bất kỳ thư mục nào bạn chọn), mỗi phản ứng một thư mục—giữ trang nguồn, ứng dụng và ngày lưu ngay trên từng tệp. Không cơ sở dữ liệu độc quyền, không cần tài khoản và không bị khóa cứng.</p>
+          <ul class="points">
+            <li>Thả một tệp vào thư mục phản ứng trong Finder và nó sẽ xuất hiện trong Lịch sử.</li>
+            <li>Di chuyển tệp để đổi phản ứng của tệp, hoặc đổi tên thư mục để đổi tên phản ứng.</li>
+            <li>Liên kết được lưu dưới dạng <code>.webloc</code> trên macOS (<code>.url</code> trên Linux và Windows), văn bản dưới dạng <code>.txt</code>, và ảnh nhúng siêu dữ liệu nguồn gốc vào bên trong tệp để đồng bộ đám mây không bao giờ làm mất nó.</li>
+          </ul>
+        </div>
+        <div class="window" aria-label="Thư mục lưu như hiển thị trong Finder">
+          <div class="window-bar">
+            <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="window-title"><span data-icon="folder"></span>Universal Like Button</span>
+            <span class="window-count" id="listing-count"></span>
+          </div>
+          <ul class="listing" id="listing"></ul>
+        </div>
+      </div>
+
+      <details class="captures">
+        <summary>Xem các thư mục Finder và cửa sổ Lịch sử thực tế</summary>
+        <div class="capture-grid">
+          <img loading="lazy" src="../mac/reaction-folders.png" alt="Một thư mục Finder cho mỗi phản ứng trong năm phản ứng">
+          <img loading="lazy" src="../mac/love-folder.png" alt="Thuyền buồm và hai ảnh nữa được lưu dưới Love">
+          <img loading="lazy" src="../mac/history.png" alt="Cửa sổ Lịch sử của ứng dụng Mac hiển thị bảy mục đã lưu thuộc năm phản ứng">
+        </div>
+      </details>
+
+      <section id="history" class="sub-section" aria-labelledby="history-heading">
+        <h2 id="history-heading">Lịch sử có thể tìm kiếm, nhóm và xem lại</h2>
+        <p class="section-lede">Nhấp vào bất kỳ phản ứng nào trên nút nổi để mở Lịch sử tại đó. Lọc theo phản ứng, loại hoặc trang web.</p>
+        <div class="window history" aria-label="Cửa sổ lịch sử">
+          <div class="history-sidebar" id="history-sidebar"></div>
+          <div class="history-main">
+            <div class="history-bar">
+              <p class="history-title"><strong id="history-title">Tất cả mục</strong> <span id="history-count"></span></p>
+              <label class="search-field">
+                <span data-icon="search"></span>
+                <span class="visually-hidden">Tìm kiếm lịch sử</span>
+                <input id="history-search" type="search" placeholder="Tìm kiếm" autocomplete="off">
+              </label>
+            </div>
+            <div class="history-items" id="history-items"></div>
+          </div>
+        </div>
+        <ul class="points points-row">
+          <li><strong>Chế độ xem linh hoạt:</strong> nhóm theo phiên, ngày, tuần, tháng, trang web hoặc ứng dụng, hoặc chuyển sang danh sách có thể sắp xếp.</li>
+          <li><strong>Chế độ xem lại:</strong> nhấn <kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>, sau đó <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> để di chuyển hoặc sao chép, <kbd class="shortcut" data-keys="delete">Delete</kbd> để chuyển vào Thùng rác, và <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> để hoàn tác.</li>
+          <li><strong>Xem nhanh &amp; tìm kiếm:</strong> nhấn <kbd class="shortcut" data-keys="space">Space</kbd> để xem trước, kéo mục vào bất kỳ ứng dụng nào, hoặc tìm kiếm tiêu đề, URL và văn bản đã lưu khi ngoại tuyến.</li>
+        </ul>
+      </section>
+    </section>
+
+    <section id="sites" aria-labelledby="sites-heading">
+      <h2 id="sites-heading">Lưu những gì bạn thích trên bảy trang web</h2>
+      <p class="section-lede">Kết nối tiện ích Safari hoặc Chromium đi kèm để lượt thích và mục đã lưu trên bảy trang web được lưu vào <code>~/Universal Like Button</code>—với bản sao cục bộ được giữ lại trước khi bài đăng biến mất.</p>
+      <div class="site-grid">
+        <article class="site-card">
+          <h3><span data-icon="heart"></span>X</h3>
+          <p>Lượt thích (trái tim hoặc <kbd class="shortcut" data-keys="l">L</kbd>) và dấu trang (<kbd class="shortcut" data-keys="b">B</kbd>). Lưu ảnh kích thước đầy đủ, video MP4 tối đa 250 MB hoặc văn bản bài đăng.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="bookmark"></span>Bluesky</h3>
+          <p>Lượt thích và bài đăng đã lưu bằng 53 ngôn ngữ. Lưu ảnh kích thước đầy đủ hoặc văn bản bài đăng.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="thumb-up"></span>Reddit</h3>
+          <p>Lượt bình chọn và mục đã lưu. Lưu ảnh, văn bản bài đăng hoặc liên kết.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="pin"></span>Pinterest</h3>
+          <p>Ghim đã lưu (giao diện tiếng Anh). Lưu ảnh đã ghim.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="movie"></span>YouTube</h3>
+          <p>Video và Shorts đã thích. Lưu liên kết kèm tiêu đề và URL.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-github"></span>GitHub</h3>
+          <p>Kho lưu trữ đã gắn sao. Lưu liên kết kèm tiêu đề và mô tả.</p>
+        </article>
+        <article class="site-card">
+          <h3><span data-icon="brand-discord"></span>Discord</h3>
+          <p>Nhấp chuột phải vào tin nhắn, phương tiện hoặc nội dung nhúng trên <code>discord.com</code> để lấy bản ghi và bản sao tệp đính kèm cục bộ. Tính năng ghi 🔖 tùy chọn mặc định bỏ qua Tin nhắn trực tiếp.</p>
+        </article>
+      </div>
+      <ul class="points points-row">
+        <li>Bỏ phản ứng trên một trang web sẽ chuyển bản sao của mục đó vào Thùng rác, trong khi các mục được xếp dưới phản ứng trên nút của riêng bạn vẫn giữ nguyên.</li>
+        <li>Kéo một trang web vào trang web khác trong “Đã cho ở nơi khác” để duyệt chúng cùng nhau mà vẫn giữ các thư mục riêng trên ổ đĩa.</li>
+        <li>Một công tắc tắt ghi nhận trang web ở mọi nơi. “Đếm bài đăng đã xem” mặc định tắt và chỉ thống kê số lượng hàng ngày.</li>
+      </ul>
+
+      <section id="browser" class="sub-section" aria-labelledby="browser-heading">
+        <div class="split-row is-reversed">
+          <div class="section-words">
+            <h2 id="browser-heading">Tiện ích mở rộng Safari và thanh lưu khi nhấp chuột phải</h2>
+            <p class="section-lede">Bật tiện ích Safari đi kèm trong Cài đặt Safari, hoặc thêm tiện ích Chromium. Nhấp chuột phải vào bất cứ đâu—hoặc nhấn <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>—để lưu ngay từ con trỏ.</p>
+            <ul class="points">
+              <li><strong>Bảy trang web có sẵn:</strong> cho phép quyền truy cập tùy chọn <strong>Tất cả trang web</strong> để thanh con trỏ hoạt động ở mọi nơi khác. Các trình soạn thảo tương tác như Figma, Google Docs và Miro mặc định được bỏ qua—giữ <kbd class="shortcut" data-keys="opt" data-keys-other="alt">Option</kbd> để bỏ qua một lần hoặc nhấp <strong>Ẩn trên trang web</strong>.</li>
+              <li><strong>Mục tiêu thông minh:</strong> ảnh có liên kết cho phép chọn <strong>Ảnh</strong> hoặc <strong>Liên kết</strong>, arXiv cho phép chọn <strong>Bài báo</strong> hoặc <strong>PDF</strong>, Hacker News tách <strong>Bài viết</strong>, <strong>Thảo luận</strong> và <strong>Bình luận</strong>, còn mã được lưu dưới dạng Markdown.</li>
+              <li><strong>Lưu bằng bàn phím ở mọi nơi:</strong> nhấn <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd> trên bất kỳ thẻ nào (kể cả PDF), dùng <span class="key-group"><kbd class="shortcut" data-keys="[">[</kbd><span class="key-sep" aria-hidden="true">/</span><kbd class="shortcut" data-keys="]">]</kbd></span> để chuyển mục tiêu, và <span class="key-group"><kbd class="shortcut" data-keys="1">1</kbd><span class="key-sep" aria-hidden="true">–</span><kbd class="shortcut" data-keys="9">9</kbd></span> để lưu.</li>
+            </ul>
+          </div>
+          <div class="window browser" id="browser-window" aria-label="Cửa sổ trình duyệt hiển thị thanh lưu con trỏ">
+            <div class="window-bar">
+              <span class="window-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="browser-address" id="browser-address">artic.edu/artworks/24645</span>
+            </div>
+            <div class="browser-page">
+              <div class="browser-scenes" id="browser-scenes" role="group" aria-label="Mục tiêu trang được mô phỏng"></div>
+              <div class="browser-scene" data-browser-scene="picture">
+                <img id="browser-picture" src="../samples/great-wave.jpg" alt="Tranh khắc gỗ của Katsushika Hokusai mang tên Dưới con sóng ngoài khơi Kanagawa (Sóng lớn)" width="720" height="493" draggable="false">
+              </div>
+              <div class="browser-scene browser-scene-card" data-browser-scene="code" hidden>
+                <p class="browser-scene-kicker">MDN · Thuộc tính CSS text-wrap</p>
+                <pre class="browser-code" id="browser-code"><code>h1 { text-wrap: balance; }</code></pre>
+              </div>
+              <div class="browser-scene browser-scene-card" data-browser-scene="paper" hidden>
+                <p class="browser-scene-kicker">arXiv:2305.07324 · Nghiên cứu của Samuel J. Harris, N. R. McDonald</p>
+                <h3 class="browser-paper-title" id="browser-paper">Sự tụ họp của chim cánh cụt: mô hình liên tục</h3>
+                <p class="browser-paper-abstract">Bất kể hình dạng ban đầu, đàn chim cánh cụt tụ họp trong gió lạnh sẽ tiến hóa thành hình dạng ổn định giống quả trứng.</p>
+              </div>
+              <div class="browser-controls">
+                <button type="button" class="quiet-action" id="browser-menu-button" aria-haspopup="menu" aria-expanded="false">Nhấp chuột phải vào mục tiêu, hoặc hiện menu</button>
+                <button type="button" class="quiet-action" id="browser-keyboard-button" aria-haspopup="dialog" aria-expanded="false">Thử lưu bằng bàn phím <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd></button>
+              </div>
+              <div class="context-menu" id="context-menu" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="profiles" aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading">Tùy chỉnh: thiết lập khởi đầu &amp; trình chỉnh sửa phản ứng</h2>
+      <p class="section-lede">Chọn một mẫu đặt sẵn để cập nhật nút trực tiếp, thư mục Finder và Lịch sử, sau đó tùy chỉnh tối đa chín phản ứng.</p>
+      <div class="profile-grid" id="profile-grid"></div>
+      <div class="profile-detail" id="profile-detail" hidden>
+        <div class="profile-detail-copy">
+          <h3 id="profile-detail-title"></h3>
+          <p id="profile-detail-summary"></p>
+          <p class="profile-detail-note" id="profile-detail-note" hidden></p>
+        </div>
+        <div class="profile-detail-actions">
+          <a class="secondary-action" id="profile-apply-app">Mở trong ứng dụng</a>
+          <button type="button" class="quiet-action" id="profile-copy-link">Sao chép liên kết thiết lập</button>
+          <button type="button" class="quiet-action" id="profile-reset">Đặt lại bản minh họa</button>
+        </div>
+      </div>
+
+      <section id="reactions" class="sub-section" aria-labelledby="reactions-heading">
+        <div class="split-row">
+          <div class="section-words">
+            <h2 id="reactions-heading">Phản ứng của riêng bạn</h2>
+            <p class="section-lede">Giữ tối đa chín phản ứng dưới dạng emoji hoặc biểu tượng Tabler có màu. Chỉnh sửa tại đây cập nhật nút, thư mục và Lịch sử ngay lập tức.</p>
+            <ul class="points">
+              <li>Trong ứng dụng Mac, bạn cũng có thể thêm hình minh họa tùy chỉnh và kéo các phản ứng vào thứ tự.</li>
+              <li>Phím tắt bảng tạm <kbd class="shortcut" data-keys="ctrl+opt+cmd+l">Control-Option-Command-L</kbd> lưu vào phản ứng đầu tiên của bạn.</li>
+            </ul>
+          </div>
+          <div class="editor" id="editor">
+            <div class="editor-style" role="group" aria-label="Hiển thị phản ứng dưới dạng">
+              <span class="editor-style-label">Hiển thị phản ứng dưới dạng</span>
+              <button type="button" data-style="emoji" aria-pressed="false">Emoji</button>
+              <button type="button" data-style="icons" aria-pressed="false">Biểu tượng</button>
+            </div>
+            <ul class="editor-rows" id="editor-rows"></ul>
+            <div class="editor-foot">
+              <div class="editor-foot-actions">
+                <button type="button" class="quiet-action" id="add-reaction"><span data-icon="plus"></span>Thêm phản ứng</button>
+                <button type="button" class="quiet-action" id="share-button"><span data-icon="share"></span>Chia sẻ nút này</button>
+              </div>
+              <span class="editor-count" id="editor-count"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <section id="ai" aria-labelledby="ai-heading">
+      <h2 id="ai-heading">AI cục bộ &amp; MCP chỉ đọc</h2>
+      <p class="section-lede">Kết nối Claude Desktop, Claude Code, Cursor hoặc script cục bộ bằng <code>serve-mcp</code> tích hợp—ngay từ thư mục Finder của bạn, miễn phí và chỉ đọc.</p>
+      <pre class="mcp-snippet"><code>claude mcp add universal-like-button -- "/Applications/Universal Like Button.app/Contents/MacOS/Universal Like Button" serve-mcp</code></pre>
+      <ul class="points points-row">
+        <li><span data-icon="terminal"></span> Năm công cụ chỉ đọc (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>), tài nguyên <code>ulb://</code> và ba lời nhắc tổng hợp.</li>
+        <li>Văn bản web đã lưu được đánh dấu là dữ liệu không đáng tin cậy, và các tệp chỉ còn trên đám mây không bao giờ được tải xuống trong lúc đọc.</li>
+        <li>Chạy cục bộ trên Mac của bạn (hoặc qua <code>like-button-host serve-mcp</code> trên Linux và Windows). Hãy kiểm tra chính sách quyền riêng tư của trợ lý được kết nối trước khi cấp quyền truy cập.</li>
+      </ul>
+    </section>
+
+    <section id="pro" aria-labelledby="pro-heading">
+      <div class="pro-header">
+        <div class="pro-header-copy">
+          <h2 id="pro-heading">Miễn phí trên Mac, có tùy chọn&nbsp;$19&nbsp;Pro</h2>
+          <p class="section-lede">Một khóa cá nhân ngoại tuyến mở khóa tất cả 11 công cụ Pro trên mọi Mac bạn dùng—không đăng ký định kỳ, không tài khoản, không máy chủ giấy phép.</p>
+        </div>
+        <div class="release-control pro-action">
+          <a class="primary-action" data-release-link="checkoutAddress"><span data-icon="key"></span>Mua Pro ($19)</a>
+          <p class="release-note release-status-pill" data-release-note="checkoutAddress"></p>
+        </div>
+      </div>
+
+      <div class="cards pro-cards">
+        <article class="card">
+          <h3><span data-icon="circle-check"></span>Miễn phí mãi mãi (mã nguồn mở)</h3>
+          <p>Nút nổi, thư mục Finder, lưu trữ bảy trang web, tiện ích Safari, Lịch sử, Xem lại (<kbd class="shortcut" data-keys="cmd+r">Command-R</kbd>), nhập dấu trang, <code>export</code> JSONL và <code>serve-mcp</code> cục bộ. Tự biên dịch <code>like-button-host</code> từ mã nguồn trên Linux và Windows.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="key"></span>Pro hợp nhất · trả một lần $19 (macOS 14+)</h3>
+          <p>Mở khóa tất cả 11 công cụ mạnh mẽ cục bộ trong ứng dụng Mac chính thức. Mọi thứ chạy trên Mac của bạn; lập chỉ mục liên kết tùy chọn và LLM từ xa mặc định tắt.</p>
+        </article>
+      </div>
+
+      <div class="pro-feature-grid">
+        <article class="card">
+          <h3><span data-icon="scan"></span>Tìm kiếm &amp; Gợi nhớ</h3>
+          <ul class="pro-list">
+            <li>OCR Apple Vision trên thiết bị cho ảnh &amp; PDF</li>
+            <li>Tìm kiếm ngữ nghĩa cục bộ &amp; Mục liên quan</li>
+            <li>Tìm kiếm trực quan (màu sắc, cảnh, kích thước) &amp; Trình xử lý ảnh gần trùng</li>
+            <li>Chép lời âm thanh, video &amp; YouTube trên thiết bị</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3><span data-icon="markdown"></span>Thư viện &amp; Kho lưu</h3>
+          <ul class="pro-list">
+            <li>Cầu nối kho Obsidian &amp; Markdown (<code>export-markdown</code>) &amp; ảnh chụp <code>.md</code> ngoại tuyến</li>
+            <li>Giải cứu mục tồn (HUD Giải cứu cuộn + đồng bộ GitHub Stars &amp; Bluesky Likes)</li>
+            <li>So sánh sản phẩm, lịch sử giá &amp; Vệ sinh kho lưu trữ (kiểm tra liên kết &amp; Wayback)</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3><span data-icon="world-search"></span>Tự động hóa &amp; AI</h3>
+          <ul class="pro-list">
+            <li>Lập chỉ mục liên kết dễ đọc &amp; GitHub README khi bạn bật (mặc định tắt)</li>
+            <li>Quy tắc tự động phân loại &amp; bản tóm tắt hàng tuần/hàng tháng</li>
+            <li>Gói ngữ cảnh MCP theo phạm vi &amp; HTTP MCP localhost</li>
+            <li>Hỏi kho lưu trữ của bạn (<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>) với LLM cục bộ, hoặc LLM từ xa nếu bạn bật</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="privacy" aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">Quyền riêng tư &amp; quyền truy cập</h2>
+      <div class="cards privacy-cards">
+        <article class="card">
+          <h3><span data-icon="cloud-off"></span>Tệp của bạn, trên Mac của bạn</h3>
+          <p>Mọi thứ nằm trong <code>~/Universal Like Button</code> hoặc bất kỳ thư mục nào bạn chọn. Ứng dụng tải phương tiện bạn lưu, kiểm tra GitHub để nhận bản cập nhật có chữ ký (có thể bật tắt trong Cài đặt) và chỉ đăng lên Discord khi bạn kích hoạt webhook đã cấu hình.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="lock"></span>Quyền macOS tối thiểu</h3>
+          <p>Lưu không cần quyền Trợ năng, Ghi màn hình hoặc truy cập thư mục được bảo vệ. Nhận dạng giọng nói chỉ được yêu cầu nếu bạn bật chép lời trên thiết bị.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="puzzle"></span>Bảy trang web được chỉ định, thêm nữa chỉ khi được cho phép</h3>
+          <p>Script nội dung chạy trên X, YouTube, Reddit, GitHub, Bluesky, Pinterest và Discord. Các trang khác chỉ được đọc nếu bạn bật <strong>Tất cả trang web</strong> (chuyển sang tùy chọn khác sẽ thu hồi quyền truy cập các trang đó) hoặc nhấn <kbd class="shortcut" data-keys="ctrl+shift+l" data-keys-other="alt+shift+s">Control-Shift-L</kbd>. Không có gì chạy trong cửa sổ riêng tư.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="trash"></span>Không có gì bị xóa vĩnh viễn</h3>
+          <p>Xóa một mục hoặc phản ứng sẽ chuyển nó vào Thùng rác, và <kbd class="shortcut" data-keys="cmd+z">Command-Z</kbd> sẽ đưa nó trở lại. Các thao tác ghi được thực hiện theo bước và không bao giờ ghi đè tệp khác.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="database-off"></span>Bộ nhớ đệm có thể dựng lại bên ngoài kho lưu của bạn</h3>
+          <p>Chỉ mục tìm kiếm của Pro nằm trong Caches của macOS—bên ngoài thư mục lưu của bạn để đồng bộ iCloud luôn gọn gàng—và có thể xóa rồi dựng lại bất cứ lúc nào. Vision OCR và Nhận dạng giọng nói chạy trên thiết bị.</p>
+        </article>
+        <article class="card">
+          <h3><span data-icon="shield-check"></span>Chỉ kết nối mạng khi bạn bật &amp; khóa ngoại tuyến</h3>
+          <p>Lập chỉ mục liên kết và README, Bổ sung tài khoản, tra cứu Wayback, làm mới giá và kiểm tra liên kết không bao giờ thăm dò ngầm. Thanh toán Pro tùy chọn do Polar xử lý qua <code>licenses@memorysynchub.com</code>; khóa xác minh 100% ngoại tuyến.</p>
+        </article>
+      </div>
+      <details class="privacy-details">
+        <summary>Chi tiết kỹ thuật &amp; quyền truy cập</summary>
+        <ul>
+          <li><strong>Quyền của tiện ích (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> trò chuyện trực tiếp với ứng dụng cục bộ hoặc <code>like-button-host</code> trên máy tính của bạn—không tồn tại máy chủ nhà phát triển nào. <code>contextMenus</code> thêm menu nhấp chuột phải <em>Lưu với phản ứng</em>, và <code>scripting</code> chèn các trợ giúp lưu theo yêu cầu chỉ khi bạn gọi chúng. <code>alarms</code> xử lý số lượng bài đăng hàng ngày theo lô (khi được bật), thử lại kết nối bị ngắt với trình hỗ trợ cục bộ, gửi lại các phản ứng đã lưu khi ngoại tuyến mỗi phút một lần cho đến khi được ghi nhận, và kiểm tra cập nhật <code>manifest.json</code> chưa đóng gói chỉ trong bản cài đặt dành cho nhà phát triển. <code>storage</code> đồng bộ các công tắc của ứng dụng cục bộ, giữ hàng đợi thử lại khi ngắt kết nối tối đa 500 phản ứng đang chờ trong tối đa một tuần (không bao gồm địa chỉ tệp đính kèm Discord đã ký), và lưu trữ các bản tóm tắt FNV-1a của phiên hiển thị bài đăng tạm thời, giới hạn 10.000 khóa mỗi ngày—không bao giờ lưu URL duyệt web dạng văn bản thuần.</li>
+          <li><strong>Kiểm tra trang web &amp; công tắc tùy chọn:</strong> Trên các trang web có bật ghi nhận phản ứng, tiện ích kiểm tra xem có bài đăng và nút phản ứng đọc được hay không và chỉ ghi các ngày theo lịch (không bao giờ ghi địa chỉ trang) vào <code>site-checks.json</code>, cảnh báo sau ba ngày không có nút hoạt động. “Đếm bài đăng đã xem” mặc định tắt (và không bao giờ chạy trên Discord). “Ghi chú nguồn gốc bản sao” mặc định tắt, loại trừ Tin nhắn trực tiếp Discord và chỉ gửi địa chỉ, tiêu đề và thời gian của trang—không bao giờ gửi những gì bạn đã sao chép.</li>
+          <li><strong>Phạm vi trình duyệt &amp; thử lại khi ngoại tuyến:</strong> Script nội dung tĩnh chạy trên bảy trang web được chỉ định (cùng dịch vụ nhúng phân phối của X, <code>cdn.syndication.twimg.com</code>, cho URL video truyền phát) và làm mới các thẻ đang mở trên những trang đó khi tiện ích cập nhật. Tính năng lưu theo yêu cầu dùng <code>activeTab</code> và chỉ đọc mục tiêu dưới con trỏ hoặc vùng chọn cho đến khi bạn chọn một phản ứng. Tệp kê khai khai báo <code>"incognito": "not_allowed"</code>. Giữ ứng dụng Mac mở khi lưu bằng tiện ích Safari đi kèm. Tiện ích trình duyệt 0.1.132 trở lên có thể xếp hàng một phản ứng trong trình duyệt khi không liên lạc được với ứng dụng và thử lại trong tối đa một tuần.</li>
+          <li><strong>Bí mật Chuỗi khóa, webhook &amp; bổ sung ngược:</strong> Các bản phát hành kiểm tra tự động một nguồn cập nhật Sparkle có chữ ký (có thể bật tắt trong Cài đặt → Chung → Tự động) mà không gửi lịch sử hay dữ liệu người dùng. URL webhook kênh/luồng Discord tùy chọn và mã thông báo API Giải cứu mục tồn Pro tùy chọn (GitHub Stars, Bluesky Likes) chỉ nằm trong chuỗi khóa đăng nhập macOS của bạn—không bao giờ trong thư mục lưu, <code>settings.json</code>, <code>export</code> hoặc <code>serve-mcp</code>. Tải lên Discord ra ngoài sẽ loại bỏ siêu dữ liệu ULB nhúng khỏi ảnh PNG/JPEG trước khi gửi trực tiếp đến <code>discord.com</code> khi bạn chủ động gửi hoặc thả nội dung vào phản ứng đã liên kết. Giải cứu cuộn chỉ dành cho Pro chạy khi đã kích hoạt giấy phép và được bắt đầu rõ ràng khi cuộn trang Likes, Bookmarks hoặc Saved.</li>
+          <li><strong>AI cục bộ, lập chỉ mục &amp; thanh toán Pro tùy chọn:</strong> OCR Apple Vision và Nhận dạng giọng nói cục bộ chạy trên thiết bị. Bộ nhớ đệm tìm kiếm có thể dựng lại nằm ngoài thư mục lưu của bạn trong Caches của macOS. Lập chỉ mục liên kết dễ đọc và GitHub README khi bạn bật (mặc định tắt), tra cứu Wayback Machine thủ công, làm mới giá thủ công, kiểm tra liên kết thủ công và Bổ sung tài khoản thủ công đều dùng chuyển hướng chỉ HTTPS và chặn địa chỉ mạng riêng tư, không thăm dò ngầm. Gói ngữ cảnh MCP theo phạm vi, hàm băm mã thông báo bearer theo từng ứng dụng khách và nhật ký kiểm toán đọc chỉ nối thêm cục bộ chỉ nằm trên Mac của bạn trong Application Support (giới hạn cho tài khoản người dùng của bạn và không bao giờ được truyền đi). Máy chủ Streamable HTTP MCP luôn chạy sẵn tùy chọn mặc định tắt, chỉ liên kết với <code>127.0.0.1</code>, từ chối tiêu đề <code>Origin</code>/<code>Host</code> lạ và yêu cầu mã thông báo bearer. Hỏi kho lưu trữ của bạn (<kbd class="shortcut" data-keys="cmd+k">Command-K</kbd>) giới hạn các điểm cuối Ollama/LM Studio cục bộ ở vòng lặp cục bộ (<code>127.0.0.1</code> / <code>localhost</code>) trừ khi bạn chủ động đồng ý dùng máy chủ LLM từ xa. Thanh toán Pro $19 tùy chọn được Polar xử lý với việc giao khóa qua email từ <code>licenses@memorysynchub.com</code>; kích hoạt xác minh khóa Ed25519 100% ngoại tuyến với không lần gọi máy chủ giấy phép nào.</li>
+        </ul>
+      </details>
+      <p class="aside">Bản minh họa này giữ các thay đổi trong bộ nhớ cho đến khi bạn rời đi. Trang web sử dụng Cloudflare Web Analytics không cookie cho các chỉ số lưu lượng và hiệu suất tổng hợp. Ứng dụng Mac không thu thập dữ liệu phân tích.</p>
+    </section>
+
+    <section id="install" aria-labelledby="install-heading">
+      <h2 id="install-heading">Bắt đầu trên Mac của bạn</h2>
+      <p class="section-lede">Miễn phí cho Mac Apple silicon chạy macOS 14 trở lên. Nút nổi hoạt động độc lập—tiện ích trình duyệt là tùy chọn.</p>
+      <ol class="steps">
+        <li class="step">
+          <h3>Cài đặt ứng dụng</h3>
+          <p>Tải xuống tệp ảnh đĩa có chữ ký và kéo Universal Like Button vào Applications, hoặc cài đặt qua Homebrew bên dưới.</p>
+          <div class="release-control">
+            <a class="primary-action" data-release-link="diskImageAddress"><span data-icon="download"></span>Tải miễn phí cho Mac</a>
+            <p class="release-note" data-release-note="diskImageAddress"></p>
+          </div>
+        </li>
+        <li class="step">
+          <h3>Thực hiện lần lưu đầu tiên</h3>
+          <p>Kéo một bức ảnh lên nút nổi và thả vào Love. Mở <code>~/Universal Like Button/Love</code> trong Finder để thấy ngay tệp thông thường.</p>
+        </li>
+        <li class="step" id="extension">
+          <h3>Bật tiện ích trình duyệt</h3>
+          <p><strong>Safari (đi kèm):</strong> mở Safari → Cài đặt → Tiện ích mở rộng, bật Universal Like Button và cho phép những trang web bạn chọn. Giữ ứng dụng Mac mở trong khi lưu.</p>
+          <div class="extension-divider">
+            <p class="extension-label">Trình duyệt Chromium</p>
+            <div class="release-control">
+              <a class="secondary-action" data-release-link="extensionAddress"><span data-icon="brand-chrome"></span>Thêm vào Chrome</a>
+              <p class="release-note release-status-pill" data-release-note="extensionAddress"></p>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div class="brew-bar">
+        <span class="brew-bar-label">Homebrew</span>
+        <pre class="brew-snippet"><code>brew install --cask fluffyrabbot/tap/universal-like-button</code></pre>
+      </div>
+      <noscript><p><a href="https://github.com/fluffyrabbot/ulb/releases/latest">Tải tệp ảnh đĩa Mac từ GitHub Releases</a></p></noscript>
+      <p class="aside">Trên Linux và Windows, tiện ích trình duyệt và trình hỗ trợ cục bộ đi kèm (<code>like-button-host</code>) được biên dịch từ mã nguồn và lưu vào <code>Universal Like Button</code> trong thư mục cá nhân của bạn, nơi trình quản lý tệp chính là lịch sử. Hiện chưa có cửa sổ máy tính để bàn trên các nền tảng đó.</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Universal Like Button <span data-release-text="version"></span> · Xuất bản bởi <a href="https://memorysynchub.com/">Memory Sync Hub LLC</a> (<a href="https://memorysynchub.com/privacy">Quyền riêng tư</a> · <a href="https://memorysynchub.com/terms">Điều khoản</a> · <a href="https://memorysynchub.com/support">Hỗ trợ</a> · <a href="https://memorysynchub.com/refund-policy">Chính sách hoàn tiền</a>)</p>
+    <p>Biểu tượng từ <a href="https://tabler.io/icons">Tabler</a> và hình động vật từ <a href="https://github.com/microsoft/fluentui-emoji">Fluent UI Emoji</a> (MIT). Tác phẩm mẫu từ Viện Nghệ thuật Chicago (CC0), NASA và Wikimedia Commons (Phạm vi công cộng). <a data-release-link="sourceAddress" hidden>Mã nguồn</a></p>
+  </footer>
+
+  <p id="notice" class="notice" role="status" aria-live="polite"></p>
+</body>
+</html>

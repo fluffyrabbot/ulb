@@ -1,0 +1,718 @@
+{
+  "home::a.001": {
+    "value": "Saltar al contenido",
+    "source_hash": "fa9690a8ded3ca00"
+  },
+  "home::a.003": {
+    "value": "Pruébalo",
+    "source_hash": "a4875ca77b10ba70"
+  },
+  "home::a.004": {
+    "value": "Historial",
+    "source_hash": "de4ee62694da85c3"
+  },
+  "home::a.005": {
+    "value": "Navegador",
+    "source_hash": "5159b18a348d8c6c"
+  },
+  "home::a.006": {
+    "value": "Personalizar",
+    "source_hash": "48546feb99d6945c"
+  },
+  "home::a.007": {
+    "value": "Pro",
+    "source_hash": "5a6af04df9f87e37"
+  },
+  "home::a.008": {
+    "value": "Privacidad",
+    "source_hash": "3a1999b0b22f6d12"
+  },
+  "home::a.009": {
+    "value": "Descargar",
+    "source_hash": "2558d0c03473b599"
+  },
+  "home::a.017": {
+    "value": "Activar en Universal Like Button",
+    "source_hash": "1d45fdf028196b8b"
+  },
+  "home::a.022": {
+    "value": "<span data-icon=\"download\"></span>Descarga gratis para Mac",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.100": {
+    "value": "Abrir en la aplicación",
+    "source_hash": "1b6b07d14e08df84"
+  },
+  "home::a.120": {
+    "value": "<span data-icon=\"key\"></span>Obtén Pro ($19)",
+    "source_hash": "61fd7b1c328a3df2"
+  },
+  "home::a.163": {
+    "value": "<span data-icon=\"download\"></span>Descarga gratis para Mac",
+    "source_hash": "d4c92d2808753935"
+  },
+  "home::a.169": {
+    "value": "<span data-icon=\"brand-chrome\"></span>Agregar a Chrome",
+    "source_hash": "e7b7e1f344863eaf"
+  },
+  "home::attr.alt.024": {
+    "value": "Litografía de 1909 de Théophile-Alexandre Steinlen de un gato atigrado de ojos verdes recostado en un cojín rosa",
+    "source_hash": "3801ccb5738cd5e2"
+  },
+  "home::attr.alt.030": {
+    "value": "Pergamino de tinta Chōjū-giga del siglo XII que muestra a ranas animando mientras una rana voltea a un conejo en sumo",
+    "source_hash": "8792ea0b770789fd"
+  },
+  "home::attr.alt.054": {
+    "value": "Una carpeta de Finder para cada una de las cinco reacciones",
+    "source_hash": "8d2127bc0074c071"
+  },
+  "home::attr.alt.055": {
+    "value": "El velero y dos imágenes más guardadas en Love",
+    "source_hash": "c5cffa1eb1bb39c8"
+  },
+  "home::attr.alt.056": {
+    "value": "La ventana Historial de la app para Mac que muestra siete guardados en cinco reacciones",
+    "source_hash": "6ecc7a2d485c1a53"
+  },
+  "home::attr.alt.091": {
+    "value": "Grabado en madera de Katsushika Hokusai Bajo la ola en Kanagawa (La gran ola)",
+    "source_hash": "de5679516cfd9020"
+  },
+  "home::attr.aria_label.002": {
+    "value": "Secciones",
+    "source_hash": "06f2e669eb81f8d9"
+  },
+  "home::attr.aria_label.010": {
+    "value": "Botón de reacción",
+    "source_hash": "b992b565154bc0fc"
+  },
+  "home::attr.aria_label.039": {
+    "value": "Demostración silenciosa de nueve segundos de cómo se arrastra una imagen de un velero a Love en una Mac",
+    "source_hash": "0641e3c0eaf5f1e3"
+  },
+  "home::attr.aria_label.043": {
+    "value": "Recorrido silencioso con subtítulos de 35 segundos que cubre arrastrar y soltar del botón flotante a archivos de Finder, archivado de siete sitios en X, GitHub, Reddit y más, Historial con Quick Look sin conexión, clasificación en Revisión con Command-R y la búsqueda Pro opcional de $19",
+    "source_hash": "fb3c870b9b4e8f40"
+  },
+  "home::attr.aria_label.051": {
+    "value": "El almacén",
+    "source_hash": "b9dc3d3d041535ef"
+  },
+  "home::attr.aria_label.059": {
+    "value": "La ventana de Historial",
+    "source_hash": "fb4da1dceca0c1db"
+  },
+  "home::attr.aria_label.088": {
+    "value": "Una ventana de navegador que muestra la barra de captura del puntero",
+    "source_hash": "a9b72021f113bd66"
+  },
+  "home::attr.aria_label.090": {
+    "value": "Objetivo de página simulado",
+    "source_hash": "2a5ac58abaeb1f83"
+  },
+  "home::attr.aria_label.107": {
+    "value": "Mostrar reacciones como",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::button.018": {
+    "value": "Copiar clave de licencia",
+    "source_hash": "315578dea835b052"
+  },
+  "home::button.027": {
+    "value": "<span data-icon=\"share\"></span>Enviar enlace a Mac",
+    "source_hash": "cbe69177f414580a"
+  },
+  "home::button.096": {
+    "value": "Haz clic derecho en el objetivo o muestra el menú",
+    "source_hash": "99692cbe180cd6ba"
+  },
+  "home::button.097": {
+    "value": "Prueba la captura con teclado <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>",
+    "source_hash": "6f4aea5879fcca3b"
+  },
+  "home::button.101": {
+    "value": "Copiar enlace de configuración",
+    "source_hash": "b0719dc1602efb05"
+  },
+  "home::button.102": {
+    "value": "Restablecer demostración",
+    "source_hash": "fc53ad022db73439"
+  },
+  "home::button.109": {
+    "value": "Emoji",
+    "source_hash": "9662ee76bc867985"
+  },
+  "home::button.110": {
+    "value": "Iconos",
+    "source_hash": "f80da4e8956d0255"
+  },
+  "home::button.111": {
+    "value": "<span data-icon=\"plus\"></span>Agregar reacción",
+    "source_hash": "0be0538a563c1fb4"
+  },
+  "home::button.112": {
+    "value": "<span data-icon=\"share\"></span>Compartir este botón",
+    "source_hash": "e43124a9752b36ad"
+  },
+  "home::h1.020": {
+    "value": "Tus “me gusta” son tuyos.<br>Conserva de dónde vienen.",
+    "source_hash": "44b2faaaf4178fde"
+  },
+  "home::h2.015": {
+    "value": "Activa Universal Like Button Pro",
+    "source_hash": "0187e4d18825579d"
+  },
+  "home::h2.028": {
+    "value": "Todo puede gustarte",
+    "source_hash": "ada461288f0edf64"
+  },
+  "home::h2.046": {
+    "value": "Tus “me gusta” son archivos comunes",
+    "source_hash": "66f533e0b6309118"
+  },
+  "home::h2.057": {
+    "value": "Un historial que puedes buscar, agrupar y revisar",
+    "source_hash": "aa67b247f7bed04e"
+  },
+  "home::h2.065": {
+    "value": "Guarda lo que te gusta en siete sitios",
+    "source_hash": "4073cf048e9762ec"
+  },
+  "home::h2.083": {
+    "value": "Extensión de Safari y barra de captura con clic derecho",
+    "source_hash": "5b54608b577652ea"
+  },
+  "home::h2.098": {
+    "value": "Personalizar: configuraciones iniciales y editor de reacciones",
+    "source_hash": "1bce2750ae3d7009"
+  },
+  "home::h2.103": {
+    "value": "Reacciones a tu gusto",
+    "source_hash": "684fcddf935a101a"
+  },
+  "home::h2.113": {
+    "value": "IA local y MCP de solo lectura",
+    "source_hash": "d5b2a2c93f3fdbc4"
+  },
+  "home::h2.118": {
+    "value": "Gratis en Mac, con&nbsp;$19&nbsp;Pro opcional",
+    "source_hash": "e8e037ff47a4cfe7"
+  },
+  "home::h2.139": {
+    "value": "Privacidad y permisos",
+    "source_hash": "a7ceca1f3e73a1a8"
+  },
+  "home::h2.159": {
+    "value": "Empieza en tu Mac",
+    "source_hash": "63301221e97e46d7"
+  },
+  "home::h3.037": {
+    "value": "De tu escritorio a una carpeta",
+    "source_hash": "eaf87c84f416772a"
+  },
+  "home::h3.041": {
+    "value": "Recorrido completo por el producto",
+    "source_hash": "90202a92c758ac1e"
+  },
+  "home::h3.068": {
+    "value": "<span data-icon=\"bookmark\"></span> Bluesky",
+    "source_hash": "9847326e02b9167d"
+  },
+  "home::h3.070": {
+    "value": "<span data-icon=\"thumb-up\"></span> Reddit",
+    "source_hash": "4dcd2b22e1f121ce"
+  },
+  "home::h3.072": {
+    "value": "<span data-icon=\"pin\"></span> Pinterest",
+    "source_hash": "ec42908f8170c9e8"
+  },
+  "home::h3.074": {
+    "value": "<span data-icon=\"movie\"></span> YouTube",
+    "source_hash": "fe40a26a745a7ebf"
+  },
+  "home::h3.076": {
+    "value": "<span data-icon=\"brand-github\"></span> GitHub",
+    "source_hash": "15fe5d17617b4c93"
+  },
+  "home::h3.078": {
+    "value": "<span data-icon=\"brand-discord\"></span> Discord",
+    "source_hash": "3911d509ad34d350"
+  },
+  "home::h3.094": {
+    "value": "Pingüinos apiñados: un modelo continuo",
+    "source_hash": "58ffe65ec13648ed"
+  },
+  "home::h3.121": {
+    "value": "<span data-icon=\"circle-check\"></span>Gratis para siempre (código abierto)",
+    "source_hash": "46309e0cf4baad41"
+  },
+  "home::h3.123": {
+    "value": "<span data-icon=\"key\"></span>Pro unificado · $19 pago único (macOS 14+)",
+    "source_hash": "d729b6ffc5bb7cf4"
+  },
+  "home::h3.125": {
+    "value": "<span data-icon=\"scan\"></span>Búsqueda y recuperación",
+    "source_hash": "240bca44150f4608"
+  },
+  "home::h3.130": {
+    "value": "<span data-icon=\"markdown\"></span>Biblioteca y bóveda",
+    "source_hash": "f36c4cbdbc6017a0"
+  },
+  "home::h3.134": {
+    "value": "<span data-icon=\"world-search\"></span>Automatización e IA",
+    "source_hash": "353b4257b49306d1"
+  },
+  "home::h3.140": {
+    "value": "<span data-icon=\"cloud-off\"></span>Tus archivos, en tu Mac",
+    "source_hash": "2f4051be3fd585f2"
+  },
+  "home::h3.142": {
+    "value": "<span data-icon=\"lock\"></span>Permisos mínimos de macOS",
+    "source_hash": "596b9fc34be7d4b9"
+  },
+  "home::h3.144": {
+    "value": "<span data-icon=\"puzzle\"></span>Siete sitios nombrados, más solo si lo permites",
+    "source_hash": "80316352bb03a54e"
+  },
+  "home::h3.146": {
+    "value": "<span data-icon=\"trash\"></span>Nada se elimina para siempre",
+    "source_hash": "2f0e9fe691a745e2"
+  },
+  "home::h3.148": {
+    "value": "<span data-icon=\"database-off\"></span>Caché reconstruible fuera de tu almacén",
+    "source_hash": "9fe8b68dc694ab4b"
+  },
+  "home::h3.150": {
+    "value": "<span data-icon=\"shield-check\"></span>Red opcional y claves sin conexión",
+    "source_hash": "81d99d90acbdd07c"
+  },
+  "home::h3.161": {
+    "value": "Instala la app",
+    "source_hash": "927af2adce7d9c0a"
+  },
+  "home::h3.164": {
+    "value": "Haz tu primer guardado",
+    "source_hash": "a8a948b8dd5601af"
+  },
+  "home::h3.166": {
+    "value": "Activa la extensión del navegador",
+    "source_hash": "4c16d401d499c272"
+  },
+  "home::li.048": {
+    "value": "Suelta un archivo en una carpeta de reacción en Finder y aparecerá en Historial.",
+    "source_hash": "a79f2b35e5e78c98"
+  },
+  "home::li.049": {
+    "value": "Mueve un archivo para cambiar su reacción o cambia el nombre de una carpeta para renombrar la reacción.",
+    "source_hash": "13643e83e0801585"
+  },
+  "home::li.050": {
+    "value": "Los enlaces se guardan como <code>.webloc</code> en macOS (<code>.url</code> en Linux y Windows), el texto como <code>.txt</code>, y las imágenes incrustan metadatos de origen dentro del archivo para que la sincronización en la nube nunca los quite.",
+    "source_hash": "5fca879008d4e1c2"
+  },
+  "home::li.062": {
+    "value": "<strong>Vistas flexibles:</strong> agrupa por sesión, día, semana, mes, sitio o app, o cambia a una lista ordenable.",
+    "source_hash": "16d4f0f78aabd2f1"
+  },
+  "home::li.063": {
+    "value": "<strong>Modo de revisión:</strong> presiona <kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>, luego <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> para mover o copiar, <kbd class=\"shortcut\" data-keys=\"delete\">Delete</kbd> para enviar a la Papelera y <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> para deshacer.",
+    "source_hash": "b5745a4337401100"
+  },
+  "home::li.064": {
+    "value": "<strong>Quick Look y búsqueda:</strong> presiona <kbd class=\"shortcut\" data-keys=\"space\">Space</kbd> para previsualizar, arrastra elementos a cualquier app o busca títulos, URL y texto guardado sin conexión.",
+    "source_hash": "22dbaa5174cd5fbe"
+  },
+  "home::li.080": {
+    "value": "Quitar una reacción en un sitio mueve su copia a la Papelera, mientras que los elementos clasificados en las reacciones de tu propio botón quedan intactos.",
+    "source_hash": "96a405e414c84e34"
+  },
+  "home::li.081": {
+    "value": "Arrastra un sitio sobre otro en Dados en otro lugar para explorarlos juntos sin dejar de tener carpetas separadas en el disco.",
+    "source_hash": "fe7af1a277cb05fc"
+  },
+  "home::li.082": {
+    "value": "Un interruptor desactiva el registro de sitios en todas partes. Contar publicaciones vistas permanece desactivado de forma predeterminada y solo cuenta totales diarios.",
+    "source_hash": "67d9a2068178cb41"
+  },
+  "home::li.085": {
+    "value": "<strong>Siete sitios de fábrica:</strong> permite el acceso opcional a <strong>Todos los sitios</strong> para la barra del puntero en el resto. Los editores interactivos como Figma, Google Docs y Miro se omiten de forma predeterminada: mantén presionada <kbd class=\"shortcut\" data-keys=\"opt\" data-keys-other=\"alt\">Opción</kbd> para saltarlos una vez o haz clic en <strong>Ocultar en el sitio</strong>.",
+    "source_hash": "9fbeb0bc0fd71b3a"
+  },
+  "home::li.086": {
+    "value": "<strong>Objetivos inteligentes:</strong> las fotos enlazadas ofrecen <strong>Imagen</strong> o <strong>Enlace</strong>, arXiv ofrece <strong>Artículo</strong> o <strong>PDF</strong>, Hacker News divide en <strong>Artículo</strong>, <strong>Debate</strong> y <strong>Comentario</strong>, y el código se guarda como Markdown.",
+    "source_hash": "928c49897be3944c"
+  },
+  "home::li.087": {
+    "value": "<strong>Captura con teclado en cualquier lugar:</strong> presiona <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> en cualquier pestaña (incluidos PDF), usa <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"[\">[</kbd><span class=\"key-sep\" aria-hidden=\"true\">/</span><kbd class=\"shortcut\" data-keys=\"]\">]</kbd></span> para cambiar de objetivo y <span class=\"key-group\"><kbd class=\"shortcut\" data-keys=\"1\">1</kbd><span class=\"key-sep\" aria-hidden=\"true\">–</span><kbd class=\"shortcut\" data-keys=\"9\">9</kbd></span> para guardar.",
+    "source_hash": "55c7abe8fe0ba180"
+  },
+  "home::li.105": {
+    "value": "En la app para Mac también puedes agregar ilustraciones personalizadas y arrastrar las reacciones para ordenarlas.",
+    "source_hash": "666508ceaedaede9"
+  },
+  "home::li.106": {
+    "value": "El atajo del portapapeles <kbd class=\"shortcut\" data-keys=\"ctrl+opt+cmd+l\">Control-Option-Command-L</kbd> guarda en tu primera reacción.",
+    "source_hash": "0bc6f96faf9fb06b"
+  },
+  "home::li.115": {
+    "value": "<span data-icon=\"terminal\"></span> Cinco herramientas de solo lectura (<code>reactions</code>, <code>sessions</code>, <code>items</code>, <code>item</code>, <code>related</code>), recursos <code>ulb://</code> y tres indicaciones de síntesis.",
+    "source_hash": "031d0a8b4abecf49"
+  },
+  "home::li.116": {
+    "value": "El texto web guardado se marca como datos de desconfianza y los archivos expulsados de la nube nunca se descargan durante las lecturas.",
+    "source_hash": "6d861f39993e0289"
+  },
+  "home::li.117": {
+    "value": "Se ejecuta localmente en tu Mac (o mediante <code>like-button-host serve-mcp</code> en Linux y Windows). Revisa la política de privacidad de cualquier asistente conectado antes de conceder acceso.",
+    "source_hash": "44bc7a78fab6cbcc"
+  },
+  "home::li.126": {
+    "value": "OCR de Apple Vision en el dispositivo para imágenes y PDF",
+    "source_hash": "a3768482607545fb"
+  },
+  "home::li.127": {
+    "value": "Búsqueda semántica local y elementos relacionados",
+    "source_hash": "bcb679f6cff1a719"
+  },
+  "home::li.128": {
+    "value": "Búsqueda visual (color, escena, tamaño) y resolución de casi duplicados",
+    "source_hash": "bb8b5c228e5eb386"
+  },
+  "home::li.129": {
+    "value": "Transcripción de audio, video y YouTube en el dispositivo",
+    "source_hash": "07dd0905ec65af6b"
+  },
+  "home::li.131": {
+    "value": "Puente de bóveda de Obsidian y Markdown (<code>export-markdown</code>) y instantáneas <code>.md</code> sin conexión",
+    "source_hash": "6c87e4d7ac066dcc"
+  },
+  "home::li.132": {
+    "value": "Rescate de pendientes (HUD de rescate al desplazarse + sincronización de estrellas de GitHub y me gusta de Bluesky)",
+    "source_hash": "ae732a366942ea82"
+  },
+  "home::li.133": {
+    "value": "Comparación de productos, historial de precios e higiene de la colección (revisión de enlaces y Wayback)",
+    "source_hash": "4b1feb7f9ae4443a"
+  },
+  "home::li.135": {
+    "value": "Indexación opcional de enlaces legibles y README de GitHub (desactivada de forma predeterminada)",
+    "source_hash": "8bf89990831ebe93"
+  },
+  "home::li.136": {
+    "value": "Reglas de clasificación automática y resúmenes semanales/mensuales",
+    "source_hash": "7ec74522a93e35c3"
+  },
+  "home::li.137": {
+    "value": "Paquetes de contexto MCP con alcance y MCP HTTP en localhost",
+    "source_hash": "09e0f7d9bbac4e2d"
+  },
+  "home::li.138": {
+    "value": "Pregunta a tu colección (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) con LLM locales o remotos autorizados",
+    "source_hash": "aa85a4bdb3df517f"
+  },
+  "home::li.153": {
+    "value": "<strong>Permisos de la extensión (<code>alarms</code>, <code>storage</code>, <code>nativeMessaging</code>, <code>contextMenus</code>, <code>scripting</code>):</strong> <code>nativeMessaging</code> se comunica directamente con la app local o con <code>like-button-host</code> en tu computadora: no existe ningún servidor de desarrollador. <code>contextMenus</code> agrega el menú <em>Guardar con reacción</em> al hacer clic derecho, y <code>scripting</code> inyecta ayudantes de captura bajo demanda solo cuando los invocas. <code>alarms</code> vacía los recuentos diarios de publicaciones en lotes (cuando está activado), reintenta conexiones de host desconectadas, reenvía las reacciones guardadas sin conexión una vez por minuto hasta que se registran y comprueba actualizaciones de <code>manifest.json</code> sin empaquetar solo en instalaciones de desarrollador. <code>storage</code> refleja los interruptores de la app local, mantiene una cola de reintentos desconectada de hasta 500 reacciones pendientes por hasta una semana (excluyendo direcciones de adjuntos de Discord firmadas) y almacena resúmenes FNV-1a volátiles de impresiones de publicaciones solo de sesión, limitados a 10,000 claves por día; nunca URL de navegación en texto plano.",
+    "source_hash": "8be8e9ed70526426"
+  },
+  "home::li.154": {
+    "value": "<strong>Comprobaciones de sitios e interruptores opcionales:</strong> En los sitios donde está activado el registro de reacciones, la extensión comprueba si hay publicaciones y botones de reacción legibles y registra solo días de calendario (nunca direcciones de páginas) en <code>site-checks.json</code>, con una advertencia tras tres días sin un botón funcional. Contar publicaciones vistas permanece desactivado de forma predeterminada (y nunca se ejecuta en Discord). Anotar de dónde vienen las copias permanece desactivado de forma predeterminada, excluye los mensajes directos de Discord y envía solo la dirección, el título y la hora de la página; nunca lo que copiaste.",
+    "source_hash": "68c416a1a5734ff7"
+  },
+  "home::li.155": {
+    "value": "<strong>Alcance del navegador y reintento sin conexión:</strong> Los scripts de contenido estáticos se ejecutan en los siete sitios nombrados (además del servicio de incrustación de sindicación de X, <code>cdn.syndication.twimg.com</code>, para URL de video transmitido) y actualizan las pestañas abiertas en esos sitios cuando se actualiza la extensión. La captura bajo demanda usa <code>activeTab</code> y lee solo el objetivo bajo el puntero o la selección hasta que eliges una reacción. El manifiesto declara <code>\"incognito\": \"not_allowed\"</code>. Mantén abierta la app para Mac cuando guardes con la extensión de Safari incluida. La extensión de navegador 0.1.132 o posterior puede poner en cola una reacción en tu navegador mientras la app no está disponible y reintentar durante hasta una semana.",
+    "source_hash": "eeb88106d7ffa2b5"
+  },
+  "home::li.156": {
+    "value": "<strong>Secretos del llavero, webhooks y backfill:</strong> Las versiones publicadas comprueban automáticamente un canal de actualizaciones Sparkle firmado (se puede activar en Ajustes → General → Automático) sin enviar historial ni datos de usuario. Las URL opcionales de webhooks de canales/hilos de Discord y los tokens opcionales de la API de Pro Backlog Rescue (estrellas de GitHub, me gusta de Bluesky) viven estrictamente en tu llavero de inicio de sesión de macOS; nunca en carpetas del almacén, <code>settings.json</code>, <code>export</code> o <code>serve-mcp</code>. Las cargas salientes a Discord eliminan los metadatos ULB incrustados en imágenes PNG/JPEG antes de enviarlas directamente a <code>discord.com</code> en un envío explícito o al soltar sobre una reacción vinculada. El Rescate al desplazarse, exclusivo de Pro, se ejecuta solo cuando hay licencia y se inicia explícitamente al desplazarse por una página de Me gusta, Marcadores o Guardados.",
+    "source_hash": "8b9efd5dc16112ba"
+  },
+  "home::li.157": {
+    "value": "<strong>IA local, indexación y pago opcional de Pro:</strong> El OCR de Apple Vision y el reconocimiento de voz locales se ejecutan en el dispositivo. La caché de búsqueda reconstruible vive fuera de tu carpeta del almacén, en Cachés de macOS. La indexación opcional de enlaces legibles y README de GitHub (desactivada de forma predeterminada), las consultas manuales a Wayback Machine, las actualizaciones manuales de precios, las comprobaciones manuales de enlaces y el backfill manual de cuentas usan redirecciones solo HTTPS y bloquean direcciones de red privadas, sin sondeo en segundo plano. Los paquetes de contexto MCP con alcance, los hashes de tokens bearer por cliente y un registro de auditoría de lectura local de solo agregado viven estrictamente en tu Mac, en Application Support (restringido a tu cuenta de usuario y nunca transmitido). El servidor MCP HTTP Streamable opcional permanece desactivado de forma predeterminada, se enlaza estrictamente a <code>127.0.0.1</code>, rechaza encabezados <code>Origin</code>/<code>Host</code> ajenos y requiere un token bearer. Pregunta a tu colección (<kbd class=\"shortcut\" data-keys=\"cmd+k\">Command-K</kbd>) restringe los endpoints locales de Ollama/LM Studio a loopback (<code>127.0.0.1</code> / <code>localhost</code>) a menos que autorices explícitamente un host de LLM remoto. El pago opcional de $19 Pro lo gestiona Polar con entrega de clave por correo desde <code>licenses@memorysynchub.com</code>; la activación verifica claves Ed25519 100 % sin conexión, sin ninguna llamada a un servidor de licencias.",
+    "source_hash": "cf66cee425e67cdb"
+  },
+  "home::meta.description": {
+    "value": "Ten un historial personal de lo que te gusta. Guarda fotos, enlaces, citas y publicaciones en las reacciones que elijas, como archivos comunes de Finder con su origen y fecha intactos. Gratis para Mac con Apple silicon y macOS 14 o posterior.",
+    "source_hash": "e62333603ca40c2f"
+  },
+  "home::meta.og_description": {
+    "value": "Ten tus “me gusta” en Mac: guarda fotos, enlaces, citas y publicaciones en las reacciones que elijas, como archivos comunes de Finder con procedencia de origen y fecha, sin base de datos propietaria ni cuenta.",
+    "source_hash": "58b5cda57be7dc3b"
+  },
+  "home::meta.og_image_alt": {
+    "value": "Arrastrando una imagen de un velero a la barra de reacciones flotante de Universal Like Button en macOS",
+    "source_hash": "b45c488022a548ab"
+  },
+  "home::meta.og_title": {
+    "value": "Universal Like Button",
+    "source_hash": "2d35120c104f152b"
+  },
+  "home::meta.title": {
+    "value": "Universal Like Button — Tus “me gusta”, guardados en Finder en Mac",
+    "source_hash": "da1621a2e19775a2"
+  },
+  "home::p.011": {
+    "value": "Un botón de me gusta compartido contigo",
+    "source_hash": "d31ed9b4ba66d0c0"
+  },
+  "home::p.012": {
+    "value": "<a class=\"secondary-action\" id=\"shared-set-application\">Abrir en la aplicación</a>",
+    "source_hash": "58ac2df793816268"
+  },
+  "home::p.013": {
+    "value": "Si Universal Like Button está en esta computadora, se abrirá con este botón como punto de partida y no cambiará nada hasta que lo aceptes ahí. Si no está, puedes <a href=\"#install\">elegir un botón propio</a> cuando lo tengas. Tu navegador dibujó esto solo a partir de la dirección: la parte después del # no se envía a este sitio.",
+    "source_hash": "fab2d3fc26a1dfe4"
+  },
+  "home::p.014": {
+    "value": "Activación de licencia Pro sin conexión",
+    "source_hash": "6125313fca6ccee1"
+  },
+  "home::p.016": {
+    "value": "Abre esta clave directamente en Universal Like Button en tu Mac o cópiala para pegarla en Ajustes → General → Licencia.",
+    "source_hash": "8a6765f2c26853b4"
+  },
+  "home::p.019": {
+    "value": "Tu navegador leyó esta clave solo a partir de la dirección: la parte después del # nunca se envía a este sitio. Universal Like Button la verifica 100 % sin conexión y te pide confirmación antes de activarla. ¿Necesitas la app primero? <a href=\"#install\">Descarga Universal Like Button para macOS</a>.",
+    "source_hash": "7bc72422f5280043"
+  },
+  "home::p.021": {
+    "value": "Guarda fotos, enlaces, citas y publicaciones en la reacción que les diste, como archivos simples de Finder que conservan su origen, fecha y copia originales intactos.",
+    "source_hash": "88c468082bddf94e"
+  },
+  "home::p.023": {
+    "value": "<strong>Apple silicon</strong> · Marcado por reacción · Origen y fecha adjuntos · Sin cuenta",
+    "source_hash": "86b68d723ad74263"
+  },
+  "home::p.025": {
+    "value": "<span data-icon=\"hand-move\"></span><span>Pruébalo aquí. Arrastra el gato de Steinlen de 1909 a una reacción para ver el archivo de Finder y el origen que conserva, o tócalo y elige una.</span>",
+    "source_hash": "86e6b544690f3551"
+  },
+  "home::p.026": {
+    "value": "<span data-icon=\"device-mobile\"></span>¿Estás en iPhone? Envía este enlace a tu Mac",
+    "source_hash": "5c6fb9de210de662"
+  },
+  "home::p.029": {
+    "value": "Suelta una imagen, enlace, cita o archivo sobre el botón flotante para verlo aterrizar en Finder con su origen intacto. Todo aquí se queda en la memoria de esta página.",
+    "source_hash": "a6665f9bbeba3fd1"
+  },
+  "home::p.040": {
+    "value": "Grabación real en Mac: suelta el velero en Love y aterriza directamente en Finder.",
+    "source_hash": "727b49e2869b3a16"
+  },
+  "home::p.044": {
+    "value": "Tu navegador no puede reproducir video MP4 en línea. <a href=\"demo.mp4\">Descarga el video del recorrido (MP4)</a>.",
+    "source_hash": "43f7e60401aaf00e"
+  },
+  "home::p.045": {
+    "value": "Arrastrar desde el escritorio, archivado en siete sitios, Quick Look, modo de revisión y búsqueda.",
+    "source_hash": "4bf4a2db35a0b05c"
+  },
+  "home::p.047": {
+    "value": "Todo se guarda en <code>~/Universal Like Button</code> (o en cualquier carpeta que elijas), una carpeta por reacción, con la página de origen, la app y la fecha de guardado en cada archivo. Sin base de datos propietaria, sin cuenta y sin ataduras.",
+    "source_hash": "fea6a48785cad8cc"
+  },
+  "home::p.058": {
+    "value": "Haz clic en cualquier reacción del botón flotante para abrir Historial ahí. Filtra por reacción, tipo o sitio.",
+    "source_hash": "53662b871ed7639b"
+  },
+  "home::p.060": {
+    "value": "<strong id=\"history-title\">Todos los elementos</strong> <span id=\"history-count\"></span>",
+    "source_hash": "3f122e6cc223ec91"
+  },
+  "home::p.066": {
+    "value": "Conecta la extensión incluida de Safari o Chromium para que los me gusta y guardados de siete sitios lleguen a <code>~/Universal Like Button</code>, con copias locales conservadas antes de que las publicaciones desaparezcan.",
+    "source_hash": "0374b8e57d309b87"
+  },
+  "home::p.067": {
+    "value": "Me gusta (corazón o <kbd class=\"shortcut\" data-keys=\"l\">L</kbd>) y marcadores (<kbd class=\"shortcut\" data-keys=\"b\">B</kbd>). Guarda imágenes a tamaño completo, videos MP4 de hasta 250 MB o el texto de la publicación.",
+    "source_hash": "0f9fa448be7c6b78"
+  },
+  "home::p.069": {
+    "value": "Me gusta y publicaciones guardadas en 53 idiomas. Guarda imágenes a tamaño completo o el texto de la publicación.",
+    "source_hash": "a8ad26fa2bd189c7"
+  },
+  "home::p.071": {
+    "value": "Votos positivos y guardados. Guarda imágenes, texto de publicaciones o enlaces.",
+    "source_hash": "19272bec470b25db"
+  },
+  "home::p.073": {
+    "value": "Pines guardados (interfaz en inglés). Guarda la imagen del pin.",
+    "source_hash": "46bb9b524a84ab94"
+  },
+  "home::p.075": {
+    "value": "Videos y Shorts que te gustaron. Guarda un enlace con título y URL.",
+    "source_hash": "a29e9c53691f4bb2"
+  },
+  "home::p.077": {
+    "value": "Repositorios con estrella. Guarda un enlace con título y descripción.",
+    "source_hash": "a08c19dd0e90bf60"
+  },
+  "home::p.079": {
+    "value": "Haz clic derecho en mensajes, medios o incrustaciones en <code>discord.com</code> para transcripciones y copias locales de adjuntos. La grabación opcional 🔖 omite los mensajes directos de forma predeterminada.",
+    "source_hash": "9d6ac77f25306932"
+  },
+  "home::p.084": {
+    "value": "Activa la extensión de Safari incluida en Ajustes de Safari o agrega la extensión de Chromium. Haz clic derecho en cualquier cosa o presiona <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd> para guardar directo desde el puntero.",
+    "source_hash": "acb73989f04d96f3"
+  },
+  "home::p.092": {
+    "value": "MDN · text-wrap de CSS",
+    "source_hash": "b4b0f3e64773195a"
+  },
+  "home::p.093": {
+    "value": "arXiv:2305.07324 · Samuel J. Harris y N. R. McDonald",
+    "source_hash": "222ed98db6231b53"
+  },
+  "home::p.095": {
+    "value": "Independientemente de la forma inicial, los grupos de pingüinos apiñados con viento frío evolucionan hacia una forma estable similar a un huevo.",
+    "source_hash": "8a391b40b34b998b"
+  },
+  "home::p.099": {
+    "value": "Elige una configuración preestablecida para actualizar el botón en vivo, las carpetas de Finder y el Historial, y luego personaliza hasta nueve reacciones.",
+    "source_hash": "5e5a593606119296"
+  },
+  "home::p.104": {
+    "value": "Conserva hasta nueve reacciones como emoji o iconos Tabler con tinte. Los cambios aquí actualizan en vivo el botón, las carpetas y el Historial.",
+    "source_hash": "3690cf8ead437678"
+  },
+  "home::p.114": {
+    "value": "Conecta Claude Desktop, Claude Code, Cursor o scripts locales con <code>serve-mcp</code> integrado, directamente desde tu carpeta de Finder, gratis y de solo lectura.",
+    "source_hash": "dca0020dadade7a7"
+  },
+  "home::p.119": {
+    "value": "Una sola clave personal sin conexión desbloquea las 11 herramientas Pro en cada Mac que uses: sin suscripción, sin cuenta y sin servidor de licencias.",
+    "source_hash": "5a843c69a9f5b6f4"
+  },
+  "home::p.122": {
+    "value": "Botón flotante, carpetas de Finder, archivado en siete sitios, extensión de Safari, Historial, Revisión (<kbd class=\"shortcut\" data-keys=\"cmd+r\">Command-R</kbd>), importaciones de marcadores, <code>export</code> JSONL y <code>serve-mcp</code> local. Compila <code>like-button-host</code> desde el código fuente en Linux y Windows.",
+    "source_hash": "3f4a83e2e738d5ec"
+  },
+  "home::p.124": {
+    "value": "Desbloquea las 11 herramientas de poder locales dentro de la app oficial para Mac. Todo se ejecuta en tu Mac; la indexación opcional de enlaces y los LLM remotos permanecen desactivados de forma predeterminada.",
+    "source_hash": "6a6c2c74889de44c"
+  },
+  "home::p.141": {
+    "value": "Todo vive en <code>~/Universal Like Button</code> o en cualquier carpeta que elijas. La app obtiene los medios que guardas, comprueba si hay actualizaciones firmadas en GitHub (activable en Ajustes) y publica en Discord solo cuando activas un webhook configurado.",
+    "source_hash": "8eaaa753e735bfda"
+  },
+  "home::p.143": {
+    "value": "Guardar no requiere acceso a Accesibilidad, Grabación de pantalla ni carpetas protegidas. El reconocimiento de voz se solicita solo si activas la transcripción en el dispositivo.",
+    "source_hash": "13cbd92041771847"
+  },
+  "home::p.145": {
+    "value": "Los scripts de contenido se ejecutan en X, YouTube, Reddit, GitHub, Bluesky, Pinterest y Discord. Otros sitios solo se leen si activas <strong>Todos los sitios</strong> (cambiar a otra opción revoca ese permiso de host) o presionas <kbd class=\"shortcut\" data-keys=\"ctrl+shift+l\" data-keys-other=\"alt+shift+s\">Control-Shift-L</kbd>. No se ejecuta nada en ventanas privadas.",
+    "source_hash": "112f491ac5eec414"
+  },
+  "home::p.147": {
+    "value": "Quitar un elemento o una reacción lo mueve a la Papelera, y <kbd class=\"shortcut\" data-keys=\"cmd+z\">Command-Z</kbd> lo devuelve. Las escrituras se preparan por etapas y nunca sobrescriben otro archivo.",
+    "source_hash": "160d5e7ed976a675"
+  },
+  "home::p.149": {
+    "value": "El índice de búsqueda de Pro vive en Cachés de macOS, fuera de tu carpeta del almacén para que la sincronización de iCloud siga limpia, y se puede eliminar y reconstruir en cualquier momento. El OCR de Vision y el reconocimiento de voz se ejecutan en el dispositivo.",
+    "source_hash": "68e5320256d57759"
+  },
+  "home::p.151": {
+    "value": "La indexación de enlaces y README, el backfill de cuentas, las consultas a Wayback, las actualizaciones de precios y las auditorías de enlaces nunca sondean en segundo plano. El pago opcional de Pro se gestiona con Polar mediante <code>licenses@memorysynchub.com</code>; las claves se verifican 100 % sin conexión.",
+    "source_hash": "78032436da7853dc"
+  },
+  "home::p.158": {
+    "value": "Esta demostración conserva los cambios en memoria hasta que te vas. El sitio web usa Cloudflare Web Analytics sin cookies para métricas agregadas de tráfico y rendimiento. La app para Mac no tiene analítica.",
+    "source_hash": "146d19f16a341904"
+  },
+  "home::p.160": {
+    "value": "Gratis para Mac con Apple silicon y macOS 14 o posterior. El botón flotante funciona por sí solo; las extensiones de navegador son opcionales.",
+    "source_hash": "20ab366c47caf4af"
+  },
+  "home::p.162": {
+    "value": "Descarga la imagen de disco firmada y arrastra Universal Like Button a Aplicaciones, o instálalo con Homebrew a continuación.",
+    "source_hash": "9858737ded405b01"
+  },
+  "home::p.165": {
+    "value": "Arrastra una imagen al botón flotante y suéltala en Love. Abre <code>~/Universal Like Button/Love</code> en Finder para ver el archivo común de inmediato.",
+    "source_hash": "2196260feaddae3b"
+  },
+  "home::p.167": {
+    "value": "<strong>Safari (incluido):</strong> abre Safari → Ajustes → Extensiones, activa Universal Like Button y permite los sitios que elijas. Mantén abierta la app para Mac mientras guardas.",
+    "source_hash": "b6ea74112034c22b"
+  },
+  "home::p.168": {
+    "value": "Navegadores Chromium",
+    "source_hash": "305622c358d2125d"
+  },
+  "home::p.171": {
+    "value": "<a href=\"https://github.com/fluffyrabbot/ulb/releases/latest\">Obtén la imagen de disco para Mac desde las versiones de GitHub</a>",
+    "source_hash": "6bc199ce4d1c6723"
+  },
+  "home::p.172": {
+    "value": "En Linux y Windows, la extensión de navegador y su host nativo (<code>like-button-host</code>) se compilan desde el código fuente y se guardan en <code>Universal Like Button</code> dentro de tu carpeta de inicio, donde tu administrador de archivos es el historial. Todavía no hay ventana de escritorio en esas plataformas.",
+    "source_hash": "95c0edb820637883"
+  },
+  "home::p.173": {
+    "value": "Universal Like Button <span data-release-text=\"version\"></span> · Publicado por <a href=\"https://memorysynchub.com/\">Memory Sync Hub LLC</a> (<a href=\"https://memorysynchub.com/privacy\">Privacidad</a> · <a href=\"https://memorysynchub.com/terms\">Términos</a> · <a href=\"https://memorysynchub.com/support\">Soporte</a> · <a href=\"https://memorysynchub.com/refund-policy\">Política de reembolsos</a>)",
+    "source_hash": "91f9461f03be5ea6"
+  },
+  "home::p.174": {
+    "value": "Iconos de <a href=\"https://tabler.io/icons\">Tabler</a> e imágenes de animales de <a href=\"https://github.com/microsoft/fluentui-emoji\">Fluent UI Emoji</a> (MIT). Ilustraciones de muestra del Art Institute of Chicago (CC0), NASA y Wikimedia Commons (dominio público). <a data-release-link=\"sourceAddress\" hidden>Origen</a>",
+    "source_hash": "ceb0304921c5f9af"
+  },
+  "home::span.031": {
+    "value": "Una imagen",
+    "source_hash": "4a0d955e61519634"
+  },
+  "home::span.032": {
+    "value": "Un enlace",
+    "source_hash": "cded78f09023ec5d"
+  },
+  "home::span.033": {
+    "value": "418 Soy una tetera: el cuerpo de la entidad resultante PUEDE ser corto y rechoncho.",
+    "source_hash": "7f5ac986b3aec976"
+  },
+  "home::span.034": {
+    "value": "Un pasaje de texto",
+    "source_hash": "7b8a77b2fe0611a0"
+  },
+  "home::span.035": {
+    "value": "<span data-icon=\"file\"></span>galletas-de-mantequilla-dorada.pdf",
+    "source_hash": "e8b6db38dbe78be8"
+  },
+  "home::span.036": {
+    "value": "Un archivo",
+    "source_hash": "1950cebd5ff35e18"
+  },
+  "home::span.038": {
+    "value": "0:09 · Silencioso",
+    "source_hash": "38186f18745a9e15"
+  },
+  "home::span.042": {
+    "value": "0:35 · Con subtítulos",
+    "source_hash": "a3f4e67fa41e01d3"
+  },
+  "home::span.052": {
+    "value": "<span data-icon=\"folder\"></span>Universal Like Button",
+    "source_hash": "ba49e31a3df9c9ce"
+  },
+  "home::span.061": {
+    "value": "Buscar en el historial",
+    "source_hash": "80ff0e890c9451df"
+  },
+  "home::span.089": {
+    "value": "www.artic.edu/artworks/24645",
+    "source_hash": "beb70c9bca9c34d2"
+  },
+  "home::span.108": {
+    "value": "Mostrar reacciones como",
+    "source_hash": "2457b0083ab4cb58"
+  },
+  "home::span.170": {
+    "value": "Homebrew",
+    "source_hash": "8eb18f362833e1dd"
+  },
+  "home::summary.053": {
+    "value": "Mira las carpetas reales de Finder y la ventana de Historial",
+    "source_hash": "75c7fca81c72b022"
+  },
+  "home::summary.152": {
+    "value": "Detalles técnicos y de permisos",
+    "source_hash": "cc58700364f45c34"
+  }
+}
