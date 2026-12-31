@@ -3,11 +3,28 @@
 import { KINDS, emptyNotice, kindsShown, originShownUnder, titleShownUnder } from "../demonstrationStore.js";
 import { countText, element, elementOf, iconElement, kindIcon, revokePicture, symbolElement } from "./elements.js";
 
-function dayLabel(date, now = new Date()) {
+function uiLabelsForLang(langAttr) {
+  const lang = (langAttr || "en").toLowerCase();
+  if (lang.startsWith("zh-hans")) {
+    return { reactions: "反应", kinds: "类型", today: "今天", yesterday: "昨天" };
+  }
+  if (lang.startsWith("zh-hant")) {
+    return { reactions: "反應", kinds: "類型", today: "今天", yesterday: "昨天" };
+  }
+  if (lang.startsWith("es")) {
+    return { reactions: "Reacciones", kinds: "Tipos", today: "Hoy", yesterday: "Ayer" };
+  }
+  if (lang.startsWith("vi")) {
+    return { reactions: "Phản ứng", kinds: "Loại", today: "Hôm nay", yesterday: "Hôm qua" };
+  }
+  return { reactions: "Reactions", kinds: "Kinds", today: "Today", yesterday: "Yesterday" };
+}
+
+function dayLabel(date, labels, now = new Date()) {
   const startOfDay = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
-  if (days === 0) return "Today";
-  if (days === 1) return "Yesterday";
+  if (days === 0) return labels.today;
+  if (days === 1) return labels.yesterday;
   return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
@@ -15,6 +32,8 @@ export function mountHistoryView({ doc, store, notice }) {
   const historySidebarElement = doc.getElementById("history-sidebar");
   const historyItemsElement = doc.getElementById("history-items");
   const historyTitleElement = doc.getElementById("history-title");
+  const allItemsLabel = historyTitleElement?.textContent?.trim() || "All Items";
+  const uiLabels = uiLabelsForLang(doc.documentElement.lang);
   const historyCountElement = doc.getElementById("history-count");
   const historySearchElement = doc.getElementById("history-search");
   let historyFilter = { reactionId: null, kind: null };
@@ -105,8 +124,8 @@ export function mountHistoryView({ doc, store, notice }) {
     if (historyFilter.reactionId && !store.reaction(historyFilter.reactionId)) historyFilter = { reactionId: null, kind: null };
 
     historySidebarElement.replaceChildren(
-      filterButton({ reactionId: null, kind: null }, "All Items", store.items.length, iconElement(doc, "layout-grid")),
-      element(doc, "h3", {}, "Reactions"),
+      filterButton({ reactionId: null, kind: null }, allItemsLabel, store.items.length, iconElement(doc, "layout-grid")),
+      element(doc, "h3", {}, uiLabels.reactions),
       ...store.reactions.map((reaction) =>
         filterButton(
           { reactionId: reaction.id, kind: null },
@@ -119,7 +138,7 @@ export function mountHistoryView({ doc, store, notice }) {
     const kinds = kindsShown(store.items, historyFilter.kind);
     if (kinds.length > 0) {
       historySidebarElement.append(
-        element(doc, "h3", {}, "Kinds"),
+        element(doc, "h3", {}, uiLabels.kinds),
         ...kinds.map((kind) =>
           filterButton(
             { reactionId: null, kind: kind.id },
@@ -134,7 +153,7 @@ export function mountHistoryView({ doc, store, notice }) {
     const searchText = historySearchElement.value.trim();
     const items = store.itemsMatching({ ...historyFilter, text: searchText });
     historyTitleElement.textContent =
-      store.reaction(historyFilter.reactionId)?.title ?? KINDS.find((kind) => kind.id === historyFilter.kind)?.title ?? "All Items";
+      store.reaction(historyFilter.reactionId)?.title ?? KINDS.find((kind) => kind.id === historyFilter.kind)?.title ?? allItemsLabel;
     historyCountElement.textContent = countText(items.length);
 
     if (items.length === 0) {
@@ -156,7 +175,7 @@ export function mountHistoryView({ doc, store, notice }) {
 
     const days = new Map();
     for (const item of items) {
-      const label = dayLabel(item.date);
+      const label = dayLabel(item.date, uiLabels);
       if (!days.has(label)) days.set(label, []);
       days.get(label).push(item);
     }

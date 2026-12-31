@@ -35,7 +35,20 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
   }
 
   function captureOf(sample) {
-    return JSON.parse(sample.dataset.capture);
+    const capture = JSON.parse(sample.dataset.capture);
+    if (capture.picture && !/^(?:https?:|data:|blob:|\/)/i.test(capture.picture)) {
+      capture.picture = new URL(capture.picture, new URL("../", import.meta.url)).href;
+    }
+    return capture;
+  }
+
+  function chooseReactionNotice() {
+    const lang = (doc.documentElement.lang || "en").toLowerCase();
+    if (lang.startsWith("zh-hans")) return "现在请在按钮上选择一个反应";
+    if (lang.startsWith("zh-hant")) return "現在請在按鈕上選擇一個反應";
+    if (lang.startsWith("es")) return "Ahora elige una reacción en el botón";
+    if (lang.startsWith("vi")) return "Bây giờ hãy chọn một phản ứng trên nút";
+    return "Now choose a reaction on the button";
   }
 
   function chooseSample(sample) {
@@ -43,7 +56,7 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
     chosenSample = sample;
     if (sample) {
       sample.classList.add("is-chosen");
-      notice.show("Now choose a reaction on the button");
+      notice.show(chooseReactionNotice());
     }
     refreshOpen();
   }

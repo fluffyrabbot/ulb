@@ -49,10 +49,43 @@ export function mountLicenseActivation({ doc, win, notice }) {
   const section = doc.getElementById("license-activation");
   if (!section) return;
   const heading = doc.getElementById("license-activation-heading");
+  const baseHeadingText = heading?.textContent?.trim() || "Activate Universal Like Button Pro";
   const openLink = doc.getElementById("license-activation-open");
   const copyButton = doc.getElementById("license-activation-copy");
   const keyCode = doc.getElementById("license-activation-key");
   let activeKey = null;
+
+  function licenseCopyNotices() {
+    const lang = (doc.documentElement.lang || "en").toLowerCase();
+    if (lang.startsWith("zh-hans")) {
+      return {
+        copied: "许可证密钥已复制。请在“设置 → 通用 → 许可证”中粘贴。",
+        fallback: "请选择并复制上面的密钥，然后在“设置 → 通用 → 许可证”中粘贴。",
+      };
+    }
+    if (lang.startsWith("zh-hant")) {
+      return {
+        copied: "已複製授權金鑰。請在「設定 → 一般 → 授權」中貼上。",
+        fallback: "請選取並複製上方的金鑰，然後在「設定 → 一般 → 授權」中貼上。",
+      };
+    }
+    if (lang.startsWith("es")) {
+      return {
+        copied: "Clave de licencia copiada. Pégala en Configuración → General → Licencia.",
+        fallback: "Selecciona y copia la clave de arriba, luego pégala en Configuración → General → Licencia.",
+      };
+    }
+    if (lang.startsWith("vi")) {
+      return {
+        copied: "Đã sao chép khóa giấy phép. Dán vào Cài đặt → Chung → Giấy phép.",
+        fallback: "Hãy chọn và sao chép khóa ở trên, rồi dán vào Cài đặt → Chung → Giấy phép.",
+      };
+    }
+    return {
+      copied: "License key copied. Paste it in Settings → General → License.",
+      fallback: "Select and copy the key above, then paste it in Settings → General → License.",
+    };
+  }
 
   function render() {
     const parsed = parseLicenseFragment(win.location.hash);
@@ -65,9 +98,7 @@ export function mountLicenseActivation({ doc, win, notice }) {
     }
     activeKey = parsed.key;
     if (heading) {
-      heading.textContent = parsed.edition
-        ? `Activate Universal Like Button Pro (${parsed.edition})`
-        : "Activate Universal Like Button Pro";
+      heading.textContent = parsed.edition ? `${baseHeadingText} (${parsed.edition})` : baseHeadingText;
     }
     if (openLink) openLink.href = parsed.deepLink;
     if (keyCode) keyCode.textContent = parsed.key;
@@ -76,16 +107,17 @@ export function mountLicenseActivation({ doc, win, notice }) {
 
   copyButton?.addEventListener("click", async () => {
     if (!activeKey) return;
+    const msgs = licenseCopyNotices();
     try {
       if (win?.navigator?.clipboard?.writeText) {
         await win.navigator.clipboard.writeText(activeKey);
-        notice?.show("License key copied. Paste it in Settings → General → License.");
+        notice?.show(msgs.copied);
         return;
       }
     } catch {
       // Clipboard API unavailable; fall back to selecting the key text.
     }
-    notice?.show("Select and copy the key above, then paste it in Settings → General → License.");
+    notice?.show(msgs.fallback);
   });
 
   win.addEventListener("hashchange", render);
