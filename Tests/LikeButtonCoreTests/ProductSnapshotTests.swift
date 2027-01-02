@@ -123,11 +123,42 @@ import Testing
         let shopifyDirty = try #require(URL(string: "https://shop.example/collections/outerwear/products/wool-coat?variant=42&utm_source=ig&fbclid=xyz#details"))
         #expect(ProductURLCanonicalizer.canonicalize(shopifyDirty).absoluteString == "https://shop.example/products/wool-coat?variant=42")
 
-        // Generic non-retail URLs preserve `#fragment`, `?keywords=`, `?source=`, `?ref=`, and `#/routes` while removing universal ad trackers.
+        // Generic non-retail URLs preserve `#fragment`, `?keywords=`, `?source=`, `?ref=`, and `#/routes` while removing universal ad trackers (including inside `#/` route queries).
         let docsAnchor = try #require(URL(string: "https://example.org/docs/guide?keywords=shirt&source=index&ref=v2&utm_source=news#section-2"))
         #expect(ProductURLCanonicalizer.canonicalize(docsAnchor).absoluteString == "https://example.org/docs/guide?keywords=shirt&source=index&ref=v2#section-2")
         let spaRoute = try #require(URL(string: "https://app.example/#/product/42?fbclid=xyz"))
-        #expect(ProductURLCanonicalizer.canonicalize(spaRoute).absoluteString == "https://app.example/#/product/42?fbclid=xyz")
+        #expect(ProductURLCanonicalizer.canonicalize(spaRoute).absoluteString == "https://app.example/#/product/42")
+
+        // Verify parity against shared JS-Swift golden corpus (including eBay var= and SPA route cases).
+        let fixtureURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appending(path: "BrowserExtensionTests/fixtures/product-url-canonicalizer-cases.json")
+        struct ParityFixture: Decodable {
+            struct CanonicalCase: Decodable {
+                let name: String
+                let input: String
+                let stripFragment: Bool
+                let expected: String
+            }
+            struct CheckoutCase: Decodable {
+                let url: String
+                let expected: Bool
+            }
+            let canonicalize: [CanonicalCase]
+            let checkout: [CheckoutCase]
+        }
+        let fixture = try JSONDecoder().decode(ParityFixture.self, from: Data(contentsOf: fixtureURL))
+        for entry in fixture.canonicalize {
+            let inputURL = try #require(URL(string: entry.input), "Invalid fixture URL for \(entry.name)")
+            let actual = ProductURLCanonicalizer.canonicalize(inputURL, stripFragment: entry.stripFragment).absoluteString
+            #expect(actual == entry.expected, "Canonicalization mismatch for '\(entry.name)': got \(actual)")
+        }
+        for entry in fixture.checkout {
+            let url = try #require(URL(string: entry.url))
+            #expect(ProductURLCanonicalizer.isCheckoutOrPaymentURL(url) == entry.expected, "Checkout mismatch for \(entry.url)")
+        }
 
         // Shortlink detection.
         #expect(ProductURLCanonicalizer.isRetailShortlink(try #require(URL(string: "https://a.co/d/2abcXYZ"))))

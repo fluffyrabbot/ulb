@@ -11,6 +11,8 @@ import { archiveProfiles } from "../docs/archiveProfiles.js";
 import { KINDS, STANDARD_REACTIONS, SYMBOL_CHOICES, TINT_COLORS } from "../docs/demonstrationStore.js";
 import { release } from "../docs/release.js";
 import { tablerIconPaths } from "../docs/tablerIconPaths.js";
+import { demoMessage, resolveDocLocale } from "../docs/ui/i18n.js";
+import { hasLicenseFragment, parseLicenseFragment } from "../docs/ui/licenseActivation.js";
 import { renderRelease } from "../docs/ui/releaseBanner.js";
 import { readProjectMetadata } from "../Scripts/lib/projectMetadata.mjs";
 import { engines, navigate, pageDirectory, repositoryDirectory } from "./support.js";
@@ -543,4 +545,102 @@ for (const engine of engines) {
       await page.close();
     }
   });
+
+  test(`ULB-02: all 6 ULB1/ULB2 license fixtures activate cleanly across all 5 locales and strip from share URLs (${engine.name})`, { skip }, async () => {
+    const vectors = JSON.parse(await readFile(path.join(repositoryDirectory, "PageTests/fixtures/license-activation-vectors.json"), "utf8"));
+    assert.equal(vectors.length, 6);
+    const locales = [
+      { slug: "", lang: "en" },
+      { slug: "zh-hans/", lang: "zh-Hans" },
+      { slug: "zh-hant/", lang: "zh-Hant" },
+      { slug: "es/", lang: "es-419" },
+      { slug: "vi/", lang: "vi" },
+    ];
+    for (const loc of locales) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 720 }, reducedMotion: "reduce" });
+      const problems = [];
+      page.on("pageerror", (error) => problems.push(String(error)));
+      page.on("console", (message) => {
+        if (message.type() === "error") problems.push(message.text());
+      });
+      for (const vector of vectors) {
+        await navigate(page, `${releaseServer.origin}/${loc.slug}index.html#license=${vector.token}`);
+        const section = page.locator("#license-activation");
+        await section.waitFor({ state: "visible" });
+        assert.equal(await page.locator("#license-activation-key").textContent(), vector.token, `${loc.lang} ${vector.id}`);
+        assert.equal(
+          await page.locator("#license-activation-open").getAttribute("href"),
+          `universal-like-button://license/${vector.token}`,
+          `${loc.lang} ${vector.id} deep link`,
+        );
+        assert.match(await page.locator("#license-activation-heading").textContent(), new RegExp(`\\(${vector.edition.replace(".", "\\.")}\\)`));
+      }
+      // Verify mobile-send-link strips activation hash even if #license-activation is removed from the DOM.
+      await page.evaluate(() => {
+        window.__copied = null;
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: { writeText: async (text) => { window.__copied = text; } },
+        });
+        document.getElementById("license-activation")?.remove();
+      });
+      await page.locator("#mobile-send-link").click();
+      const copied = await page.evaluate(() => window.__copied);
+      assert.equal(copied, `${releaseServer.origin}/${loc.slug}index.html`, `${loc.lang} share link must strip #license=`);
+      assert.equal((await page.locator("#notice").textContent()).trim(), demoMessage(loc.lang, "link.copied"));
+
+      // Ordinary share hashes stay intact.
+      await page.evaluate(() => { window.location.hash = "#profile=research"; });
+      await page.locator("#mobile-send-link").click();
+      assert.equal(await page.evaluate(() => window.__copied), `${releaseServer.origin}/${loc.slug}index.html#profile=research`);
+
+      assert.deepEqual(problems, [], `/${loc.slug} ULB-02 reported errors: ${problems.join("; ")}`);
+      await page.close();
+    }
+  });
 }
+
+test("ULB-02: parseLicenseFragment and hasLicenseFragment enforce ULB1/ULB2 algorithm ceilings and reject invalid tokens", async () => {
+  const vectors = JSON.parse(await readFile(path.join(repositoryDirectory, "PageTests/fixtures/license-activation-vectors.json"), "utf8"));
+  for (const vector of vectors) {
+    const parsed = parseLicenseFragment(`#license=${vector.token}`);
+    assert.ok(parsed, vector.id);
+    assert.equal(parsed.version, vector.version, vector.id);
+    assert.equal(parsed.alg, vector.alg, vector.id);
+    assert.equal(parsed.edition, vector.edition, vector.id);
+    assert.equal(parsed.key, vector.token, vector.id);
+    assert.equal(hasLicenseFragment(`#foo=bar&license=${vector.token}`), true, vector.id);
+  }
+  assert.equal(hasLicenseFragment(""), false);
+  assert.equal(hasLicenseFragment("#profile=research"), false);
+  assert.equal(hasLicenseFragment("#set=abc"), false);
+  assert.equal(hasLicenseFragment("#license=bad"), true);
+  assert.equal(parseLicenseFragment("#license=javascript:alert(1)"), null);
+  assert.equal(parseLicenseFragment("#license=ULB3.abc.def"), null);
+  const ulb1Header = Buffer.from(JSON.stringify({ keyId: "k1", edition: "v1" })).toString("base64url");
+  assert.equal(parseLicenseFragment(`#license=ULB1.${ulb1Header}.${"A".repeat(2049 - 6 - ulb1Header.length)}`), null);
+  const p384Header = Buffer.from(JSON.stringify({ keyId: "p1", alg: "ecdsa-p384-sha384", edition: "v1" })).toString("base64url");
+  assert.equal(parseLicenseFragment(`#license=ULB2.${p384Header}.${"A".repeat(2049 - 6 - p384Header.length)}`), null);
+  const mldsaHeader = Buffer.from(JSON.stringify({ keyId: "pq1", alg: "ml-dsa-65", edition: "v1" })).toString("base64url");
+  assert.equal(parseLicenseFragment(`#license=ULB2.${mldsaHeader}.${"A".repeat(8193 - 6 - mldsaHeader.length)}`), null);
+  const edHeader = Buffer.from(JSON.stringify({ keyId: "k1", alg: "ed25519", edition: "v1" })).toString("base64url");
+  assert.equal(parseLicenseFragment(`#license=ULB2.${edHeader}.AAAA`), null);
+  const p256Header = Buffer.from(JSON.stringify({ keyId: "p1", alg: "ecdsa-p256", edition: "v1" })).toString("base64url");
+  assert.equal(parseLicenseFragment(`#license=ULB2.${p256Header}.AAAA`), null);
+  const missingAlgHeader = Buffer.from(JSON.stringify({ keyId: "p1", edition: "v1" })).toString("base64url");
+  assert.equal(parseLicenseFragment(`#license=ULB2.${missingAlgHeader}.AAAA`), null);
+});
+
+test("ULB-05: docs/ui/i18n.js resolves all 5 locales and localizes dynamic feedback strings", () => {
+  assert.equal(resolveDocLocale("en"), "en");
+  assert.equal(resolveDocLocale("zh-Hans"), "zh-Hans");
+  assert.equal(resolveDocLocale("zh-TW"), "zh-Hant");
+  assert.equal(resolveDocLocale("es-MX"), "es-419");
+  assert.equal(resolveDocLocale("vi-VN"), "vi");
+  for (const locale of ["zh-Hans", "zh-Hant", "es-419", "vi"]) {
+    assert.notEqual(demoMessage(locale, "saved.under", { name: "Love" }), demoMessage("en", "saved.under", { name: "Love" }));
+    assert.notEqual(demoMessage(locale, "link.copied"), demoMessage("en", "link.copied"));
+    assert.notEqual(demoMessage(locale, "history.emptyAllTitle"), demoMessage("en", "history.emptyAllTitle"));
+  }
+  assert.equal(demoMessage("en", "saved.under", { name: "{foo}" }), "Saved under {foo}");
+});

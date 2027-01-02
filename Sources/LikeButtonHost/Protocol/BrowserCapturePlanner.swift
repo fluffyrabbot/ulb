@@ -8,6 +8,7 @@ package enum BrowserCapturePlanner {
     package static let maximumTextLength = 100_000
     package static let maximumTitleLength = 1_000
     package static let maximumAddressLength = 8_192
+    package static let maximumExternalKeyCursorLength = 512
     package static let maximumInlineImageSize = 20 * 1024 * 1024
     package static let maximumSeenCountBatch = 100
     /// The most posts one count may say were seen, and the most any reaction's count may change by.
@@ -57,8 +58,11 @@ package enum BrowserCapturePlanner {
                 pageURL: pageURL, pageTitle: pageTitle, media: nil, text: nil
             ))
 
-        case .listExternalKeys(let identifier):
-            return .listExternalKeys(try externalReaction(named: identifier))
+        case .listExternalKeys(let identifier, let cursor):
+            if let cursor, cursor.utf8.count > maximumExternalKeyCursorLength {
+                throw BrowserRequestError.unreadable
+            }
+            return .listExternalKeys(try externalReaction(named: identifier), cursor: cursor)
 
         case .setExternalReactionRecorded(let identifier, let recorded):
             let external = try externalReaction(named: identifier)

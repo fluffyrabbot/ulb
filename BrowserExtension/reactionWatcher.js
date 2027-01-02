@@ -58,6 +58,7 @@
     collapsed,
     observeLocalSettings,
     shortened,
+    truncateUnicode,
   } = globalThis.universalLikeButtonCommon;
 
   /** How long a post must stay on the screen to count as seen, in milliseconds. */
@@ -100,10 +101,17 @@
       if (depth >= 64) return;
       for (const child of node.childNodes) {
         if (--remaining < 0 || words.length >= 100_000) return;
-        if (child.nodeType === Node.TEXT_NODE) words += child.data.slice(0, 100_000 - words.length);
-        else if (child instanceof HTMLBRElement) words += "\n";
-        else if (child instanceof HTMLImageElement) words += (child.alt ?? "").slice(0, 100_000 - words.length);
-        else if (child instanceof Element) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          const piece = truncateUnicode(child.data, 100_000 - words.length);
+          if (!piece && child.data.length > 0) return;
+          words += piece;
+        } else if (child instanceof HTMLBRElement) words += "\n";
+        else if (child instanceof HTMLImageElement) {
+          const alt = child.alt ?? "";
+          const piece = truncateUnicode(alt, 100_000 - words.length);
+          if (!piece && alt.length > 0) return;
+          words += piece;
+        } else if (child instanceof Element) {
           const display = getComputedStyle(child).display;
           if (display === "none") continue;
           const isDrawnInline = display.startsWith("inline");
@@ -373,9 +381,9 @@
             address: subject.address,
             given: isGiven,
           };
-          if (typeof subject.title === "string") message.title = subject.title.slice(0, 300);
+          if (typeof subject.title === "string") message.title = truncateUnicode(subject.title, 300);
           if (Array.isArray(subject.media) && subject.media.length) message.media = subject.media.slice(0, MAXIMUM_COPY_COUNT);
-          if (typeof subject.words === "string" && subject.words) message.words = subject.words.slice(0, 100_000);
+          if (typeof subject.words === "string" && subject.words) message.words = truncateUnicode(subject.words, 100_000);
           report(message);
         }
       }

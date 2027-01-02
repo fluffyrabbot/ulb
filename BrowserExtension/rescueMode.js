@@ -26,6 +26,7 @@
     subjectIdentity,
     matchingElements,
     observeLocalSettings,
+    t,
   } = common;
 
   if (api?.extension?.inIncognitoContext) return;
@@ -201,7 +202,7 @@
     const dismiss = document.createElement("button");
     dismiss.type = "button";
     dismiss.className = "icon";
-    dismiss.setAttribute("aria-label", "Dismiss Scroll Rescue");
+    dismiss.setAttribute("aria-label", t("rescue.dismiss"));
     dismiss.textContent = "×";
     dismiss.addEventListener("click", (event) => {
       if (event && event.isTrusted === false) return;
@@ -247,33 +248,35 @@
     if (!ensureHUD()) return;
 
     const { title, dismiss, detail, actions } = hudNodes;
-    title.textContent = `Scroll Rescue · ${currentTarget.label}`;
+    title.textContent = t("rescue.title", { label: currentTarget.label });
     dismiss.hidden = state !== "idle" && state !== "error";
 
     detail.className = state === "error" ? "error" : "muted";
     if (state === "idle") {
-      detail.textContent = "Scroll through this list manually to archive unrecorded posts locally.";
+      detail.textContent = t("rescue.idle");
     } else if (state === "loading") {
-      detail.textContent = "Checking already archived items…";
+      detail.textContent = t("rescue.loading");
     } else if (state === "running") {
-      detail.textContent = `Saved: ${savedCount} · Already archived: ${alreadyArchivedCount} · Queued: ${queue.length}` +
-        (failedCount > 0 ? ` · Failed: ${failedCount}` : "");
+      detail.textContent = t(
+        failedCount > 0 ? "rescue.runningFailed" : "rescue.running",
+        { saved: savedCount, archived: alreadyArchivedCount, queued: queue.length, failed: failedCount },
+      );
     } else if (state === "paused") {
-      detail.textContent = `Paused · Saved: ${savedCount} · Already archived: ${alreadyArchivedCount} · Queued: ${queue.length}`;
+      detail.textContent = t("rescue.paused", { saved: savedCount, archived: alreadyArchivedCount, queued: queue.length });
     } else if (state === "error") {
-      detail.textContent = errorMessage || "Scroll Rescue stopped due to an error.";
+      detail.textContent = errorMessage || t("rescue.error");
     }
 
     if (hudNodes.renderedState !== state) {
       hudNodes.renderedState = state;
       actions.textContent = "";
       if (state === "idle" || state === "error") {
-        actions.append(makeButton(state === "error" ? "Retry" : "Start Rescue", () => { startRescue(); }, "primary"));
+        actions.append(makeButton(t(state === "error" ? "rescue.retry" : "rescue.start"), () => { startRescue(); }, "primary"));
       } else if (state === "loading") {
-        actions.append(makeButton("Cancel", () => stopRescue(true)));
+        actions.append(makeButton(t("rescue.cancel"), () => stopRescue(true)));
       } else {
         actions.append(
-          makeButton(state === "paused" ? "Resume" : "Pause", () => {
+          makeButton(t(state === "paused" ? "rescue.resume" : "rescue.pause"), () => {
             if (state === "paused") {
               state = "running";
               scanVisiblePosts();
@@ -287,7 +290,7 @@
             }
             renderHUD();
           }),
-          makeButton("Stop", () => stopRescue(true)),
+          makeButton(t("rescue.stop"), () => stopRescue(true)),
         );
       }
     }
@@ -369,7 +372,7 @@
       } else if (reply?.notConnected || reply?.error?.includes("turned off")) {
         clearSessionWork();
         state = "error";
-        errorMessage = reply.error || "Universal Like Button is not connected.";
+        errorMessage = reply.error || t("rescue.notConnected");
         renderHUD();
         return;
       } else {
@@ -393,9 +396,9 @@
   }
 
   async function startRescue() {
-    if (!available || disposed) return { ok: false, error: "Scroll Rescue requires Pro." };
+    if (!available || disposed) return { ok: false, error: t("rescue.requiresPro") };
     currentTarget = detectBacklogRescueTarget(location.href);
-    if (!currentTarget) return { ok: false, error: "Open a supported Bookmarks or Saved page first." };
+    if (!currentTarget) return { ok: false, error: t("rescue.unsupportedPage") };
     if (state === "running" || state === "loading") return { ok: true };
 
     clearSessionWork();
@@ -409,28 +412,56 @@
 
     const activeRoute = routeKey();
     const targetReaction = currentTarget.externalReaction;
-    let reply;
-    try {
-      reply = await api.runtime.sendMessage({
-        type: RESCUE_LIST_KEYS_MESSAGE_TYPE,
-        externalReaction: targetReaction,
-      });
-    } catch {
-      reply = { ok: false, error: "Could not reach Universal Like Button." };
+    const matcher = buildKeyMatcher(targetReaction, []);
+    const seenCursors = new Set();
+    const MAXIMUM_KEY_PAGES = 256;
+    let cursor = undefined;
+    let completedPagination = false;
+
+    for (let page = 0; page < MAXIMUM_KEY_PAGES; page += 1) {
+      let reply;
+      try {
+        reply = await api.runtime.sendMessage({
+          type: RESCUE_LIST_KEYS_MESSAGE_TYPE,
+          externalReaction: targetReaction,
+          ...(cursor ? { cursor } : {}),
+        });
+      } catch {
+        reply = { ok: false, error: t("rescue.unreachable") };
+      }
+
+      if (disposed || routeKey() !== activeRoute || state !== "loading") {
+        return { ok: false };
+      }
+
+      if (!reply?.ok) {
+        state = "error";
+        errorMessage = reply?.error || t("rescue.unavailable");
+        renderHUD();
+        return reply ?? { ok: false };
+      }
+
+      for (const key of reply.keys ?? []) matcher.add(key);
+      const nextCursor = typeof reply.nextCursor === "string" && reply.nextCursor ? reply.nextCursor : null;
+      if (!nextCursor) {
+        completedPagination = true;
+        break;
+      }
+      if (seenCursors.has(nextCursor)) {
+        break;
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
     }
 
-    if (disposed || routeKey() !== activeRoute || state !== "loading") {
-      return { ok: false };
-    }
-
-    if (!reply?.ok) {
+    if (!completedPagination) {
       state = "error";
-      errorMessage = reply?.error || "Scroll Rescue is unavailable.";
+      errorMessage = t("rescue.unavailable");
       renderHUD();
-      return reply ?? { ok: false };
+      return { ok: false, error: errorMessage };
     }
 
-    knownKeys = buildKeyMatcher(targetReaction, reply.keys ?? []);
+    knownKeys = matcher;
     state = "running";
 
     if (!scrollListenerInstalled) {

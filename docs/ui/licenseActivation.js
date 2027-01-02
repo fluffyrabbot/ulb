@@ -1,8 +1,34 @@
-// Client-side-only license activation banner rendered from the URL fragment (`#license=ULB1...`).
+// Client-side-only license activation banner rendered from the URL fragment (`#license=ULB2...` or legacy `#license=ULB1...`).
 // The fragment after `#` is never sent over HTTP; clicking the button opens the macOS app locally.
 
-const LICENSE_KEY_PATTERN = /^ULB1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-const MAXIMUM_LICENSE_KEY_LENGTH = 2048;
+import { demoMessage } from "./i18n.js";
+
+const LICENSE_KEY_PATTERN = /^ULB[12]\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const MAXIMUM_ULB1_KEY_LENGTH = 2048;
+const MAXIMUM_ULB2_P384_KEY_LENGTH = 2048;
+const MAXIMUM_ULB2_MLDSA65_KEY_LENGTH = 8192;
+
+function decodePayloadPreview(rawKey) {
+  try {
+    const payloadSegment = rawKey.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = payloadSegment + "=".repeat((4 - (payloadSegment.length % 4)) % 4);
+    const parsed = JSON.parse(atob(padded));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasLicenseFragment(hash) {
+  if (typeof hash !== "string" || !hash.startsWith("#")) return false;
+  for (const part of hash.slice(1).split("&")) {
+    const equals = part.indexOf("=");
+    if (equals > 0 && part.slice(0, equals) === "license") {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function parseLicenseFragment(hash) {
   if (typeof hash !== "string" || !hash.startsWith("#")) return null;
@@ -18,26 +44,32 @@ export function parseLicenseFragment(hash) {
     } catch {
       return null;
     }
-    if (
-      rawValue.length === 0 ||
-      rawValue.length > MAXIMUM_LICENSE_KEY_LENGTH ||
-      !LICENSE_KEY_PATTERN.test(rawValue)
-    ) {
+    if (rawValue.length === 0 || !LICENSE_KEY_PATTERN.test(rawValue)) {
+      return null;
+    }
+    const isV1 = rawValue.startsWith("ULB1.");
+    const parsed = decodePayloadPreview(rawValue);
+    let maxLength;
+    if (isV1) {
+      maxLength = MAXIMUM_ULB1_KEY_LENGTH;
+    } else if (parsed?.alg === "ecdsa-p384-sha384") {
+      maxLength = MAXIMUM_ULB2_P384_KEY_LENGTH;
+    } else if (parsed?.alg === "ml-dsa-65") {
+      maxLength = MAXIMUM_ULB2_MLDSA65_KEY_LENGTH;
+    } else {
+      return null;
+    }
+    if (rawValue.length > maxLength) {
       return null;
     }
     let edition = null;
-    try {
-      const payloadSegment = rawValue.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-      const padded = payloadSegment + "=".repeat((4 - (payloadSegment.length % 4)) % 4);
-      const parsed = JSON.parse(atob(padded));
-      if (typeof parsed?.edition === "string" && /^v[12](\.[0-9]+)?$/.test(parsed.edition)) {
-        edition = parsed.edition;
-      }
-    } catch {
-      // Fall back to generic Pro wording if payload metadata cannot be previewed.
+    if (typeof parsed?.edition === "string" && /^v[12](\.[0-9]+)?$/.test(parsed.edition)) {
+      edition = parsed.edition;
     }
     return {
       key: rawValue,
+      version: isV1 ? 1 : 2,
+      alg: typeof parsed?.alg === "string" ? parsed.alg : (isV1 ? "ed25519" : null),
       edition,
       deepLink: `universal-like-button://license/${rawValue}`,
     };
@@ -49,43 +81,11 @@ export function mountLicenseActivation({ doc, win, notice }) {
   const section = doc.getElementById("license-activation");
   if (!section) return;
   const heading = doc.getElementById("license-activation-heading");
-  const baseHeadingText = heading?.textContent?.trim() || "Activate Universal Like Button Pro";
+  const baseHeadingText = heading?.textContent?.trim() || demoMessage(doc, "license.baseHeading");
   const openLink = doc.getElementById("license-activation-open");
   const copyButton = doc.getElementById("license-activation-copy");
   const keyCode = doc.getElementById("license-activation-key");
   let activeKey = null;
-
-  function licenseCopyNotices() {
-    const lang = (doc?.documentElement?.lang || "en").toLowerCase();
-    if (lang.startsWith("zh-hans")) {
-      return {
-        copied: "许可证密钥已复制。请在“设置 → 通用 → 许可证”中粘贴。",
-        fallback: "请选择并复制上面的密钥，然后在“设置 → 通用 → 许可证”中粘贴。",
-      };
-    }
-    if (lang.startsWith("zh-hant")) {
-      return {
-        copied: "已複製授權金鑰。請在「設定 → 一般 → 授權」中貼上。",
-        fallback: "請選取並複製上方的金鑰，然後在「設定 → 一般 → 授權」中貼上。",
-      };
-    }
-    if (lang.startsWith("es")) {
-      return {
-        copied: "Clave de licencia copiada. Pégala en Configuración → General → Licencia.",
-        fallback: "Selecciona y copia la clave de arriba, luego pégala en Configuración → General → Licencia.",
-      };
-    }
-    if (lang.startsWith("vi")) {
-      return {
-        copied: "Đã sao chép khóa giấy phép. Dán vào Cài đặt → Chung → Giấy phép.",
-        fallback: "Hãy chọn và sao chép khóa ở trên, rồi dán vào Cài đặt → Chung → Giấy phép.",
-      };
-    }
-    return {
-      copied: "License key copied. Paste it in Settings → General → License.",
-      fallback: "Select and copy the key above, then paste it in Settings → General → License.",
-    };
-  }
 
   function render() {
     const parsed = parseLicenseFragment(win.location.hash);
@@ -107,17 +107,16 @@ export function mountLicenseActivation({ doc, win, notice }) {
 
   copyButton?.addEventListener("click", async () => {
     if (!activeKey) return;
-    const msgs = licenseCopyNotices();
     try {
       if (win?.navigator?.clipboard?.writeText) {
         await win.navigator.clipboard.writeText(activeKey);
-        notice?.show(msgs.copied);
+        notice?.show(demoMessage(doc, "license.copied"));
         return;
       }
     } catch {
       // Clipboard API unavailable; fall back to selecting the key text.
     }
-    notice?.show(msgs.fallback);
+    notice?.show(demoMessage(doc, "license.copyFallback"));
   });
 
   win.addEventListener("hashchange", render);

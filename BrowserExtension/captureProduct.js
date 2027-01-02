@@ -8,6 +8,7 @@
     isWebAddress,
     normalizeHost,
     parseURL,
+    safeDecodeURIComponent,
     shortened,
     withoutQuery,
   } = globalThis.universalLikeButtonCommon;
@@ -66,11 +67,22 @@
       const ebayItem = /^\/itm\/(?:[^/]+\/)?(\d+)(?:\/|$)/i.exec(url.pathname);
       if (ebayItem) {
         const canonical = new URL(`https://www.ebay.${ebayMatch[1]}/itm/${ebayItem[1]}`);
-        for (const [key, rawVar] of url.searchParams.entries()) {
+        // Retailer-variation rule (shared with Swift ProductURLCanonicalizer):
+        // case-insensitive `var` name, keep `+` literal (RFC 3986 percent-decoding),
+        // trim whitespace/BOM, strictly ASCII [A-Za-z0-9_-]{1,32}, skip invalid values,
+        // and keep the first valid value once as `?var=<value>`.
+        const rawSearch = url.search.startsWith("?") ? url.search.slice(1) : "";
+        for (const pair of rawSearch.split("&")) {
+          if (!pair) continue;
+          const eqIndex = pair.indexOf("=");
+          if (eqIndex < 0) continue;
+          const key = safeDecodeURIComponent(pair.slice(0, eqIndex));
           if (key.toLowerCase() !== "var") continue;
+          const rawVar = safeDecodeURIComponent(pair.slice(eqIndex + 1));
           const trimmed = rawVar.trim();
           if (/^[A-Za-z0-9_-]{1,32}$/.test(trimmed)) {
-            canonical.searchParams.append("var", trimmed);
+            canonical.searchParams.set("var", trimmed);
+            break;
           }
         }
         return canonical.href;
@@ -84,16 +96,36 @@
     if (isShopifyCollectionProduct) {
       url.pathname = url.pathname.replace(shopifyPattern, "$1$2");
     }
-    for (const key of [...url.searchParams.keys()]) {
+    const isTrackingParam = (key) => {
       const lower = key.toLowerCase();
-      const isUniversal = UNIVERSAL_TRACKING_PARAMS.has(lower) || /^(?:utm_|ga_)/.test(lower);
-      const isRetail = isProductPath && (RETAIL_TRACKING_PARAMS.has(lower) || /^(?:pd_rd_|pf_rd_|pr_)/.test(lower));
-      if (isUniversal || isRetail) {
+      return UNIVERSAL_TRACKING_PARAMS.has(lower)
+        || /^(?:utm_|ga_)/.test(lower)
+        || (isProductPath && (RETAIL_TRACKING_PARAMS.has(lower) || /^(?:pd_rd_|pf_rd_|pr_)/.test(lower)));
+    };
+    for (const key of [...url.searchParams.keys()]) {
+      if (isTrackingParam(key)) {
         url.searchParams.delete(key);
       }
     }
     const isHashRoute = url.hash.startsWith("#/") || url.hash.startsWith("#!/");
-    if (!isHashRoute && (isShopifyCollectionProduct || stripFragment)) {
+    if (isHashRoute) {
+      const rawFragment = url.hash.slice(1);
+      const qIndex = rawFragment.indexOf("?");
+      if (qIndex >= 0) {
+        const routePath = rawFragment.slice(0, qIndex);
+        const routeQuery = rawFragment.slice(qIndex + 1);
+        const keptPairs = [];
+        for (const pair of routeQuery.split("&")) {
+          if (!pair) continue;
+          const eqIndex = pair.indexOf("=");
+          const rawKey = eqIndex >= 0 ? pair.slice(0, eqIndex) : pair;
+          if (!isTrackingParam(safeDecodeURIComponent(rawKey))) {
+            keptPairs.push(pair);
+          }
+        }
+        url.hash = keptPairs.length > 0 ? `${routePath}?${keptPairs.join("&")}` : routePath;
+      }
+    } else if (isShopifyCollectionProduct || stripFragment) {
       url.hash = "";
     }
     return isWebAddress(url.href) ? url.href : null;

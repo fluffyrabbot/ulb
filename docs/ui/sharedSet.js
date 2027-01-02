@@ -3,6 +3,7 @@
 import { MAXIMUM_REACTION_COUNT } from "../demonstrationStore.js";
 import { applicationAddressOfReactionSet, reactionSetOfFragment, reactionStyle } from "../reactionSet.js";
 import { element } from "./elements.js";
+import { demoMessage } from "./i18n.js";
 
 export function mountSharedSet({ doc, win }) {
   function render() {
@@ -20,7 +21,7 @@ export function mountSharedSet({ doc, win }) {
     );
     if (set.customCount > 0) {
       cells.push(
-        element(doc, "li", { class: "shared-set-more" }, element(doc, "span", { class: "shared-set-symbol" }, `+${set.customCount}`), element(doc, "span", { class: "shared-set-name" }, "by hand")),
+        element(doc, "li", { class: "shared-set-more" }, element(doc, "span", { class: "shared-set-symbol" }, `+${set.customCount}`), element(doc, "span", { class: "shared-set-name" }, demoMessage(doc, "shared.byHand"))),
       );
     }
     doc.getElementById("shared-set-reactions").replaceChildren(...cells);

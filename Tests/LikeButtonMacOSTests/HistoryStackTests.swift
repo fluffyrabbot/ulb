@@ -280,4 +280,35 @@ import LikeButtonCore
         #expect(history.beginDiscordSendForReviewedFile())
         #expect(history.pendingDiscordSend?.content == DiscordSendRequest.Content.items([stack.items[1]]))
     }
+
+    @Test func historyGroupingKeepsHashAndHashbangRoutesSeparateAndStacksTrackingVariants() async throws {
+        let temporary = try TemporaryStore()
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let addresses = [
+            "https://shop.example/#/a",
+            "https://www.shop.example/?utm_source=feed#/a?fbclid=xyz",
+            "https://shop.example/#/b",
+            "https://shop.example/#!/a",
+            "https://shop.example/#!/b",
+        ]
+        for (idx, raw) in addresses.enumerated() {
+            let url = try #require(URL(string: raw))
+            _ = try temporary.store.save(
+                Capture(content: .link(url), title: "Item \(idx)"),
+                reaction: reactions[idx % 2],
+                method: .archiveImport,
+                date: baseDate.addingTimeInterval(Double(idx) * 10)
+            )
+        }
+        let settings = HostSettingsStore(file: temporary.directory.appending(path: "settings.json"))
+        let history = History(store: temporary.store, catalog: ReactionCatalog(store: temporary.store, settings: settings))
+        await history.waitUntilShown()
+        // Five saves across four distinct SPA routes: `#/a` + tracked `#/a` stack into one cell;
+        // `#/b`, `#!/a`, and `#!/b` each remain separate cells.
+        #expect(history.visibleItems.count == 4)
+        let index = HistoryIndex(items: try temporary.store.items(), externalReactionIDs: [])
+        #expect(index.count(in: .all, groups: []) == 4)
+        let routeACover = try #require(history.visibleItems.first { index.subjectKey(of: $0) == .address("https://shop.example/#/a") })
+        #expect(history.stack(of: routeACover)?.items.count == 2)
+    }
 }

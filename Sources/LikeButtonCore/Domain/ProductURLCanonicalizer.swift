@@ -152,15 +152,10 @@ public enum ProductURLCanonicalizer: Sendable {
                 components.scheme = "https"
                 components.host = "www.ebay.\(ebayMatch.1)"
                 components.path = "/itm/\(itemMatch.1)"
-                if let variation = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { item in
-                    guard item.name.lowercased() == "var",
-                          let value = item.value?.trimmingCharacters(in: .whitespacesAndNewlines),
-                          !value.isEmpty,
-                          value.count <= 32,
-                          value.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-" })
-                    else { return false }
-                    return true
-                })?.value?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                // Retailer-variation rule (shared with BrowserExtension/captureProduct.js):
+                // case-insensitive `var` name, trim whitespace, strictly ASCII [A-Za-z0-9_-]{1,32},
+                // skip invalid values, and keep the first valid value once as `?var=<value>`.
+                if let variation = firstValidEbayVariation(in: url) {
                     components.queryItems = [URLQueryItem(name: "var", value: variation)]
                 }
                 if let canonical = components.url, WebURL(canonical) != nil {
@@ -180,14 +175,97 @@ public enum ProductURLCanonicalizer: Sendable {
             let filtered = items.filter { !isTrackingQueryParameter($0.name, includeRetailTracking: isProductPath) }
             components.queryItems = filtered.isEmpty ? nil : filtered
         }
-        let isHashRoute = components.fragment.map { $0.hasPrefix("/") || $0.hasPrefix("!/") } ?? false
-        if !isHashRoute && (stripFragment || shopifyMatch != nil) {
-            components.fragment = nil
+        if let fragment = components.percentEncodedFragment, isHashRoute(fragment) {
+            components.percentEncodedFragment = canonicalizeHashRouteFragment(fragment, includeRetailTracking: isProductPath)
+        } else if stripFragment || shopifyMatch != nil {
+            components.percentEncodedFragment = nil
         }
         if let normalized = components.url, WebURL(normalized) != nil {
             return normalized
         }
         return url
+    }
+
+    /// Whether a fragment (without leading `#`) represents an SPA client-side route (`#/` or `#!/`).
+    public static func isHashRoute(_ fragment: String) -> Bool {
+        fragment.hasPrefix("/") || fragment.hasPrefix("!/")
+    }
+
+    /// Strips tracking query parameters embedded inside a percent-encoded SPA `#/...?...`
+    /// or `#!/...?...` route fragment while preserving the route path, raw percent-encoding,
+    /// literal `+`, bare flags, and meaningful query parameters without throwing/trapping on
+    /// decoded characters.
+    public static func canonicalizeHashRouteFragment(
+        _ percentEncodedFragment: String,
+        includeRetailTracking: Bool = false,
+        sortQueryItems: Bool = false,
+        extraTrackingNames: Set<String> = []
+    ) -> String {
+        guard isHashRoute(percentEncodedFragment), let question = percentEncodedFragment.firstIndex(of: "?") else {
+            return percentEncodedFragment
+        }
+        let routePath = String(percentEncodedFragment[..<question])
+        let rawQuery = String(percentEncodedFragment[percentEncodedFragment.index(after: question)...])
+        guard !rawQuery.isEmpty else {
+            return routePath
+        }
+        var kept: [(raw: String, sortKey: String, sortValue: String)] = []
+        for pairSub in rawQuery.split(separator: "&", omittingEmptySubsequences: true) {
+            let pair = String(pairSub)
+            let rawName: String
+            let rawValue: String?
+            if let eq = pair.firstIndex(of: "=") {
+                rawName = String(pair[..<eq])
+                rawValue = String(pair[pair.index(after: eq)...])
+            } else {
+                rawName = pair
+                rawValue = nil
+            }
+            let decodedName = rawName.removingPercentEncoding ?? rawName
+            let lower = decodedName.lowercased()
+            if isTrackingQueryParameter(lower, includeRetailTracking: includeRetailTracking)
+                || extraTrackingNames.contains(lower)
+            {
+                continue
+            }
+            let decodedValue = rawValue.map { $0.removingPercentEncoding ?? $0 } ?? ""
+            kept.append((raw: pair, sortKey: decodedName, sortValue: decodedValue))
+        }
+        if sortQueryItems {
+            kept.sort { ($0.sortKey, $0.sortValue) < ($1.sortKey, $1.sortValue) }
+        }
+        guard !kept.isEmpty else {
+            return routePath
+        }
+        return "\(routePath)?\(kept.map(\.raw).joined(separator: "&"))"
+    }
+
+    private static let ebayTrimCharacters = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}"))
+
+    private static func firstValidEbayVariation(in url: URL) -> String? {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+            return nil
+        }
+        for item in items where item.name.lowercased() == "var" {
+            guard let raw = item.value else { continue }
+            let trimmed = raw.trimmingCharacters(in: ebayTrimCharacters)
+            if isValidEbayVariationValue(trimmed) {
+                return trimmed
+            }
+        }
+        return nil
+    }
+
+    private static func isValidEbayVariationValue(_ value: String) -> Bool {
+        let utf8 = value.utf8
+        guard !utf8.isEmpty, utf8.count <= 32 else { return false }
+        return utf8.allSatisfy { byte in
+            (byte >= 48 && byte <= 57) // 0-9
+                || (byte >= 65 && byte <= 90) // A-Z
+                || (byte >= 97 && byte <= 122) // a-z
+                || byte == 95 // _
+                || byte == 45 // -
+        }
     }
 
     private static func isTrackingQueryParameter(_ name: String, includeRetailTracking: Bool) -> Bool {

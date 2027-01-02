@@ -4,6 +4,7 @@
 
 import { BROWSER_SCENES } from "./demonstrationExamples.js";
 import { element, elementOf, iconElement, symbolElement } from "./elements.js";
+import { demoMessage } from "./i18n.js";
 import { createKeyElement } from "./shortcuts.js";
 
 export function mountBrowserMenu({ doc, store, saveUnder }) {
@@ -41,7 +42,7 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
               "data-scene-tab": scene.id,
               "aria-pressed": String(scene.id === activeSceneId),
             },
-            scene.label,
+            scene.id ? demoMessage(doc, `browser.scene.${scene.id}`) : scene.label,
           ),
         ),
       );
@@ -60,7 +61,8 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
 
     const chips = scene.candidates.map((entry, index) => {
       const active = index === activeCandidateIndex;
-      const children = [element(doc, "span", {}, entry.label)];
+      const localizedLabel = entry.id ? demoMessage(doc, `browser.label.${entry.id}`) : entry.label;
+      const children = [element(doc, "span", {}, localizedLabel)];
       if (active && entry.detail) {
         children.push(element(doc, "span", { class: "capture-chip-detail" }, `· ${entry.detail}`));
       }
@@ -78,25 +80,27 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
     });
 
     const stripChildren = [
-      element(doc, "div", { class: "capture-chips", role: "group", "aria-label": "Capture target" }, ...chips),
+      element(doc, "div", { class: "capture-chips", role: "group", "aria-label": demoMessage(doc, "browser.captureTarget") }, ...chips),
     ];
     if (isKeyboard) {
+      const switchWord = demoMessage(doc, "browser.switchWord");
+      const saveWord = demoMessage(doc, "browser.saveWord");
       const hintChildren = scene.candidates.length > 1
         ? [
             createKeyElement(doc, "[", { ariaHidden: false }),
             " / ",
             createKeyElement(doc, "]", { ariaHidden: false }),
-            " switch · ",
+            ` ${switchWord} · `,
             createKeyElement(doc, "1", { ariaHidden: false }),
             "–",
             createKeyElement(doc, "9", { ariaHidden: false }),
-            " save",
+            ` ${saveWord}`,
           ]
         : [
             createKeyElement(doc, "1", { ariaHidden: false }),
             "–",
             createKeyElement(doc, "9", { ariaHidden: false }),
-            " save",
+            ` ${saveWord}`,
           ];
       stripChildren.push(
         element(doc, "span", { class: "capture-kbd-hint", "aria-hidden": "true" }, ...hintChildren),
@@ -118,13 +122,14 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
       ),
     );
 
+    const candidateHeading = candidate.id ? demoMessage(doc, `browser.heading.${candidate.id}`) : candidate.heading;
     const captureBar = element(
       doc,
       "div",
       {
         class: "capture-bar-demo",
         role: "dialog",
-        "aria-label": `${candidate.heading} with reaction`,
+        "aria-label": demoMessage(doc, "browser.withReaction", { heading: candidateHeading }),
       },
       element(doc, "div", { class: "capture-bar-strip" }, ...stripChildren),
       element(doc, "div", { class: "capture-bar-reactions", role: "group" }, ...barReactions),
@@ -156,16 +161,16 @@ export function mountBrowserMenu({ doc, store, saveUnder }) {
           doc,
           "div",
           { class: "menu-panel" },
-          inert(scene.id === "picture" ? "Open image in new tab" : "Copy"),
-          inert(scene.id === "picture" ? "Save image as…" : "Inspect"),
+          inert(demoMessage(doc, scene.id === "picture" ? "browser.openImage" : "browser.copy")),
+          inert(demoMessage(doc, scene.id === "picture" ? "browser.saveImageAs" : "browser.inspect")),
           element(doc, "div", { class: "menu-rule" }),
-          element(doc, "div", { class: "menu-row is-open", "aria-hidden": "true" }, "Save with reaction", iconElement(doc, "chevron-right")),
+          element(doc, "div", { class: "menu-row is-open", "aria-hidden": "true" }, demoMessage(doc, "browser.saveWithReaction"), iconElement(doc, "chevron-right")),
         ),
         element(
           doc,
           "div",
-          { class: "menu-panel", role: "menu", "aria-label": "Save with reaction" },
-          element(doc, "div", { class: "menu-row is-heading", role: "presentation" }, candidate.heading),
+          { class: "menu-panel", role: "menu", "aria-label": demoMessage(doc, "browser.saveWithReaction") },
+          element(doc, "div", { class: "menu-row is-heading", role: "presentation" }, candidateHeading),
           ...reactions,
         ),
       ),

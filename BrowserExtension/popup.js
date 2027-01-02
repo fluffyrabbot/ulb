@@ -12,7 +12,9 @@ import {
   EXTERNAL_REACTIONS_SETTING_KEY,
   POSTS_SEEN_SETTING_KEY,
   RESCUE_START_MESSAGE_TYPE,
+  applyDocumentTranslations,
   detectBacklogRescueTarget,
+  externalReactionLabel,
   hostActions,
   isCounting,
   isDefaultExcludedHost,
@@ -36,6 +38,7 @@ import {
   siteNotFoundText,
   sitePreservationTiers,
   sitesNotFound,
+  t,
 } from "./protocol.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -55,12 +58,12 @@ async function react(reaction, tab, button) {
   setButtonsDisabled(true);
   const reply = await sendToHost(api, saveRequestForPage(tab, reaction.id));
   if (!reply.ok) {
-    showStatus(reply.error ?? "The page was not saved.", "error");
+    showStatus(reply.error ?? t("popup.pageNotSaved"), "error");
     setButtonsDisabled(false);
     return;
   }
   button.dataset.saved = "";
-  showStatus(`Saved under ${reaction.title}.`);
+  showStatus(t("popup.savedUnder", { reaction: reaction.title }));
   setTimeout(() => window.close(), 800);
 }
 
@@ -136,7 +139,7 @@ function renderCaptureBarControls() {
 
   if (currentHost) {
     hostRow.hidden = false;
-    hostLabel.textContent = `Hide on ${currentHost}`;
+    hostLabel.textContent = t("popup.hideHost", { host: currentHost });
     hideHostCheckbox.checked = !isHostAllowedByCaptureBar({ ...captureBarConfig, siteScope: "all-sites" }, currentHost);
     hideHostCheckbox.disabled = controlsDisabled;
   } else {
@@ -165,11 +168,11 @@ async function updateCaptureBarPatch(patch, errorFallback, grantedNow = false) {
   const reply = await requestHostSettings(api, setCaptureBarConfigurationRequest(patch));
   if (reply.ok) {
     applyHostReply(reply);
-    if (grantedNow) showStatus("Browser access granted. The application enabled the capture bar on all sites.");
+    if (grantedNow) showStatus(t("popup.accessGrantedEnabled"));
   } else {
     renderCaptureBarControls();
     const error = reply.error ?? errorFallback;
-    showStatus(grantedNow ? `Browser access granted. The application did not change the setting. ${error}` : error, "error");
+    showStatus(grantedNow ? t("popup.accessGrantedFailed", { error }) : error, "error");
   }
   return reply;
 }
@@ -190,9 +193,9 @@ async function makeCaptureBarControls(tabHost) {
     const allowed = await api.permissions.request({ origins: ALL_SITES });
     hasAllSitesPermission = Boolean(allowed);
     if (allowed) {
-      showStatus("Browser access granted.");
+      showStatus(t("popup.accessGranted"));
     } else {
-      showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
+      showStatus(t("popup.accessDeclined"));
     }
     renderCaptureBarControls();
   });
@@ -205,13 +208,13 @@ async function makeCaptureBarControls(tabHost) {
       hasAllSitesPermission = Boolean(allowed);
       if (!allowed) {
         scopeSelect.value = captureBarConfig.siteScope;
-        showStatus("The browser was not given leave to read the sites you visit, so the reactions stay in the right-click menu.");
+        showStatus(t("popup.accessDeclined"));
         renderCaptureBarControls();
         return;
       }
       grantedNow = true;
     }
-    const reply = await updateCaptureBarPatch({ siteScope: wanted }, "The capture bar scope was not changed.", grantedNow);
+    const reply = await updateCaptureBarPatch({ siteScope: wanted }, t("popup.scopeError"), grantedNow);
     if (reply.ok && wanted !== "all-sites" && hasAllSitesPermission) {
       await api.permissions.remove?.({ origins: ALL_SITES }).catch(() => {});
       hasAllSitesPermission = false;
@@ -220,18 +223,18 @@ async function makeCaptureBarControls(tabHost) {
   });
 
   availabilitySelect.addEventListener("change", async () => {
-    await updateCaptureBarPatch({ availability: availabilitySelect.value }, "The capture bar targets were not changed.");
+    await updateCaptureBarPatch({ availability: availabilitySelect.value }, t("popup.targetsError"));
   });
 
   orientationChoice.addEventListener("change", async (event) => {
-    await updateCaptureBarPatch({ orientation: event.target.value }, "The bar's layout was not changed.");
+    await updateCaptureBarPatch({ orientation: event.target.value }, t("popup.layoutError"));
   });
 
   hideHostCheckbox.addEventListener("change", async () => {
     if (!currentHost) return;
     const hide = hideHostCheckbox.checked;
     const policy = hide ? "excluded" : (isDefaultExcludedHost(currentHost) ? "included" : null);
-    await updateCaptureBarPatch({ hostRule: { host: currentHost, policy } }, "The site rule was not changed.");
+    await updateCaptureBarPatch({ hostRule: { host: currentHost, policy } }, t("popup.hostRuleError"));
   });
 }
 
@@ -244,7 +247,6 @@ const siteTierNotes = new Map();
 /** Each checked site's note, shown when its checks have not found a control the record can use. */
 const siteNotFoundNotes = new Map();
 const unavailableElement = document.getElementById("external-unavailable");
-const SWITCH_NEEDS_APPLICATION = "The switches are the application's setting, so they work once the application is connected.";
 
 function showRecorded(reply) {
   const switches = recordingSwitches(reply);
@@ -255,7 +257,7 @@ function showRecorded(reply) {
     if (switches) box.checked = switches.included[identifier];
     box.disabled = !switches || !isRecording;
   }
-  const reason = switches ? null : SWITCH_NEEDS_APPLICATION;
+  const reason = switches ? null : t("popup.switchesUnavailable");
   unavailableElement.hidden = reason === null;
   unavailableElement.textContent = reason ?? "";
   return Boolean(switches);
@@ -268,7 +270,7 @@ function showSitePreservationTiers(reply) {
   for (const [site, caption] of siteTierNotes) {
     const label = preservationTierLabel(tiers.get(site));
     caption.hidden = !label;
-    caption.textContent = label ? `Saves: ${label}` : "";
+    caption.textContent = label ? t("tier.saves", { label }) : "";
   }
   return true;
 }
@@ -299,7 +301,7 @@ function showBacklogRescue(reply) {
   const canRescue = hostActions(reply)?.has("list-external-keys") === true && target !== null;
   backlogRescueSection.hidden = !canRescue;
   if (canRescue) {
-    startScrollRescueButton.textContent = `Start Scroll Rescue (${target.label})`;
+    startScrollRescueButton.textContent = t("popup.rescueStart", { label: target.label });
     startScrollRescueButton.disabled = false;
   }
   return canRescue;
@@ -315,11 +317,11 @@ function makeBacklogRescueControl() {
       if (reply?.ok) {
         window.close();
       } else {
-        showStatus(reply?.error ?? "Could not start Scroll Rescue on this page.", "error");
+        showStatus(reply?.error ?? t("popup.rescueError"), "error");
         startScrollRescueButton.disabled = false;
       }
     } catch {
-      showStatus("Reload the page and try Scroll Rescue again.", "error");
+      showStatus(t("popup.rescueReload"), "error");
       startScrollRescueButton.disabled = false;
     }
   });
@@ -352,7 +354,7 @@ function setSwitch(box, request) {
     controls: [recordingSwitch, ...externalSwitches.values()],
     request,
     field: "recorded",
-    errorFallback: "The record was not turned on or off.",
+    errorFallback: t("popup.recordError"),
   });
 }
 
@@ -360,7 +362,7 @@ async function makeExternalSwitches() {
   const switches = document.getElementById("external-switches");
   const stored = (await api.storage.local.get(EXTERNAL_REACTIONS_SETTING_KEY))[EXTERNAL_REACTIONS_SETTING_KEY];
   recordingSwitch.checked = EXTERNAL_REACTIONS.some((reaction) => isRecorded(stored, reaction.identifier));
-  recordingSwitch.setAttribute("aria-label", "Record reactions given on sites");
+  recordingSwitch.setAttribute("aria-label", t("popup.recordAria"));
   recordingSwitch.addEventListener("change", () => setSwitch(recordingSwitch, setRecordingRequest(recordingSwitch.checked)));
   const sites = new Map();
   for (const reaction of EXTERNAL_REACTIONS) {
@@ -368,7 +370,7 @@ async function makeExternalSwitches() {
     if (!gestures) {
       const group = document.createElement("fieldset");
       const legend = document.createElement("legend");
-      legend.textContent = `On ${reaction.site}`;
+      legend.textContent = t("external.onSite", { site: reaction.site });
       gestures = document.createElement("div");
       gestures.className = "site-gestures";
       const tier = document.createElement("p");
@@ -390,7 +392,7 @@ async function makeExternalSwitches() {
     box.disabled = true;
     box.addEventListener("change", () => setSwitch(box, setRecordedRequest(reaction.identifier, box.checked)));
     const text = document.createElement("span");
-    text.textContent = reaction.label;
+    text.textContent = externalReactionLabel(reaction);
     label.append(box, text);
     gestures.append(label);
     externalSwitches.set(reaction.identifier, box);
@@ -417,7 +419,7 @@ async function makeCountingSwitch() {
       box: countingSwitch,
       request: setCountingSeenRequest(countingSwitch.checked),
       field: "counting",
-      errorFallback: "The count was not turned on or off.",
+      errorFallback: t("popup.countError"),
     }),
   );
 }
@@ -443,7 +445,7 @@ function makeClipboardOriginSwitch() {
       box: clipboardOriginSwitch,
       request: setNotingClipboardOriginRequest(clipboardOriginSwitch.checked),
       field: "clipboardOrigin",
-      errorFallback: "Noting where copies come from was not turned on or off.",
+      errorFallback: t("popup.clipboardError"),
     }),
   );
 }
@@ -520,9 +522,9 @@ function makeDiagnostics(tabProvider) {
     try {
       const report = await collectPageDiagnostic(tabProvider());
       await navigator.clipboard.writeText(JSON.stringify(report, null, 2));
-      status.textContent = "Copied page diagnostic to clipboard.";
+      status.textContent = t("popup.diagnosticCopied");
     } catch {
-      status.textContent = "Could not copy diagnostic to clipboard.";
+      status.textContent = t("popup.diagnosticFailed");
     } finally {
       button.disabled = false;
     }
@@ -530,6 +532,7 @@ function makeDiagnostics(tabProvider) {
 }
 
 async function start() {
+  applyDocumentTranslations(document);
   let activeTab = null;
   makeSettingsTabs();
   makeClipboardOriginSwitch();
@@ -547,7 +550,7 @@ async function start() {
   await makeCaptureBarControls(tabHost).catch((error) => console.warn("The capture bar controls could not be shown:", error));
   applyHostReply(reply);
   if (!reply.ok || !Array.isArray(reply.reactions)) {
-    const message = reply.error ?? "The reactions could not be loaded.";
+    const message = reply.error ?? t("popup.loadFailed");
     showStatus(reply.detail ? `${message} (${reply.detail})` : message, "error");
     return;
   }
@@ -566,8 +569,8 @@ async function start() {
   if (!canSave) {
     showStatus(
       tab?.incognito
-        ? "Universal Like Button does not run in private windows."
-        : "Only pages with an http or https address can be saved.",
+        ? t("popup.privateNotice")
+        : t("popup.httpOnlyNotice"),
     );
   }
 }

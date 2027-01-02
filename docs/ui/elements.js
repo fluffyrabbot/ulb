@@ -2,6 +2,7 @@
 
 import { KINDS, TINT_COLORS } from "../demonstrationStore.js";
 import { tablerIconPaths } from "../tablerIconPaths.js";
+import { demoMessage } from "./i18n.js";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const NOTICE_MILLISECONDS = 2600;
@@ -40,8 +41,10 @@ export function symbolElement(doc, reaction, style) {
   return symbol;
 }
 
-export function countText(count) {
-  return count === 1 ? "1 item" : `${count} items`;
+export function countText(count, docOrLang = "en") {
+  return count === 1
+    ? demoMessage(docOrLang, "count.one")
+    : demoMessage(docOrLang, "count.many", { count });
 }
 
 export function kindIcon(kind) {

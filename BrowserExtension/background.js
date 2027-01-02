@@ -28,10 +28,10 @@ import {
   HOST_SETTINGS_MESSAGE_TYPE,
   MAXIMUM_COPY_COUNT,
   validInternalMessage,
-  NOTHING_TO_SAVE_REPLY,
-  ANOTHER_VERSION_REPLY,
+  anotherVersionReply,
   isFromAnotherVersion,
-  NO_IMAGE_BEHIND_LINK_REPLY,
+  noImageBehindLinkReply,
+  nothingToSaveReply,
   OPEN_CAPTURE_BAR_COMMAND,
   PAGE_COPY_MESSAGE_TYPE,
   PAGE_COPY_SCRIPT_IDENTIFIER,
@@ -79,6 +79,7 @@ import {
   saveRequestFromMenuClick,
   sendToHost,
   setCaptureBarConfigurationRequest,
+  t,
   unavailableMenuDefinition,
 } from "./protocol.js";
 import {
@@ -269,11 +270,11 @@ async function buildMenus(existingReply = null) {
     return;
   }
   if (!reply.ok || !Array.isArray(reply.reactions)) {
-    await createMenuItem(unavailableMenuDefinition("Universal Like Button could not load reactions"));
+    await createMenuItem(unavailableMenuDefinition(t("menu.loadFailed")));
     return;
   }
   const definitions = reply.reactions.length === 0
-    ? [unavailableMenuDefinition("Universal Like Button has no reactions")]
+    ? [unavailableMenuDefinition(t("menu.none"))]
     : menuDefinitions(reply.reactions);
   for (const definition of definitions) await createMenuItem(definition);
   const revision = reply.state?.revision ?? null;
@@ -298,10 +299,8 @@ function showOutcome(reply, menuName, tab) {
   return showOutcomeTitle(reply, outcomeTitle(reply, menuName), tab);
 }
 
-const DEFAULT_ACTION_TITLE = "React to this page";
 const ALL_SITES_ACCESS_BADGE_TEXT = "?";
 const ALL_SITES_ACCESS_BADGE_COLOR = "#d97706";
-const ALL_SITES_ACCESS_ACTION_TITLE = "Universal Like Button — open to grant browser access for all sites";
 
 let allSitesPermissionNeeded = false;
 
@@ -312,10 +311,10 @@ async function syncPermissionBadge(granted, config) {
     if (allSitesPermissionNeeded) {
       await api.action.setBadgeBackgroundColor?.({ color: ALL_SITES_ACCESS_BADGE_COLOR });
       await api.action.setBadgeText({ text: ALL_SITES_ACCESS_BADGE_TEXT });
-      await api.action.setTitle({ title: ALL_SITES_ACCESS_ACTION_TITLE });
+      await api.action.setTitle({ title: t("action.grantAllSites") });
     } else {
       await api.action.setBadgeText({ text: "" });
-      await api.action.setTitle({ title: DEFAULT_ACTION_TITLE });
+      await api.action.setTitle({ title: t("action.title") });
     }
   } catch {
     // Ignore when action API is unavailable in restricted contexts.
@@ -347,11 +346,11 @@ async function showOutcomeTitle(reply, title, tab) {
     if (tabId === undefined && allSitesPermissionNeeded) {
       Promise.resolve(api.action.setBadgeBackgroundColor?.({ color: ALL_SITES_ACCESS_BADGE_COLOR })).catch(() => {});
       Promise.resolve(api.action.setBadgeText({ text: ALL_SITES_ACCESS_BADGE_TEXT })).catch(() => {});
-      Promise.resolve(api.action.setTitle({ title: ALL_SITES_ACCESS_ACTION_TITLE })).catch(() => {});
+      Promise.resolve(api.action.setTitle({ title: t("action.grantAllSites") })).catch(() => {});
       return;
     }
     Promise.resolve(api.action.setBadgeText({ text: "", tabId })).catch(() => {});
-    Promise.resolve(api.action.setTitle({ title: DEFAULT_ACTION_TITLE, tabId })).catch(() => {});
+    Promise.resolve(api.action.setTitle({ title: t("action.title"), tabId })).catch(() => {});
   }, 2000);
   outcomeTimers.set(key, timer);
 }
@@ -639,14 +638,14 @@ async function saveFromMenuClick(info, tab, target) {
   if (menu.searchesPage && info[menu.field]) {
     const search = await imageBehindClickedLink(info, tab);
     if (search.failure || !search.address) {
-      await showOutcome(search.failure ?? NO_IMAGE_BEHIND_LINK_REPLY, menu.name, tab);
+      await showOutcome(search.failure ?? noImageBehindLinkReply(), menu.name, tab);
       return;
     }
     foundAddress = search.address;
   }
   const request = saveRequestFromMenuClick(info, tab, target, foundAddress);
   if (!request) {
-    await showOutcome(NOTHING_TO_SAVE_REPLY, menu.name, tab);
+    await showOutcome(nothingToSaveReply(), menu.name, tab);
     return;
   }
   const reply = await sendToHostAndSyncMenus(request);
@@ -683,11 +682,11 @@ async function resolveMediaList(mediaList, onX) {
 }
 
 async function saveFromCaptureBar(message, tab) {
-  if (tab?.incognito) return { ok: false, error: "Nothing is saved in a private window." };
+  if (tab?.incognito) return { ok: false, error: t("host.privateNoSave") };
   const candidate = message.candidate;
   const menuName = CAPTURE_BAR_MENUS[candidate?.kind] ?? "image";
   if (typeof message.reaction !== "string" || !message.reaction) {
-    return { ok: false, error: "No reaction was chosen, so nothing was saved." };
+    return { ok: false, error: t("host.noReactionChosen") };
   }
 
   let resolved = null;
@@ -712,8 +711,9 @@ async function saveFromCaptureBar(message, tab) {
 
   const request = saveRequestForCandidate(tab, message.reaction, candidate, resolved);
   if (!request) {
-    await showOutcome(NOTHING_TO_SAVE_REPLY, menuName, tab);
-    return NOTHING_TO_SAVE_REPLY;
+    const reply = nothingToSaveReply();
+    await showOutcome(reply, menuName, tab);
+    return reply;
   }
   const reply = await sendToHostAndSyncMenus(request);
   await showOutcome(reply, menuName, tab);
@@ -722,9 +722,9 @@ async function saveFromCaptureBar(message, tab) {
 }
 
 async function hideCaptureBarHost(message, tab) {
-  if (tab?.incognito) return { ok: false, error: "Nothing is changed in a private window." };
+  if (tab?.incognito) return { ok: false, error: t("host.privateNoChange") };
   const host = normalizeHost(message?.host);
-  if (!host) return { ok: false, error: "The host name is not valid." };
+  if (!host) return { ok: false, error: t("host.invalidHost") };
   return sendToHostAndSyncMenus(setCaptureBarConfigurationRequest({ hostRule: { host, policy: "excluded" } }));
 }
 
@@ -811,17 +811,17 @@ function sendPendingReactions() {
 }
 
 async function reportExternalReaction(message, tab) {
-  if (tab.incognito) return { ok: false, error: "Nothing is recorded in a private window." };
+  if (tab.incognito) return { ok: false, error: t("host.privateNoRecord") };
   const stored = await api.storage.local.get([EXTERNAL_REACTIONS_SETTING_KEY, DISCORD_INCLUDE_DMS_SETTING_KEY]);
   if (message.externalReaction === "discord-save" && stored[DISCORD_INCLUDE_DMS_SETTING_KEY] !== true &&
       (isDiscordDirectMessagePage(tab.url) || isDiscordDirectMessagePage(message.address))) {
-    return { ok: false, error: "Direct message recording is turned off." };
+    return { ok: false, error: t("host.dmOff") };
   }
   if (!isRecorded(stored[EXTERNAL_REACTIONS_SETTING_KEY], message.externalReaction)) {
-    return { ok: false, error: "The record of that reaction is turned off in the application, so nothing was recorded." };
+    return { ok: false, error: t("host.recordOff") };
   }
   const request = externalReactionRequest(tab, message, await copiesDescribed(message));
-  if (!request) return { ok: false, error: "The page named nothing to record." };
+  if (!request) return { ok: false, error: t("host.nothingToRecord") };
   const generation = settingsGeneration;
   let reply = await sendToHostAndSyncMenus(request);
   // A reaction given on the site is kept; one of an archive run is not, as the run stops
@@ -847,7 +847,7 @@ async function reportExternalReaction(message, tab) {
 }
 
 async function reactionsForCaptureBar(tab) {
-  if (tab?.incognito) return { ok: false, error: "Nothing is saved in a private window." };
+  if (tab?.incognito) return { ok: false, error: t("host.privateNoSave") };
   const cached = (await api.storage.session.get(CACHED_REACTIONS_KEY))[CACHED_REACTIONS_KEY];
   const known =
     Array.isArray(cached?.reactions) && typeof cached.revision === "string"
@@ -876,8 +876,8 @@ const MESSAGE_HANDLERS = {
     stripDetail: true,
   }),
   [RESCUE_LIST_KEYS_MESSAGE_TYPE]: (message) => {
-    const request = listExternalKeysRequest(message.externalReaction);
-    if (!request) return { immediate: { ok: false, error: "Unsupported backlog reaction." } };
+    const request = listExternalKeysRequest(message.externalReaction, message.cursor);
+    if (!request) return { immediate: { ok: false, error: t("host.unsupportedBacklog") } };
     return {
       promise: sendToHostAndSyncMenus(request).then((reply) =>
         reply?.state ? mirrorHostSettings(reply).then(() => reply) : reply,
@@ -926,16 +926,16 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!api.runtime.id || sender?.id !== api.runtime.id) return;
   if (sender?.tab?.incognito) {
     if (message?.type === EXTERNAL_REACTION_MESSAGE_TYPE) {
-      sendResponse({ ok: false, error: "Nothing is recorded from a private window." });
+      sendResponse({ ok: false, error: t("host.privateNoRecordFrom") });
     } else if (message?.type === CAPTURE_BAR_REACTIONS_MESSAGE_TYPE || message?.type === CAPTURE_BAR_SAVE_MESSAGE_TYPE) {
-      sendResponse({ ok: false, error: "Nothing is saved in a private window." });
+      sendResponse({ ok: false, error: t("host.privateNoSave") });
     } else {
       sendResponse({ ok: false });
     }
     return false;
   }
   if (sender?.tab && isFromAnotherVersion(message, api.runtime)) {
-    sendResponse(ANOTHER_VERSION_REPLY);
+    sendResponse(anotherVersionReply());
     return false;
   }
   if (!validInternalMessage(message, sender, api.runtime)) {

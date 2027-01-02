@@ -83,6 +83,7 @@ import Testing
         "media": #"[{"kind": "image", "url": "https://example.com/picture.png"}]"#,
         "product": #"{"price": "10.00", "currency": "USD"}"#,
         "externalReaction": #""x-like""#,
+        "cursor": #""did:plc:abc/3k2""#,
         "postedAt": "1750000000000",
         "silent": "true",
         "recorded": "false",

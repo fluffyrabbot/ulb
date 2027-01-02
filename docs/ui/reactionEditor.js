@@ -3,6 +3,7 @@
 import { MAXIMUM_REACTION_COUNT, SYMBOL_CHOICES, folderName } from "../demonstrationStore.js";
 import { codeOfReactionSet, reactionSetOfReactions } from "../reactionSet.js";
 import { countText, element, elementOf, iconElement, revokePicture, symbolElement } from "./elements.js";
+import { demoMessage } from "./i18n.js";
 
 export function mountReactionEditor({ doc, store, notice, win = doc.defaultView ?? globalThis.window }) {
   const editorRowsElement = doc.getElementById("editor-rows");
@@ -18,7 +19,7 @@ export function mountReactionEditor({ doc, store, notice, win = doc.defaultView 
       ? element(
           doc,
           "div",
-          { class: "editor-choices", role: "group", "aria-label": `Symbols for reaction ${number}` },
+          { class: "editor-choices", role: "group", "aria-label": demoMessage(doc, "editor.symbolsFor", { n: number }) },
           ...SYMBOL_CHOICES.map((choice, index) =>
             element(
               doc,
@@ -36,7 +37,7 @@ export function mountReactionEditor({ doc, store, notice, win = doc.defaultView 
       element(
         doc,
         "button",
-        { type: "button", class: "editor-symbol", "aria-label": `Symbol of reaction ${number}`, "aria-expanded": choosing ? "true" : "false" },
+        { type: "button", class: "editor-symbol", "aria-label": demoMessage(doc, "editor.symbolOf", { n: number }), "aria-expanded": choosing ? "true" : "false" },
         symbolElement(doc, reaction, store.symbolStyle),
       ),
       element(doc, "input", {
@@ -45,11 +46,11 @@ export function mountReactionEditor({ doc, store, notice, win = doc.defaultView 
         value: reaction.title,
         maxlength: 40,
         autocomplete: "off",
-        "aria-label": `Name of reaction ${number}`,
+        "aria-label": demoMessage(doc, "editor.nameOf", { n: number }),
       }),
       element(doc, "span", { class: "editor-items" }),
       store.reactions.length > 1
-        ? element(doc, "button", { type: "button", class: "editor-remove", "aria-label": `Remove reaction ${number}`, title: "Remove" }, iconElement(doc, "trash"))
+        ? element(doc, "button", { type: "button", class: "editor-remove", "aria-label": demoMessage(doc, "editor.removeReaction", { n: number }), title: demoMessage(doc, "editor.remove") }, iconElement(doc, "trash"))
         : element(doc, "span", {}),
       element(doc, "p", { class: "editor-problem", role: "alert" }),
       choices,
@@ -58,13 +59,13 @@ export function mountReactionEditor({ doc, store, notice, win = doc.defaultView 
 
   function updateCounts() {
     for (const row of editorRowsElement.children) {
-      row.querySelector(".editor-items").textContent = countText(store.itemsOf(row.dataset.reaction).length);
+      row.querySelector(".editor-items").textContent = countText(store.itemsOf(row.dataset.reaction).length, doc);
     }
     const full = store.reactions.length >= MAXIMUM_REACTION_COUNT;
     addReactionElement.hidden = full;
     editorCountElement.textContent = full
-      ? `${store.reactions.length} of ${MAXIMUM_REACTION_COUNT}. The button holds at most ${MAXIMUM_REACTION_COUNT} reactions.`
-      : `${store.reactions.length} of ${MAXIMUM_REACTION_COUNT}`;
+      ? demoMessage(doc, "editor.countFull", { count: store.reactions.length, max: MAXIMUM_REACTION_COUNT })
+      : demoMessage(doc, "editor.count", { count: store.reactions.length, max: MAXIMUM_REACTION_COUNT });
   }
 
   function renderStyleButtons() {
@@ -121,7 +122,7 @@ export function mountReactionEditor({ doc, store, notice, win = doc.defaultView 
       if (reactionChoosingSymbol === identifier) reactionChoosingSymbol = null;
       for (const item of store.itemsOf(identifier)) revokePicture(item);
       store.removeReaction(identifier);
-      notice.show(`${folderName(reaction)} moved to the Trash`);
+      notice.show(demoMessage(doc, "editor.removed", { folder: folderName(reaction) }));
       (addReactionElement.hidden ? editorRowsElement.querySelector(".editor-title") : addReactionElement)?.focus({ preventScroll: true });
     }
   });
@@ -144,13 +145,13 @@ export function mountReactionEditor({ doc, store, notice, win = doc.defaultView 
     try {
       if (win?.navigator?.clipboard?.writeText) {
         await win.navigator.clipboard.writeText(shareURL);
-        notice.show("Copied link to share this button");
+        notice.show(demoMessage(doc, "editor.shareCopied"));
         return;
       }
     } catch {
       // Fall back to the fragment in the address bar when clipboard access is refused.
     }
-    notice.show("Share link ready in the address bar");
+    notice.show(demoMessage(doc, "editor.shareReady"));
   });
 
   for (const button of styleButtons) {

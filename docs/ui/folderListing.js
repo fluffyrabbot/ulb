@@ -8,7 +8,7 @@ export function mountFolderListing({ doc, store }) {
   const listingCountElement = doc.getElementById("listing-count");
 
   function render(arrivedIdentifier = null) {
-    listingCountElement.textContent = countText(store.items.length);
+    listingCountElement.textContent = countText(store.items.length, doc);
     listingElement.replaceChildren(
       ...store.reactions.flatMap((reaction) => {
         const items = store.itemsOf(reaction.id).sort((left, right) => left.fileName.localeCompare(right.fileName));

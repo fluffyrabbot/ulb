@@ -2,6 +2,7 @@
 
 import { archiveProfiles } from "../archiveProfiles.js";
 import { element, elementOf, symbolElement } from "./elements.js";
+import { demoMessage } from "./i18n.js";
 
 const PROFILE_FRAGMENT_PREFIX = "#profile=";
 
@@ -68,7 +69,7 @@ export function mountProfileSwitcher({ doc, store, notice, win = doc.defaultView
       detailNoteElement.textContent = "";
     } else {
       detailNoteElement.hidden = false;
-      detailNoteElement.textContent = "In the macOS app, the floating button starts hidden; it stays visible here for the page demo.";
+      detailNoteElement.textContent = demoMessage(doc, "profile.hiddenNote");
     }
     applyAppElement.href = active.applicationAddress;
   }
@@ -86,7 +87,7 @@ export function mountProfileSwitcher({ doc, store, notice, win = doc.defaultView
     const profile = archiveProfiles.find((candidate) => candidate.id === card.dataset.profile);
     if (!profile) return;
     store.applyProfile(profile);
-    notice.show(`Previewing ${profile.title}`);
+    notice.show(demoMessage(doc, "profile.previewing", { title: profile.title }));
   });
 
   copyLinkElement?.addEventListener("click", async () => {
@@ -100,13 +101,13 @@ export function mountProfileSwitcher({ doc, store, notice, win = doc.defaultView
     try {
       if (win?.navigator?.clipboard?.writeText) {
         await win.navigator.clipboard.writeText(shareURL);
-        notice.show(`Copied setup link for ${active.title}`);
+        notice.show(demoMessage(doc, "profile.linkCopied", { title: active.title }));
         return;
       }
     } catch {
       // Fall back to updating the address bar fragment.
     }
-    notice.show("Setup link ready in the address bar");
+    notice.show(demoMessage(doc, "profile.linkReady"));
   });
 
   resetElement?.addEventListener("click", () => {
@@ -118,7 +119,7 @@ export function mountProfileSwitcher({ doc, store, notice, win = doc.defaultView
         win.location.hash = "";
       }
     }
-    notice.show("Restored default demo");
+    notice.show(demoMessage(doc, "profile.resetDone"));
   });
 
   win.addEventListener("hashchange", applyFromHash);

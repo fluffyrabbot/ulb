@@ -63,7 +63,6 @@ export function hostActions(reply) {
 }
 
 export const ROOT_MENU_ID = "save-with-reaction";
-const ROOT_MENU_TITLE = "Save with reaction";
 
 /** The save menu with the given name, or undefined. */
 export function saveMenu(name) {
@@ -85,9 +84,9 @@ export const NOT_CONNECTED_MESSAGE =
 export const SAFARI_NOT_CONNECTED_MESSAGE =
   "The Universal Like Button application is not connected. Confirm Universal Like Button is open and the Safari extension is enabled in Safari → Settings → Extensions.";
 
-export function notConnectedMessage(api = globalThis.browser ?? globalThis.chrome) {
+export function notConnectedMessage(api = globalThis.browser ?? globalThis.chrome, locale = undefined) {
   const isSafari = api?.runtime?.getURL?.("/")?.startsWith("safari-web-extension:");
-  return isSafari ? SAFARI_NOT_CONNECTED_MESSAGE : NOT_CONNECTED_MESSAGE;
+  return t(isSafari ? "host.notConnectedSafari" : "host.notConnected", undefined, locale);
 }
 
 /** The identifier of a nested save menu. */
@@ -145,7 +144,7 @@ export const BUNDLED_CAPTURE_BAR_SCRIPTS = Object.freeze(
  * children and in the order shown: the top-level menu, then each save menu's heading
  * or nested menu followed by one item per reaction.
  */
-export function menuDefinitions(reactions) {
+export function menuDefinitions(reactions, locale = undefined) {
   const reactionItems = (menu, parentId) =>
     reactions.map((reaction) => ({
       id: menuItemId(menu.name, reaction.id),
@@ -154,26 +153,27 @@ export function menuDefinitions(reactions) {
       contexts: [menu.context],
     }));
   return [
-    { id: ROOT_MENU_ID, title: ROOT_MENU_TITLE, contexts: saveMenuContexts() },
-    ...SAVE_MENUS.flatMap((menu) =>
-      menu.placement === "direct"
+    { id: ROOT_MENU_ID, title: t("menu.root", undefined, locale), contexts: saveMenuContexts() },
+    ...SAVE_MENUS.flatMap((menu) => {
+      const title = t(`menu.${menu.name}.title`, undefined, locale);
+      return menu.placement === "direct"
         ? [
-            { id: headingMenuId(menu.name), parentId: ROOT_MENU_ID, title: menu.title, enabled: false, contexts: [menu.context] },
+            { id: headingMenuId(menu.name), parentId: ROOT_MENU_ID, title, enabled: false, contexts: [menu.context] },
             ...reactionItems(menu, ROOT_MENU_ID),
           ]
         : [
-            { id: parentMenuId(menu.name), parentId: ROOT_MENU_ID, title: menu.title, contexts: [menu.context] },
+            { id: parentMenuId(menu.name), parentId: ROOT_MENU_ID, title, contexts: [menu.context] },
             ...reactionItems(menu, parentMenuId(menu.name)),
-          ],
-    ),
+          ];
+    }),
   ];
 }
 
 /** The single item shown, wherever any save menu would be, while the application is not connected. */
-export function retryMenuDefinition() {
+export function retryMenuDefinition(locale = undefined) {
   return {
     id: RETRY_MENU_ID,
-    title: "Universal Like Button is not connected. Click to retry.",
+    title: t("menu.retry", undefined, locale),
     contexts: saveMenuContexts(),
   };
 }
@@ -185,6 +185,11 @@ export function unavailableMenuDefinition(title) {
 export const {
   ALL_SITES_ACCESS_KEY,
   BACKLOG_RESCUE_AVAILABLE_KEY,
+  EXTENSION_MESSAGES,
+  applyDocumentTranslations,
+  resolveExtensionLocale,
+  t,
+  truncateUnicode,
   CAPTURE_BAR_AVAILABILITIES,
   CAPTURE_BAR_AVAILABILITY_PRESETS,
   CAPTURE_BAR_DEFAULTS,
@@ -244,8 +249,11 @@ export function listReactionsRequest(knownRevision = undefined) {
   return { version: PROTOCOL_VERSION, action: "list-reactions" };
 }
 
-export function listExternalKeysRequest(externalReactionId) {
+export function listExternalKeysRequest(externalReactionId, cursor = undefined) {
   if (!externalReaction(externalReactionId)) return null;
+  if (typeof cursor === "string" && cursor.length > 0) {
+    return { version: PROTOCOL_VERSION, action: "list-external-keys", externalReaction: externalReactionId, cursor };
+  }
   return { version: PROTOCOL_VERSION, action: "list-external-keys", externalReaction: externalReactionId };
 }
 
@@ -305,7 +313,7 @@ function sanitizeProduct(raw) {
     if (typeof raw[key] !== "string") continue;
     const cleaned = raw[key].replace(/[\u0000-\u001f\u007f]/g, " ").trim();
     if (!cleaned) continue;
-    sanitized[key] = (key === "currency" ? cleaned.toUpperCase() : cleaned).slice(0, limit);
+    sanitized[key] = truncateUnicode(key === "currency" ? cleaned.toUpperCase() : cleaned, limit);
   }
   return Object.keys(sanitized).length > 0 ? sanitized : null;
 }
@@ -329,11 +337,11 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
     reaction: reactionId,
     kind: candidate.kind,
     pageURL: effectivePageURL,
-    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
+    pageTitle: typeof tab?.title === "string" ? truncateUnicode(tab.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   const trimmedTitle = typeof candidate.title === "string" ? candidate.title.trim() : "";
   if (trimmedTitle && (candidate.kind !== "page" || trimmedTitle !== tab?.title?.trim())) {
-    base.title = trimmedTitle.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
+    base.title = truncateUnicode(trimmedTitle, MAXIMUM_EXTERNAL_TITLE_LENGTH);
   }
   const product = sanitizeProduct(candidate.product);
   if (product) {
@@ -343,7 +351,7 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
   switch (candidate.kind) {
     case "text": {
       if (typeof candidate.text !== "string" || !candidate.text.trim()) return null;
-      return { ...base, text: candidate.text.slice(0, MAXIMUM_WORDS_LENGTH) };
+      return { ...base, text: truncateUnicode(candidate.text, MAXIMUM_WORDS_LENGTH) };
     }
     case "page": {
       const address = candidate.address ?? tab?.url;
@@ -371,7 +379,7 @@ export function saveRequestForCandidate(tab, reactionId, candidate, resolved = n
       const copies = sanitizeMediaList(resolved?.media);
       if (copies.length > 0) request.media = copies;
       if (typeof candidate.text === "string" && candidate.text.trim()) {
-        request.text = candidate.text.slice(0, MAXIMUM_WORDS_LENGTH);
+        request.text = truncateUnicode(candidate.text, MAXIMUM_WORDS_LENGTH);
       }
       return request;
     }
@@ -395,14 +403,14 @@ export function saveRequestFromMenuClick(info, tab, target, foundAddress = null)
     reaction: target.reactionId,
     kind: menu.kind,
     pageURL: info.pageUrl ?? tab?.url,
-    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
+    pageTitle: typeof tab?.title === "string" ? truncateUnicode(tab.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   if (menu.field === null) return request;
   if (!info[menu.field]) return null;
   if (menu.mediaType && info.mediaType !== menu.mediaType) return null;
   const content = menu.searchesPage ? foundAddress : info[menu.field];
   if (typeof content !== "string" || !content) return null;
-  if (menu.kind === "text") return { ...request, text: content.slice(0, MAXIMUM_WORDS_LENGTH) };
+  if (menu.kind === "text") return { ...request, text: truncateUnicode(content, MAXIMUM_WORDS_LENGTH) };
   // A browser-reported same-origin stream can only be bookmarked at its page.
   if (menu.kind === "video" && content.startsWith("blob:") && isWebAddress(content.slice(5)) &&
       new URL(content.slice(5)).origin === new URL(request.pageURL).origin) return { ...request, kind: "page" };
@@ -419,7 +427,7 @@ export function saveRequestForPage(tab, reactionId) {
     reaction: reactionId,
     kind: "page",
     pageURL: tab?.url,
-    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
+    pageTitle: typeof tab?.title === "string" ? truncateUnicode(tab.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
 }
 
@@ -443,10 +451,15 @@ export const EXTERNAL_REACTIONS = [
   site,
   siteIdentifier: identifier.split("-")[0],
   label,
+  one,
   given: `${one} on ${site} recorded`,
   present: `${one} on ${site} already on record`,
   withdrawn: `${one} on ${site} withdrawn from the record`,
 }));
+
+export function externalReactionLabel(reaction, locale = undefined) {
+  return reaction ? t(`external.label.${reaction.label}`, undefined, locale) : "";
+}
 
 /** The external reaction with the given identifier, or undefined. */
 export function externalReaction(identifier) {
@@ -501,9 +514,11 @@ export function sitesNotFound(reply) {
 
 /** What a site's switches say when its checks have not found a control the record can use. */
 export function siteNotFoundText({ since, postsFound }, locale = undefined) {
+  const resolvedLocale = resolveExtensionLocale(locale);
   const [year, month, day] = since.split("-").map(Number);
-  const date = new Date(year, month - 1, day).toLocaleDateString(locale, { day: "numeric", month: "short" });
-  return `${postsFound ? "Buttons" : "Posts"} not found since ${date}. The site may have changed, so reactions given there may not be recorded.`;
+  const date = new Date(year, month - 1, day).toLocaleDateString(locale ?? resolvedLocale, { day: "numeric", month: "short" });
+  const subject = t(postsFound ? "site.buttons" : "site.posts", undefined, resolvedLocale);
+  return t("site.notFound", { subject, date }, resolvedLocale);
 }
 
 export const PRESERVATION_TIER_LABELS = Object.freeze({
@@ -533,9 +548,9 @@ export function sitePreservationTiers(reply) {
   return tiers;
 }
 
-export function preservationTierLabel(tier) {
+export function preservationTierLabel(tier, locale = undefined) {
   return typeof tier === "string" && Object.hasOwn(PRESERVATION_TIER_LABELS, tier)
-    ? PRESERVATION_TIER_LABELS[tier]
+    ? t(`tier.${tier}`, undefined, locale)
     : "";
 }
 
@@ -585,7 +600,13 @@ export function isNotingClipboardOrigin(stored) {
 
 export function noteCopyRequest(tab, message) {
   if (!isWebAddress(tab?.url) || !Number.isSafeInteger(message?.time) || message.time <= 0) return null;
-  return { version: PROTOCOL_VERSION, action: "note-copy", pageURL: tab.url, pageTitle: tab.title?.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH), time: message.time };
+  return {
+    version: PROTOCOL_VERSION,
+    action: "note-copy",
+    pageURL: tab.url,
+    pageTitle: typeof tab?.title === "string" ? truncateUnicode(tab.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
+    time: message.time,
+  };
 }
 
 export function setNotingClipboardOriginRequest(noting) {
@@ -627,9 +648,9 @@ export function isHostSettingsRequest(request) {
 export async function requestHostSettings(api, request) {
   try {
     return (await api.runtime.sendMessage({ type: HOST_SETTINGS_MESSAGE_TYPE, request })) ??
-      { ok: false, error: "The extension did not answer." };
+      { ok: false, error: t("host.noAnswer") };
   } catch {
-    return { ok: false, error: "The extension could not reach the application." };
+    return { ok: false, error: t("host.unreachable") };
   }
 }
 
@@ -639,7 +660,7 @@ export const MAXIMUM_WORDS_LENGTH = 100_000;
 const messageFields = {
   [HOST_SETTINGS_MESSAGE_TYPE]: ["request"],
   [EXTERNAL_REACTION_MESSAGE_TYPE]: ["externalReaction", "given", "address", "title", "words", "media", "postedAt", "silent"],
-  [RESCUE_LIST_KEYS_MESSAGE_TYPE]: ["externalReaction"],
+  [RESCUE_LIST_KEYS_MESSAGE_TYPE]: ["externalReaction", "cursor"],
   [PAGE_COPY_MESSAGE_TYPE]: ["time"],
   [POSTS_SEEN_MESSAGE_TYPE]: ["site", "addresses"],
   [REACTION_COUNTED_MESSAGE_TYPE]: ["externalReaction", "given", "address"],
@@ -745,7 +766,7 @@ export function validInternalMessage(message, sender, runtime) {
     }
     case RESCUE_LIST_KEYS_MESSAGE_TYPE: {
       const reaction = externalReaction(message.externalReaction);
-      if (!reaction) return false;
+      if (!reaction || !optionalText(message.cursor, 512)) return false;
       const matches = siteAddressMatcher(runtime, reaction.siteIdentifier);
       return matches(tab.url);
     }
@@ -853,16 +874,16 @@ export function externalReactionRequest(tab, message, media = []) {
     externalReaction: message.externalReaction,
     url: message.address,
     pageURL: tab?.url,
-    pageTitle: typeof tab?.title === "string" ? tab.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
+    pageTitle: typeof tab?.title === "string" ? truncateUnicode(tab.title, MAXIMUM_EXTERNAL_TITLE_LENGTH) : undefined,
   };
   if (typeof message.title === "string" && message.title) {
-    request.title = message.title.slice(0, MAXIMUM_EXTERNAL_TITLE_LENGTH);
+    request.title = truncateUnicode(message.title, MAXIMUM_EXTERNAL_TITLE_LENGTH);
   }
   if (!message.given) return request;
   const copies = sanitizeMediaList(media);
   if (copies.length > 0) request.media = copies;
   if (typeof message.words === "string" && message.words.trim()) {
-    request.text = message.words.slice(0, MAXIMUM_WORDS_LENGTH);
+    request.text = truncateUnicode(message.words, MAXIMUM_WORDS_LENGTH);
   }
   if (typeof message.postedAt === "number" && Number.isFinite(message.postedAt) && message.postedAt > 0) {
     request.postedAt = message.postedAt;
@@ -873,39 +894,53 @@ export function externalReactionRequest(tab, message, media = []) {
   return request;
 }
 
-function pluralizeAttachment(count) {
-  return count === 1 ? "1 attachment" : `${count} attachments`;
+function pluralizeAttachment(count, locale = undefined) {
+  return count === 1
+    ? t("outcome.attachment.one", undefined, locale)
+    : t("outcome.attachment.many", { count }, locale);
 }
 
-export function externalReactionOutcomeTitle(reply, message) {
-  if (!reply.ok) return reply.error ?? "Not recorded";
+export function externalReactionOutcomeTitle(reply, message, locale = undefined) {
+  if (!reply.ok) return reply.error ?? t("outcome.notRecorded", undefined, locale);
   const reaction = externalReaction(message?.externalReaction);
-  if (!message?.given) return reaction?.withdrawn ?? "Withdrawn";
-  const base = (reply.saved ? reaction?.given : reaction?.present) ?? "Recorded";
+  const one = reaction ? t(`external.one.${reaction.one}`, undefined, locale) : "";
+  if (!message?.given) {
+    return reaction ? t("external.withdrawn", { one, site: reaction.site }, locale) : t("outcome.withdrawn", undefined, locale);
+  }
+  const base = reaction
+    ? t(reply.saved ? "external.given" : "external.present", { one, site: reaction.site }, locale)
+    : t("outcome.recorded", undefined, locale);
   const summary = reply.captureSummary;
   if (!summary || !reply.saved) return base;
   const queued = Number.isInteger(summary.queuedMediaCount) ? summary.queuedMediaCount : 0;
   const failed = Number.isInteger(summary.failedMediaCount) ? summary.failedMediaCount : 0;
   if (failed > 0 && queued > 0) {
-    return `${base} (${pluralizeAttachment(failed)} unavailable, ${pluralizeAttachment(queued)} retrying)`;
+    return t("outcome.externalBoth", {
+      base,
+      failed: pluralizeAttachment(failed, locale),
+      queued: pluralizeAttachment(queued, locale),
+    }, locale);
   }
   if (failed > 0) {
-    return `${base} (${pluralizeAttachment(failed)} could not be downloaded)`;
+    return t("outcome.externalFailed", { base, failed: pluralizeAttachment(failed, locale) }, locale);
   }
   if (queued > 0 || summary.outcome === "queuedMedia") {
-    return `${base} (retrying ${queued > 0 ? pluralizeAttachment(queued) : "media"} in the background)`;
+    return t("outcome.externalQueued", {
+      base,
+      queued: queued > 0 ? pluralizeAttachment(queued, locale) : t("outcome.mediaWord", undefined, locale),
+    }, locale);
   }
   return base;
 }
 
 function diagnosticDetail(error) {
   const raw = typeof error?.message === "string" ? error.message : typeof error === "string" ? error : "";
-  const cleaned = raw.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, 200);
+  const cleaned = truncateUnicode(raw.replace(/[\x00-\x1f\x7f]/g, " ").trim(), 200);
   return cleaned || undefined;
 }
 
 export async function sendToHost(api, request) {
-  if (!isDefinedRequest(request)) return { ok: false, error: "Invalid application request." };
+  if (!isDefinedRequest(request)) return { ok: false, error: t("host.invalidRequest") };
   try {
     const reply = await sendViaHostClient(api, HOST_NAME, request);
     if (reply && !Array.isArray(reply) && typeof reply.ok === "boolean" &&
@@ -913,14 +948,15 @@ export async function sendToHost(api, request) {
           reply.reactions.every(reaction => validReactionId(reaction?.id) && typeof reaction.title === "string" &&
             reaction.title.length <= MAXIMUM_EXTERNAL_TITLE_LENGTH && optionalText(reaction.symbol, 128)))) &&
         (reply.keys === undefined || (Array.isArray(reply.keys) && reply.keys.length <= 25_000 &&
-          reply.keys.every(key => typeof key === "string" && key.length <= 512)))) {
+          reply.keys.every(key => typeof key === "string" && key.length <= 512))) &&
+        (reply.nextCursor === undefined || reply.nextCursor === null || (typeof reply.nextCursor === "string" && reply.nextCursor.length <= 512))) {
       if (request.action === "count-seen" && reply.notConnected) return { ...reply, outcomeUnknown: true };
       // The pooled client uses this error for malformed native reply frames.
       if (reply.error !== UNUSABLE_HOST_REPLY) return reply;
     }
     return { ok: false, outcomeUnknown: true, error: UNUSABLE_HOST_REPLY };
   } catch (error) {
-    if (error instanceof HostTimeoutError) return { ok: false, outcomeUnknown: error.outcomeUnknown, error: HOST_TIMEOUT_MESSAGE };
+    if (error instanceof HostTimeoutError) return { ok: false, outcomeUnknown: error.outcomeUnknown, error: t("host.timeout") };
     const detail = diagnosticDetail(error);
     return {
       ok: false,
@@ -944,10 +980,22 @@ export const NO_IMAGE_BEHIND_LINK_REPLY = {
   error: "No image was found behind that link, so nothing was saved.",
 };
 
-export function pageNotReadableReply() {
+export function nothingToSaveReply(locale = undefined) {
+  return { ok: false, error: t("host.nothingToSave", undefined, locale) };
+}
+
+export function noImageBehindLinkReply(locale = undefined) {
+  return { ok: false, error: t("host.noImageBehindLink", undefined, locale) };
+}
+
+export function anotherVersionReply(locale = undefined) {
+  return { ok: false, error: t("host.anotherVersion", undefined, locale) };
+}
+
+export function pageNotReadableReply(_error = undefined, locale = undefined) {
   return {
     ok: false,
-    error: "The browser did not allow this page to be searched, so nothing was saved.",
+    error: t("host.pageNotReadable", undefined, locale),
   };
 }
 
@@ -971,34 +1019,40 @@ export function isCompleteCaptureReply(reply, menuName) {
 }
 
 /** The toolbar button's title after a save from a menu or pointer capture bar. */
-export function outcomeTitle(reply, menuName) {
-  if (!reply.ok) return reply.error ?? "Not saved";
+export function outcomeTitle(reply, menuName, locale = undefined) {
+  if (!reply.ok) return reply.error ?? t("outcome.notSaved", undefined, locale);
   const menu = saveMenu(menuName);
+  const localizedKind = menu?.kind ? t(`kind.${menu.kind}`, undefined, locale) : "";
   const summary = reply.captureSummary;
   if (summary && typeof summary === "object") {
     const queued = Number.isInteger(summary.queuedMediaCount) ? summary.queuedMediaCount : 0;
     const failed = Number.isInteger(summary.failedMediaCount) ? summary.failedMediaCount : 0;
     if (failed > 0 && queued > 0) {
-      return `Partially saved: ${pluralizeAttachment(failed)} unavailable, ${pluralizeAttachment(queued)} retrying`;
+      return t("outcome.partialBoth", {
+        failed: pluralizeAttachment(failed, locale),
+        queued: pluralizeAttachment(queued, locale),
+      }, locale);
     }
     if (failed > 0 && summary.outcome === "partialFailure") {
-      return `Partially saved: ${pluralizeAttachment(failed)} could not be downloaded`;
+      return t("outcome.partialFailed", { failed: pluralizeAttachment(failed, locale) }, locale);
     }
     if (queued > 0 || summary.outcome === "queuedMedia") {
       if (menu?.storedAs && reply.saved !== menu.storedAs) {
-        return `Saved as a link — retrying the ${menu.kind} in the background`;
+        return t("outcome.queuedLink", { kind: localizedKind }, locale);
       }
-      return `Saved — retrying ${queued > 0 ? pluralizeAttachment(queued) : "media"} in the background`;
+      return t("outcome.queuedMedia", {
+        queued: queued > 0 ? pluralizeAttachment(queued, locale) : t("outcome.mediaWord", undefined, locale),
+      }, locale);
     }
     if (summary.outcome === "linkFallback") {
       return menu?.kind
-        ? `Saved as a link: the ${menu.kind} itself could not be fetched`
-        : "Saved as a link: media could not be fetched";
+        ? t("outcome.linkFallbackKind", { kind: localizedKind }, locale)
+        : t("outcome.linkFallback", undefined, locale);
     }
   }
-  if (menuName === "post") return "Post saved";
+  if (menuName === "post") return t("menu.post.saved", undefined, locale);
   if (menu?.storedAs && reply.saved !== menu.storedAs) {
-    return `Saved as a link: the ${menu.kind} itself could not be fetched`;
+    return t("outcome.linkFallbackKind", { kind: localizedKind }, locale);
   }
-  return menu?.savedTitle ?? "Saved";
+  return menu ? t(`menu.${menu.name}.saved`, undefined, locale) : t("menu.saved", undefined, locale);
 }

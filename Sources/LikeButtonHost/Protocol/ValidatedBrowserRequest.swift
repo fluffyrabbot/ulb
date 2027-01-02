@@ -178,7 +178,7 @@ package enum ValidatedBrowserRequest: Sendable, Equatable {
     case save(reaction: Reaction, plan: BrowserCapturePlan)
     case recordExternalReaction(ExternalReactionEvent)
     case withdrawExternalReaction(ExternalReactionEvent)
-    case listExternalKeys(ExternalReaction)
+    case listExternalKeys(ExternalReaction, cursor: String?)
     case setExternalReactionRecorded(ExternalReaction, Bool)
     case setRecording(Bool)
     case countSeen([SeenCount])

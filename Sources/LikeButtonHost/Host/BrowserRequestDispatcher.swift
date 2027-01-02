@@ -22,13 +22,13 @@ package struct BrowserRequestDispatcher: Sendable {
 
     /// The largest encoded reply accepted by a browser transport by default (1 MiB).
     package static let defaultMaximumReplySize = 1024 * 1024
+    /// Per-page key-count cap keeping Scroll Rescue replies below the browser extension's 25,000-key ceiling.
+    package static let maximumListedExternalKeys = 20_000
     /// The largest picture sent as it is stored. A browser accepts no reply over a
     /// megabyte, and a reply may carry a picture for each of nine reactions.
     package static let maximumStoredPictureSize = 64 * 1024
     /// The side, in pixels, of a picture sent to the browser: twice the size it is drawn at.
     package static let browserPictureSide = 64
-    /// Maximum subject keys returned by `list-external-keys` so replies stay safely under 1 MiB.
-    package static let maximumListedExternalKeys = 20_000
 
     let resolveStore: @Sendable (HostSettings) throws -> (store: ItemStore, isStoreMissing: Bool)
     let settings: HostSettingsStore
@@ -166,7 +166,10 @@ package struct BrowserRequestDispatcher: Sendable {
     }
 
     /// Dispatches a decoded `BrowserRequest` and returns a `BrowserReply` with current `HostState`.
-    package func dispatch(_ request: BrowserRequest) async -> BrowserReply {
+    package func dispatch(
+        _ request: BrowserRequest,
+        maximumReplySize: Int = BrowserRequestDispatcher.defaultMaximumReplySize
+    ) async -> BrowserReply {
         browserDidConnect(application)
         let requestId = BrowserRequest.validRequestId(request.requestId)
         var currentSettings: HostSettings
@@ -227,7 +230,9 @@ package struct BrowserRequestDispatcher: Sendable {
                     reactions: storeReactions,
                     style: style,
                     currentRevision: computedRevision,
-                    settings: currentSettings
+                    settings: currentSettings,
+                    requestId: requestId,
+                    maximumReplySize: maximumReplySize
                 )
                 reply = answered.reply
                 currentSettings = answered.settings
@@ -240,7 +245,9 @@ package struct BrowserRequestDispatcher: Sendable {
                 reactions: [],
                 style: style,
                 currentRevision: nil,
-                settings: currentSettings
+                settings: currentSettings,
+                requestId: requestId,
+                maximumReplySize: maximumReplySize
             )
             reply = answered.reply
             currentSettings = answered.settings
@@ -269,13 +276,19 @@ package struct BrowserRequestDispatcher: Sendable {
     }
 
     /// Decodes a raw JSON message and dispatches it, returning a `BrowserReply`.
-    package func dispatch(message: Data) async -> BrowserReply {
+    package func dispatch(
+        message: Data,
+        maximumReplySize: Int = BrowserRequestDispatcher.defaultMaximumReplySize
+    ) async -> BrowserReply {
         let refusal: BrowserRequestError
         if message.isEmpty || message.count > NativeMessageFraming.maximumMessageSize {
             refusal = .unreadable
         } else {
             do {
-                return await dispatch(try StoreCodec.decoder.decode(BrowserRequest.self, from: message))
+                return await dispatch(
+                    try StoreCodec.decoder.decode(BrowserRequest.self, from: message),
+                    maximumReplySize: maximumReplySize
+                )
             } catch {
                 // A request of another version, or naming an action this version does not
                 // define, is refused as that; anything else could not be read.
@@ -296,7 +309,7 @@ package struct BrowserRequestDispatcher: Sendable {
 
     /// Decodes a raw JSON request payload, dispatches it, and returns the encoded JSON reply.
     package func dispatch(data: Data, maximumReplySize: Int = BrowserRequestDispatcher.defaultMaximumReplySize) async -> Data {
-        let reply = await dispatch(message: data)
+        let reply = await dispatch(message: data, maximumReplySize: maximumReplySize)
         return Self.encode(reply, maximumSize: maximumReplySize)
     }
 
@@ -456,13 +469,105 @@ package struct BrowserRequestDispatcher: Sendable {
         }
     }
 
+    private static func jsonEncodedByteCount(_ string: String, encoder: JSONEncoder) -> Int {
+        var bytes = 2 // surrounding quotes
+        for byte in string.utf8 {
+            if byte == 0x2F || byte == 0x22 || byte == 0x5C {
+                // Foundation's JSONEncoder escapes `/`, `"`, and `\` with a leading backslash.
+                bytes += 2
+            } else if byte >= 0x20 && byte < 0x7F {
+                bytes += 1
+            } else {
+                // Fall back to exact Foundation encoding for control or non-ASCII bytes.
+                return (try? encoder.encode(string).count) ?? (string.utf8.count * 6 + 2)
+            }
+        }
+        return bytes
+    }
+
+    /// Packs sorted keys strictly after `cursor` into one page whose full JSON-encoded reply
+    /// (including `requestId`, `state`, `nextCursor`, and `JSONEncoder` escaping) stays within `maximumSize`.
+    package static func paginateExternalKeys(
+        _ sortedKeys: [String],
+        cursor: String?,
+        requestId: String? = nil,
+        maximumSize: Int = defaultMaximumReplySize,
+        maximumKeys: Int = maximumListedExternalKeys,
+        buildReply: (_ pageKeys: [String], _ nextCursor: String?) -> BrowserReply
+    ) -> BrowserReply {
+        let startIndex: Int
+        if let cursor, !cursor.isEmpty {
+            startIndex = sortedKeys.firstIndex(where: { $0 > cursor }) ?? sortedKeys.endIndex
+        } else {
+            startIndex = sortedKeys.startIndex
+        }
+        guard startIndex < sortedKeys.endIndex else {
+            return buildReply([], nil)
+        }
+        let remaining = sortedKeys[startIndex...]
+        let encoder = replyEncoder
+        let emptyNoCursor = (try? encoder.encode(buildReply([], nil)).count) ?? (maximumSize + 1)
+
+        var selected: [String] = []
+        selected.reserveCapacity(min(remaining.count, min(maximumKeys, 16_384)))
+        var runningKeyBytes = 0
+        var index = remaining.startIndex
+        while index < remaining.endIndex && selected.count < maximumKeys {
+            let key = remaining[index]
+            let elemBytes = jsonEncodedByteCount(key, encoder: encoder)
+            let commaBytes = selected.isEmpty ? 0 : 1
+            let hasMoreAfter = remaining.index(after: index) < remaining.endIndex
+            let cursorOverhead = hasMoreAfter ? (14 + elemBytes) : 0 // `,"nextCursor":` + encoded key
+            if emptyNoCursor + runningKeyBytes + commaBytes + elemBytes + cursorOverhead > maximumSize {
+                if remaining.count <= maximumKeys {
+                    var totalBytes = emptyNoCursor + runningKeyBytes
+                    var checkIndex = index
+                    var comma = selected.isEmpty ? 0 : 1
+                    var fitsAll = true
+                    while checkIndex < remaining.endIndex {
+                        totalBytes += comma + jsonEncodedByteCount(remaining[checkIndex], encoder: encoder)
+                        if totalBytes > maximumSize {
+                            fitsAll = false
+                            break
+                        }
+                        comma = 1
+                        checkIndex = remaining.index(after: checkIndex)
+                    }
+                    if fitsAll {
+                        let fullCandidate = buildReply(Array(remaining), nil)
+                        if let encoded = try? encoder.encode(fullCandidate), encoded.count <= maximumSize {
+                            return fullCandidate
+                        }
+                    }
+                }
+                break
+            }
+            selected.append(key)
+            runningKeyBytes += commaBytes + elemBytes
+            index = remaining.index(after: index)
+        }
+
+        var nextCursor: String? = (index < remaining.endIndex) ? selected.last : nil
+        while !selected.isEmpty {
+            let candidate = buildReply(selected, nextCursor)
+            if let encoded = try? encoder.encode(candidate), encoded.count <= maximumSize {
+                return candidate
+            }
+            selected.removeLast()
+            nextCursor = selected.last
+        }
+        return BrowserReply(ok: false, requestId: requestId, error: "The reply was too large for the browser.")
+    }
+
     private func answer(
         to request: BrowserRequest,
         in store: ItemStore?,
         reactions storeReactions: [Reaction],
         style: SymbolStyle,
         currentRevision: String?,
-        settings currentSettings: HostSettings
+        settings currentSettings: HostSettings,
+        requestId: String?,
+        maximumReplySize: Int
     ) async -> (reply: BrowserReply, settings: HostSettings) {
         let validated: ValidatedBrowserRequest
         do {
@@ -544,13 +649,26 @@ package struct BrowserRequestDispatcher: Sendable {
                 return (.failure(.storing(error)), currentSettings)
             }
 
-        case .listExternalKeys(let external):
+        case .listExternalKeys(let external, let cursor):
             guard let store else { return (.failure(.storeFailed), currentSettings) }
             guard backlogRescue.isAvailable else {
                 return (.failure(.backlogRescueUnavailable), currentSettings)
             }
-            let keys = Array(store.recordedSubjectKeys(of: external).prefix(Self.maximumListedExternalKeys))
-            return (BrowserReply(ok: true, keys: keys), currentSettings)
+            let sortedKeys = store.recordedSubjectKeys(of: external)
+            let pageReply = Self.paginateExternalKeys(
+                sortedKeys,
+                cursor: cursor,
+                requestId: requestId,
+                maximumSize: maximumReplySize
+            ) { pageKeys, nextCursor in
+                attachState(
+                    to: BrowserReply(ok: true, requestId: requestId, keys: pageKeys, nextCursor: nextCursor),
+                    requestId: requestId,
+                    settings: currentSettings,
+                    revision: currentRevision
+                )
+            }
+            return (pageReply, currentSettings)
 
         case .setExternalReactionRecorded(let external, let recorded):
             return mutateSettings(current: currentSettings) { $0.recordingChoice.setIncluded(external, recorded) }

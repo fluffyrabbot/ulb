@@ -168,7 +168,7 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
         case withdrawExternalReaction(
             externalReaction: String?, url: String?, title: String?, pageURL: String?, pageTitle: String?
         )
-        case listExternalKeys(externalReaction: String?)
+        case listExternalKeys(externalReaction: String?, cursor: String? = nil)
         case setExternalReactionRecorded(externalReaction: String?, recorded: Bool?)
         case setRecording(recorded: Bool?)
         case countSeen(counts: [CountEntry]?)
@@ -285,6 +285,8 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
 
     private enum ListExternalKeysField: String, CodingKey, CaseIterable {
         case externalReaction
+        /// Exclusive keyset cursor returned as `nextCursor` by the previous page.
+        case cursor
     }
 
     private enum SetExternalReactionRecordedField: String, CodingKey, CaseIterable {
@@ -388,7 +390,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             )
         case .listExternalKeys:
             let fields = try decoder.container(keyedBy: ListExternalKeysField.self)
-            payload = .listExternalKeys(externalReaction: try fields.decodeIfPresent(String.self, forKey: .externalReaction))
+            payload = .listExternalKeys(
+                externalReaction: try fields.decodeIfPresent(String.self, forKey: .externalReaction),
+                cursor: try fields.decodeIfPresent(String.self, forKey: .cursor)
+            )
         case .setExternalReactionRecorded:
             let fields = try decoder.container(keyedBy: SetExternalReactionRecordedField.self)
             payload = .setExternalReactionRecorded(
@@ -467,9 +472,10 @@ package struct BrowserRequest: Codable, Sendable, Equatable {
             try fields.encodeIfPresent(title, forKey: .title)
             try fields.encodeIfPresent(pageURL, forKey: .pageURL)
             try fields.encodeIfPresent(pageTitle, forKey: .pageTitle)
-        case .listExternalKeys(let externalReaction):
+        case .listExternalKeys(let externalReaction, let cursor):
             var fields = encoder.container(keyedBy: ListExternalKeysField.self)
             try fields.encodeIfPresent(externalReaction, forKey: .externalReaction)
+            try fields.encodeIfPresent(cursor, forKey: .cursor)
         case .setExternalReactionRecorded(let externalReaction, let recorded):
             var fields = encoder.container(keyedBy: SetExternalReactionRecordedField.self)
             try fields.encodeIfPresent(externalReaction, forKey: .externalReaction)

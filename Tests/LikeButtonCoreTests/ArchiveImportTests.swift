@@ -275,6 +275,47 @@ import Testing
         #expect(NetscapeBookmarkParser.unescapeHTML("&unknown; & &#xZZ;") == "&unknown; & &#xZZ;")
     }
 
+    @Test func preservesDistinctHashAndHashbangRoutesWhileDeduplicatingTrackingParams() throws {
+        let html = """
+            <!DOCTYPE NETSCAPE-Bookmark-file-1>
+            <DL><p>
+              <DT><A HREF="https://shop.example/#/a">Product A</A>
+              <DT><A HREF="https://shop.example/#/b">Product B</A>
+              <DT><A HREF="https://shop.example/#!/a">Hashbang A</A>
+              <DT><A HREF="https://shop.example/#!/b">Hashbang B</A>
+              <DT><A HREF="https://www.shop.example/?utm_source=feed#/a?fbclid=xyz">Duplicate Route A</A>
+              <DT><A HREF="https://shop.example/plain#section-1">Plain 1</A>
+              <DT><A HREF="https://shop.example/plain?gclid=1#section-2">Plain 2</A>
+            </DL><p>
+            """
+        let archive = try NetscapeBookmarkParser.parse(Data(html.utf8), defaultDate: start)
+        #expect(archive.entries.count == 7)
+        let temporary = try TemporaryStore()
+        let coordinator = ArchiveImportCoordinator()
+
+        let dryRun = try coordinator.run(archive, in: temporary.store, dryRun: true)
+        #expect(dryRun.totalCandidates == 7)
+        #expect(dryRun.importedCount == 5)
+        #expect(dryRun.skippedDuplicateCount == 2)
+
+        let commit = try coordinator.run(archive, in: temporary.store)
+        #expect(commit.importedCount == 5)
+        #expect(commit.skippedDuplicateCount == 2)
+        let storedItems = try temporary.store.items()
+        #expect(storedItems.count == 5)
+        let subjects = Set(storedItems.map { SubjectKey(of: $0) })
+        #expect(subjects.count == 5)
+        #expect(subjects.contains(.address("https://shop.example/#/a")))
+        #expect(subjects.contains(.address("https://shop.example/#/b")))
+        #expect(subjects.contains(.address("https://shop.example/#!/a")))
+        #expect(subjects.contains(.address("https://shop.example/#!/b")))
+        #expect(subjects.contains(.address("https://shop.example/plain")))
+
+        let repeatRun = try coordinator.run(archive, in: temporary.store)
+        #expect(repeatRun.importedCount == 0)
+        #expect(repeatRun.skippedDuplicateCount == 7)
+    }
+
     @Test func anEntryThatCannotBeSavedIsReportedWithItsReason() throws {
         let temporary = try TemporaryStore()
         // A file where saves are staged, so no save can be made there, whatever the

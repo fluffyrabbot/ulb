@@ -467,6 +467,137 @@ import LikeButtonCore
         let keysReply = await proDispatcher.dispatch(BrowserRequest(payload: .listExternalKeys(externalReaction: ExternalReaction.bookmarkOnX.rawValue)))
         #expect(keysReply.ok)
         #expect(keysReply.keys == ["777888"])
+        #expect(keysReply.nextCursor == nil)
+    }
+
+    @Test func paginateExternalKeysTraverses20001BlueskyKeysUnderOneMiB() throws {
+        for totalCount in [20_000, 20_001] {
+            // 40-byte ASCII DID repo + `/` + 13-byte rkey = 54 bytes raw (57 bytes JSON with `\/` escaping).
+            let sortedKeys = (0..<totalCount).map { index in
+                let repo = String(format: "did:plc:abcdefghijklmnopqrstuvwxyz%06d", index)
+                let rkey = String(format: "3k2abcde%05d", index)
+                return "\(repo)/\(rkey)"
+            }.sorted()
+            #expect(sortedKeys[0].utf8.count == 54)
+
+            let state = HostState(revision: "0123456789abcdef")
+            let encoder = JSONEncoder()
+            var collected: [String] = []
+            var cursor: String? = nil
+            var pageCount = 0
+            while true {
+                pageCount += 1
+                #expect(pageCount <= 16, "Pagination failed to make progress")
+                let reply = BrowserRequestDispatcher.paginateExternalKeys(
+                    sortedKeys,
+                    cursor: cursor,
+                    maximumSize: BrowserRequestDispatcher.defaultMaximumReplySize
+                ) { pageKeys, nextCursor in
+                    BrowserReply(ok: true, requestId: "req-1", keys: pageKeys, nextCursor: nextCursor, state: state)
+                }
+                #expect(reply.ok)
+                let encoded = try encoder.encode(reply)
+                #expect(encoded.count <= BrowserRequestDispatcher.defaultMaximumReplySize)
+                let pageKeys = try #require(reply.keys)
+                #expect(!pageKeys.isEmpty)
+                collected.append(contentsOf: pageKeys)
+                guard let next = reply.nextCursor else { break }
+                #expect(next == pageKeys.last)
+                cursor = next
+            }
+            #expect(pageCount >= 2, "20,000+ 54-byte Bluesky keys must span multiple <1 MiB frames")
+            #expect(collected == sortedKeys)
+        }
+    }
+
+    @Test func listExternalKeysPaginatesThroughDispatcherWithTightByteBudget() async throws {
+        let temporary = try TemporaryStore()
+        let proDispatcher = makeDispatcher(temporary, backlogRescue: AvailableBacklogRescuer())
+        var expectedKeys: [String] = []
+        for index in 0..<6 {
+            let repo = String(format: "did:plc:abcdefghijklmnopqrstuvwxyz%06d", index)
+            let rkey = String(format: "3k2abcde%05d", index)
+            let url = "https://bsky.app/profile/\(repo)/post/\(rkey)"
+            expectedKeys.append("\(repo)/\(rkey)")
+            let reply = await proDispatcher.dispatch(BrowserRequest(payload: .recordExternalReaction(
+                externalReaction: ExternalReaction.likeOnBluesky.rawValue,
+                url: url, title: "Post \(index)", pageURL: nil, pageTitle: nil, media: nil, text: "hi"
+            )))
+            #expect(reply.ok)
+        }
+        expectedKeys.sort()
+
+        // Measure a full single-page reply, then test budgets just below and exactly at that size.
+        let fullData = await proDispatcher.dispatch(
+            data: Data(#"{"version":2,"action":"list-external-keys","externalReaction":"bluesky-like"}"#.utf8)
+        )
+        let exactSize = fullData.count
+        let atBudgetData = await proDispatcher.dispatch(
+            data: Data(#"{"version":2,"action":"list-external-keys","externalReaction":"bluesky-like"}"#.utf8),
+            maximumReplySize: exactSize
+        )
+        let atBudget = try JSONDecoder().decode(BrowserReply.self, from: atBudgetData)
+        #expect(atBudget.ok)
+        #expect(atBudget.keys == expectedKeys)
+        #expect(atBudget.nextCursor == nil)
+
+        var collected: [String] = []
+        var cursor: String? = nil
+        var pages = 0
+        while true {
+            pages += 1
+            #expect(pages <= 10)
+            let request = BrowserRequest(payload: .listExternalKeys(
+                externalReaction: ExternalReaction.likeOnBluesky.rawValue,
+                cursor: cursor
+            ))
+            let reqData = try JSONEncoder().encode(request)
+            let raw = await proDispatcher.dispatch(data: reqData, maximumReplySize: exactSize - 1)
+            #expect(raw.count <= exactSize - 1)
+            let page = try JSONDecoder().decode(BrowserReply.self, from: raw)
+            #expect(page.ok)
+            let keys = try #require(page.keys)
+            #expect(!keys.isEmpty)
+            collected.append(contentsOf: keys)
+            guard let next = page.nextCursor else { break }
+            cursor = next
+        }
+        #expect(pages >= 2)
+        #expect(collected == expectedKeys)
+
+        // Short 19-digit X tweet IDs fit ~47k in 1 MiB, so the key-count cap (20,000) keeps
+        // every page below the browser extension's 25,000-key ceiling.
+        let shortKeys = (0..<21_000).map { String(format: "19000000000000%05d", $0) }
+        let page1 = BrowserRequestDispatcher.paginateExternalKeys(
+            shortKeys,
+            cursor: nil,
+            requestId: "short-1"
+        ) { pageKeys, nextCursor in
+            BrowserReply(ok: true, requestId: "short-1", keys: pageKeys, nextCursor: nextCursor)
+        }
+        #expect(page1.keys?.count == BrowserRequestDispatcher.maximumListedExternalKeys)
+        #expect(page1.nextCursor == shortKeys[BrowserRequestDispatcher.maximumListedExternalKeys - 1])
+        let page2 = BrowserRequestDispatcher.paginateExternalKeys(
+            shortKeys,
+            cursor: page1.nextCursor,
+            requestId: "short-2"
+        ) { pageKeys, nextCursor in
+            BrowserReply(ok: true, requestId: "short-2", keys: pageKeys, nextCursor: nextCursor)
+        }
+        #expect(page2.keys?.count == 1_000)
+        #expect(page2.nextCursor == nil)
+
+        // When even one key exceeds maximumSize, requestId is preserved on the error reply.
+        let impossible = BrowserRequestDispatcher.paginateExternalKeys(
+            ["a-very-long-key"],
+            cursor: nil,
+            requestId: "too-tight",
+            maximumSize: 16
+        ) { pageKeys, nextCursor in
+            BrowserReply(ok: true, requestId: "too-tight", keys: pageKeys, nextCursor: nextCursor)
+        }
+        #expect(!impossible.ok)
+        #expect(impossible.requestId == "too-tight")
     }
 }
 

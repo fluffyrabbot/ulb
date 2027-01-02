@@ -26,6 +26,8 @@
     normalizeHost,
     observeLocalSettings,
     reactionFace,
+    t,
+    truncateUnicode,
   } = globalThis.universalLikeButtonCommon;
   const { resolveCandidates, resolveKeyboardCandidates } = globalThis.universalLikeButtonCaptureDetectors;
 
@@ -256,13 +258,16 @@
 
   function barLabelFor(candidate) {
     switch (candidate.kind) {
-      case "image": return "Save image with reaction";
-      case "video": return "Save video with reaction";
-      case "link": return "Save link with reaction";
-      case "text": return candidate.family === "selection" ? "Save selected text with reaction" : `Save ${candidate.label.toLowerCase()} with reaction`;
-      case "post": return "Save post with reaction";
-      case "page": return "Save page with reaction";
-      default: return "Save with reaction";
+      case "image": return t("bar.label.image");
+      case "video": return t("bar.label.video");
+      case "link": return t("bar.label.link");
+      case "text":
+        return candidate.family === "selection"
+          ? t("bar.label.selection")
+          : t("bar.label.text", { label: candidate.label.toLowerCase() });
+      case "post": return t("bar.label.post");
+      case "page": return t("bar.label.page");
+      default: return t("bar.label.default");
     }
   }
 
@@ -328,9 +333,9 @@
   async function ask(message) {
     try {
       return (await api.runtime.sendMessage({ ...message, version: EXTENSION_VERSION })) ??
-        { ok: false, error: "The extension did not answer. Reload this page." };
+        { ok: false, error: t("bar.noAnswer") };
     } catch {
-      return { ok: false, error: "The extension was reloaded. Reload this page to save from it." };
+      return { ok: false, error: t("bar.reloaded") };
     }
   }
 
@@ -340,7 +345,7 @@
     const candidateGroup = document.createElement("div");
     candidateGroup.className = "candidates";
     candidateGroup.setAttribute("role", "group");
-    candidateGroup.setAttribute("aria-label", "Capture target");
+    candidateGroup.setAttribute("aria-label", t("bar.ariaTarget"));
 
     const chipEntries = candidates.map((candidate, index) => {
       const chip = document.createElement("button");
@@ -393,7 +398,7 @@
       const hint = document.createElement("span");
       hint.className = "kbd-hint";
       hint.setAttribute("aria-hidden", "true");
-      hint.textContent = candidates.length > 1 ? "[ / ] switch · 1–9 save" : "1–9 save";
+      hint.textContent = t(candidates.length > 1 ? "bar.kbdHintMulti" : "bar.kbdHintSingle");
       contextStrip.append(hint);
     }
 
@@ -404,9 +409,9 @@
       const hideButton = document.createElement("button");
       hideButton.type = "button";
       hideButton.className = "hide-host";
-      hideButton.textContent = "Hide on site";
-      hideButton.title = `Hide on ${normalizedHost}`;
-      hideButton.setAttribute("aria-label", `Hide on ${normalizedHost}`);
+      hideButton.textContent = t("bar.hideOnSite");
+      hideButton.title = t("bar.hideOnHost", { host: normalizedHost });
+      hideButton.setAttribute("aria-label", t("bar.hideOnHost", { host: normalizedHost }));
       hideButton.addEventListener("click", async (event) => {
         if (!event.isTrusted) return;
         close();
@@ -418,8 +423,8 @@
     closeButton.type = "button";
     closeButton.className = "dismiss-bar";
     closeButton.textContent = "×";
-    closeButton.title = "Close";
-    closeButton.setAttribute("aria-label", "Close");
+    closeButton.title = t("bar.close");
+    closeButton.setAttribute("aria-label", t("bar.close"));
     closeButton.addEventListener("click", (event) => {
       if (!event.isTrusted) return;
       close();
@@ -489,7 +494,7 @@
   }
 
   function open(candidates, x, y, { focusFirstReaction = false, placementHint = "pointer" } = {}) {
-    const labelText = (value) => typeof value === "string" ? value.slice(0, 80).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
+    const labelText = (value) => typeof value === "string" ? truncateUnicode(value, 80).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, " ").trim() : "";
     candidates = candidates.map((candidate) => ({ ...candidate, label: labelText(candidate.label), detail: labelText(candidate.detail) }));
     close();
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -512,7 +517,7 @@
     const group = document.createElement("div");
     group.className = "reactions";
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Reactions");
+    group.setAttribute("aria-label", t("bar.ariaReactions"));
     const message = document.createElement("div");
     message.className = "message";
     message.setAttribute("role", "status");
@@ -578,7 +583,7 @@
         return;
       }
       for (const each of group.querySelectorAll("button")) each.disabled = true;
-      showMessage("Saving…");
+      showMessage(t("bar.saving"));
       const reply = await ask({
         type: CAPTURE_BAR_SAVE_MESSAGE_TYPE,
         reaction: reaction.id,
@@ -586,17 +591,17 @@
       });
       if (disposed) return;
       if (!reply.ok) {
-        showMessage(reply.error ?? "Nothing was saved.", "error");
+        showMessage(reply.error ?? t("bar.nothingSaved"), "error");
         for (const each of group.querySelectorAll("button")) each.disabled = false;
         closeLater(MESSAGE_DELAY);
         return;
       }
       button.dataset.saved = "";
       if (reply.complete) {
-        showMessage(`Saved under ${reaction.title}.`);
+        showMessage(t("bar.savedUnder", { reaction: reaction.title }));
         closeLater(SAVED_DELAY);
       } else {
-        showMessage(reply.title ?? "Partially saved.", "warning");
+        showMessage(reply.title ?? t("bar.partiallySaved"), "warning");
         closeLater(MESSAGE_DELAY);
       }
     };
@@ -629,13 +634,13 @@
 
     const cached = reactions;
     if (cached) fill(cached);
-    else showMessage("Loading reactions…");
+    else showMessage(t("bar.loading"));
 
     ask({ type: CAPTURE_BAR_REACTIONS_MESSAGE_TYPE }).then((reply) => {
       if (disposed) return;
       if (!reply.ok || !Array.isArray(reply.reactions) || reply.reactions.length === 0) {
         if (cached) return;
-        showMessage(reply.error ?? "The reactions could not be loaded.", "error");
+        showMessage(reply.error ?? t("bar.loadFailed"), "error");
         closeLater(MESSAGE_DELAY);
         return;
       }

@@ -79,6 +79,14 @@ test("internal message validator enforces site scope for rescue-list-keys and po
     validInternalMessage({ type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "x-bookmark" }, { id: "ext-id", tab: xTab, frameId: 0 }, runtime),
     true,
   );
+  assert.equal(
+    validInternalMessage({ type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "x-bookmark", cursor: "did:plc:abc/3k2" }, { id: "ext-id", tab: xTab, frameId: 0 }, runtime),
+    true,
+  );
+  assert.equal(
+    validInternalMessage({ type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "x-bookmark", cursor: "c".repeat(513) }, { id: "ext-id", tab: xTab, frameId: 0 }, runtime),
+    false,
+  );
   // Cross-site request refused.
   assert.equal(
     validInternalMessage({ type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "x-bookmark" }, { id: "ext-id", tab: redditTab, frameId: 0 }, runtime),
@@ -304,5 +312,66 @@ test("rescueMode.js stays inert when unlicensed and deduplicates Bluesky DID/han
     assert.equal(status.queuedCount, 0);
   } finally {
     licensed.context.universalLikeButtonRescue.dispose();
+  }
+
+  // 3. Multi-page pagination deduplicates keys across pages using cursor/nextCursor.
+  const pagedSent = [];
+  const paged = createMinimalSandbox({
+    url: "https://bsky.app/saved",
+    backlogRescueAvailable: true,
+    sendMessage: async (msg) => {
+      pagedSent.push(JSON.parse(JSON.stringify(msg)));
+      if (msg.type === RESCUE_LIST_KEYS_MESSAGE_TYPE) {
+        if (!msg.cursor) return { ok: true, keys: ["did:plc:page1/3k2a"], nextCursor: "cursor-1" };
+        if (msg.cursor === "cursor-1") return { ok: true, keys: ["did:plc:page2/3k2b"], nextCursor: "cursor-2" };
+        if (msg.cursor === "cursor-2") return { ok: true, keys: ["did:plc:page3/3k2c"], nextCursor: null };
+      }
+      return { ok: true, saved: "text" };
+    },
+  });
+  try {
+    paged.context.universalLikeButtonSiteExtractors = {
+      bluesky: { identifier: "bluesky", postSelector: ".post", extractPost: (node) => node.post },
+    };
+    paged.context.__posts = [
+      { matches: (sel) => sel === ".post", post: { address: "https://bsky.app/profile/a.bsky.social/post/3k2a", title: "A", words: "A", postedAt: 1_700_000_000_000 } },
+      { matches: (sel) => sel === ".post", post: { address: "https://bsky.app/profile/c.bsky.social/post/3k2c", title: "C", words: "C", postedAt: 1_700_000_000_001 } },
+      { matches: (sel) => sel === ".post", post: { address: "https://bsky.app/profile/d.bsky.social/post/3k2d", title: "D", words: "D", postedAt: 1_700_000_000_002 } },
+    ];
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const result = await paged.context.universalLikeButtonRescue.startRescue();
+    assert.equal(result.ok, true);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.deepEqual(pagedSent.slice(0, 3), [
+      { type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "bluesky-save" },
+      { type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "bluesky-save", cursor: "cursor-1" },
+      { type: RESCUE_LIST_KEYS_MESSAGE_TYPE, externalReaction: "bluesky-save", cursor: "cursor-2" },
+    ]);
+    assert.equal(pagedSent.length, 4);
+    assert.equal(pagedSent[3].address, "https://bsky.app/profile/d.bsky.social/post/3k2d");
+    assert.equal(paged.context.universalLikeButtonRescue.status().alreadyArchivedCount, 2);
+    assert.equal(paged.context.universalLikeButtonRescue.status().savedCount, 1);
+  } finally {
+    paged.context.universalLikeButtonRescue.dispose();
+  }
+
+  // 4. Repeated cursor cycles fail closed without looping forever.
+  const cycledCalls = [];
+  const cycled = createMinimalSandbox({
+    url: "https://bsky.app/saved",
+    backlogRescueAvailable: true,
+    sendMessage: async (msg) => {
+      cycledCalls.push(msg.cursor ?? null);
+      return { ok: true, keys: ["did:plc:loop/3k2a"], nextCursor: "same-cursor" };
+    },
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const result = await cycled.context.universalLikeButtonRescue.startRescue();
+    assert.equal(result.ok, false);
+    assert.equal(cycledCalls.length, 2, "must stop as soon as nextCursor repeats");
+    assert.equal(cycled.context.universalLikeButtonRescue.status().state, "error");
+  } finally {
+    cycled.context.universalLikeButtonRescue.dispose();
   }
 });

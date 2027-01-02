@@ -2,6 +2,7 @@
 
 import { captureFromTransfer } from "../demonstrationStore.js";
 import { element, elementOf, symbolElement } from "./elements.js";
+import { demoMessage } from "./i18n.js";
 
 /** How long the button stays open after the last sign of a drag from outside the page. */
 const DRAG_SILENCE_MILLISECONDS = 600;
@@ -42,21 +43,12 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
     return capture;
   }
 
-  function chooseReactionNotice() {
-    const lang = (doc?.documentElement?.lang || "en").toLowerCase();
-    if (lang.startsWith("zh-hans")) return "现在请在按钮上选择一个反应";
-    if (lang.startsWith("zh-hant")) return "現在請在按鈕上選擇一個反應";
-    if (lang.startsWith("es")) return "Ahora elige una reacción en el botón";
-    if (lang.startsWith("vi")) return "Bây giờ hãy chọn một phản ứng trên nút";
-    return "Now choose a reaction on the button";
-  }
-
   function chooseSample(sample) {
     if (chosenSample) chosenSample.classList.remove("is-chosen");
     chosenSample = sample;
     if (sample) {
       sample.classList.add("is-chosen");
-      notice.show(chooseReactionNotice());
+      notice.show(demoMessage(doc, "reaction.chooseNow"));
     }
     refreshOpen();
   }
@@ -135,7 +127,7 @@ export function mountReactionButton({ doc, store, notice, saveUnder, openHistory
     const capture = draggedCapture ?? captureFromDrop(event.dataTransfer);
     endDrag();
     if (capture) saveUnder(cell.dataset.reaction, capture);
-    else notice.show("That drop carries nothing the button can save");
+    else notice.show(demoMessage(doc, "drop.empty"));
   });
   buttonElement.addEventListener("click", (event) => {
     const cell = elementOf(event.target)?.closest(".reaction-cell");

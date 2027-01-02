@@ -11,8 +11,9 @@ public enum SubjectKey: Hashable, Sendable {
     case named(ExternalReaction.Site, String)
 
     /// Raised when what a subject key holds changes, so whatever keeps keys rebuilds them:
-    /// 2 tells a Bluesky post by its record key.
-    public static let ruleVersion = 2
+    /// 2 tells a Bluesky post by its record key;
+    /// 3 preserves `#/` and `#!/` client-side route fragments in page addresses.
+    public static let ruleVersion = 3
 
     static func named(_ site: ExternalReaction.Site, key: String) -> SubjectKey {
         .named(site, site.subjectIdentity(of: key))

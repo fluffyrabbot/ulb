@@ -147,6 +147,8 @@ package struct BrowserReply: Codable, Sendable, Equatable {
     package var removed: Int?
     /// Already-archived canonical subject keys, in answer to `list-external-keys`.
     package var keys: [String]?
+    /// Exclusive continuation cursor when additional pages remain for `list-external-keys`.
+    package var nextCursor: String?
     package var error: String?
     /// True when the refusal is transient (e.g. host busy, store moving, or volume offline)
     /// so queued browser replays retain the request instead of discarding it permanently.
@@ -162,6 +164,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         captureSummary: CaptureOutcomeSummary? = nil,
         removed: Int? = nil,
         keys: [String]? = nil,
+        nextCursor: String? = nil,
         error: String? = nil,
         retryable: Bool? = nil,
         state: HostState? = nil
@@ -173,6 +176,7 @@ package struct BrowserReply: Codable, Sendable, Equatable {
         self.captureSummary = captureSummary
         self.removed = removed
         self.keys = keys
+        self.nextCursor = nextCursor
         self.error = error
         self.retryable = retryable
         self.state = state

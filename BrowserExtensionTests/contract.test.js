@@ -224,6 +224,9 @@ const requestCases = [
   [listExternalKeysRequest("x-bookmark"), {
     action: "list-external-keys", externalReaction: "x-bookmark",
   }],
+  [listExternalKeysRequest("x-bookmark", "cur1"), {
+    action: "list-external-keys", externalReaction: "x-bookmark", cursor: "cur1",
+  }],
   [setRecordedRequest("x-like", false), {
     action: "set-external-reaction-recorded", externalReaction: "x-like", recorded: false,
   }],

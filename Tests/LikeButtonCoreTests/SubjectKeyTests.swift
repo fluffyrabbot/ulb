@@ -291,11 +291,25 @@ import Testing
     }
 
     @Test func aPageIsToldByItsAddressInOneForm() {
+        #expect(SubjectKey.ruleVersion == 3)
         let plain = item(.link(URL(string: "https://example.org/article")!))
         let tracked = item(.link(URL(string: "https://www.Example.org/article/?utm_source=feed#top")!))
         let other = item(.link(URL(string: "https://example.org/article?page=2")!))
         #expect(SubjectKey(of: plain) == SubjectKey(of: tracked))
         #expect(SubjectKey(of: plain) != SubjectKey(of: other))
+        // Client-side SPA `#/` and `#!/` routes stay distinct while tracking params still collapse.
+        let routeA = item(.link(URL(string: "https://shop.example/#/a")!))
+        let routeATracked = item(.link(URL(string: "https://www.shop.example/?utm_source=news#/a?fbclid=123")!))
+        let routeB = item(.link(URL(string: "https://shop.example/#/b")!))
+        let hashbangA = item(.link(URL(string: "https://shop.example/#!/a")!))
+        let hashbangATracked = item(.link(URL(string: "https://shop.example/?gclid=9#!/a?utm_medium=email")!))
+        let hashbangB = item(.link(URL(string: "https://shop.example/#!/b")!))
+        #expect(SubjectKey(of: routeA) == SubjectKey(of: routeATracked))
+        #expect(SubjectKey(of: routeA) != SubjectKey(of: routeB))
+        #expect(SubjectKey(of: hashbangA) == SubjectKey(of: hashbangATracked))
+        #expect(SubjectKey(of: hashbangA) != SubjectKey(of: hashbangB))
+        #expect(SubjectKey(of: routeA) != SubjectKey(of: hashbangA))
+        #expect(SubjectKey(of: routeA) == .address("https://shop.example/#/a"))
         // A link is its address whatever digest is offered.
         #expect(SubjectKey(of: plain, contentDigest: ContentDigest(of: Data())) == .address("https://example.org/article"))
     }

@@ -6,7 +6,8 @@ import { saveExamples } from "./ui/demonstrationExamples.js";
 import { createNotice, iconElement } from "./ui/elements.js";
 import { mountFolderListing } from "./ui/folderListing.js";
 import { mountHistoryView } from "./ui/historyView.js";
-import { mountLicenseActivation } from "./ui/licenseActivation.js";
+import { demoMessage } from "./ui/i18n.js";
+import { hasLicenseFragment, mountLicenseActivation } from "./ui/licenseActivation.js";
 import { mountReactionButton } from "./ui/reactionButton.js";
 import { mountReactionEditor } from "./ui/reactionEditor.js";
 import { mountProfileSwitcher } from "./ui/profileSwitcher.js";
@@ -33,7 +34,7 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
   mountLicenseActivation({ doc, win, notice });
   const saveUnder = (identifier, capture) => {
     const item = store.save(identifier, capture);
-    if (item) notice.show(`Saved under ${folderName(store.reaction(identifier))}`);
+    if (item) notice.show(demoMessage(doc, "saved.under", { name: folderName(store.reaction(identifier)) }));
   };
 
   const history = mountHistoryView({ doc, store, notice });
@@ -69,10 +70,11 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
 
   const sendLinkButton = doc.getElementById("mobile-send-link");
   sendLinkButton?.addEventListener("click", async () => {
-    // Never pass an activation key to the system share sheet.
-    const shareURL = doc.getElementById("license-activation")?.hidden
-      ? win.location.href
-      : win.location.origin + win.location.pathname;
+    // Never pass an activation key to the system share sheet, regardless of banner visibility.
+    const rawHash = typeof win.location?.hash === "string" ? win.location.hash : "";
+    const shareURL = hasLicenseFragment(rawHash)
+      ? win.location.origin + win.location.pathname
+      : win.location.href;
     if (!shareURL) return;
     if (/iPhone|iPad|iPod/.test(platformHint) && typeof win?.navigator?.share === "function") {
       try {
@@ -85,13 +87,13 @@ function mountPage(doc = document, store = new DemonstrationStore(), win = windo
     try {
       if (win?.navigator?.clipboard?.writeText) {
         await win.navigator.clipboard.writeText(shareURL);
-        notice.show("Link copied. Open it on your Mac.");
+        notice.show(demoMessage(doc, "link.copied"));
         return;
       }
     } catch {
       // Fall back to instructing the visitor to copy from the address bar.
     }
-    notice.show("Copy this page's address to open on your Mac.");
+    notice.show(demoMessage(doc, "link.copyFallback"));
   });
 
   doc.documentElement.dataset.ready = "true";

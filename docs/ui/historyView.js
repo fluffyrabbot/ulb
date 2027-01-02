@@ -2,30 +2,14 @@
 
 import { KINDS, emptyNotice, kindsShown, originShownUnder, titleShownUnder } from "../demonstrationStore.js";
 import { countText, element, elementOf, iconElement, kindIcon, revokePicture, symbolElement } from "./elements.js";
+import { demoMessage } from "./i18n.js";
 
-function uiLabelsForLang(langAttr) {
-  const lang = (langAttr || "en").toLowerCase();
-  if (lang.startsWith("zh-hans")) {
-    return { reactions: "反应", kinds: "类型", today: "今天", yesterday: "昨天" };
-  }
-  if (lang.startsWith("zh-hant")) {
-    return { reactions: "反應", kinds: "類型", today: "今天", yesterday: "昨天" };
-  }
-  if (lang.startsWith("es")) {
-    return { reactions: "Reacciones", kinds: "Tipos", today: "Hoy", yesterday: "Ayer" };
-  }
-  if (lang.startsWith("vi")) {
-    return { reactions: "Phản ứng", kinds: "Loại", today: "Hôm nay", yesterday: "Hôm qua" };
-  }
-  return { reactions: "Reactions", kinds: "Kinds", today: "Today", yesterday: "Yesterday" };
-}
-
-function dayLabel(date, labels, now = new Date()) {
+function dayLabel(date, doc, now = new Date()) {
   const startOfDay = (day) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
-  if (days === 0) return labels.today;
-  if (days === 1) return labels.yesterday;
-  return date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  if (days === 0) return demoMessage(doc, "history.today");
+  if (days === 1) return demoMessage(doc, "history.yesterday");
+  return date.toLocaleDateString(doc?.documentElement?.lang || undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
 export function mountHistoryView({ doc, store, notice }) {
@@ -33,7 +17,6 @@ export function mountHistoryView({ doc, store, notice }) {
   const historyItemsElement = doc.getElementById("history-items");
   const historyTitleElement = doc.getElementById("history-title");
   const allItemsLabel = historyTitleElement?.textContent?.trim() || "All Items";
-  const uiLabels = uiLabelsForLang(doc?.documentElement?.lang);
   const historyCountElement = doc.getElementById("history-count");
   const historySearchElement = doc.getElementById("history-search");
   let historyFilter = { reactionId: null, kind: null };
@@ -80,7 +63,12 @@ export function mountHistoryView({ doc, store, notice }) {
     const remove = element(
       doc,
       "button",
-      { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" },
+      {
+        type: "button",
+        class: "history-remove",
+        "aria-label": demoMessage(doc, "history.moveToTrash", { title: item.title }),
+        title: demoMessage(doc, "history.moveToTrashTitle"),
+      },
       iconElement(doc, "trash"),
     );
     return element(
@@ -106,7 +94,12 @@ export function mountHistoryView({ doc, store, notice }) {
     const remove = element(
       doc,
       "button",
-      { type: "button", class: "history-remove", "aria-label": `Move ${item.title} to the Trash`, title: "Move to Trash" },
+      {
+        type: "button",
+        class: "history-remove",
+        "aria-label": demoMessage(doc, "history.moveToTrash", { title: item.title }),
+        title: demoMessage(doc, "history.moveToTrashTitle"),
+      },
       iconElement(doc, "trash"),
     );
     return element(
@@ -125,7 +118,7 @@ export function mountHistoryView({ doc, store, notice }) {
 
     historySidebarElement.replaceChildren(
       filterButton({ reactionId: null, kind: null }, allItemsLabel, store.items.length, iconElement(doc, "layout-grid")),
-      element(doc, "h3", {}, uiLabels.reactions),
+      element(doc, "h3", {}, demoMessage(doc, "history.reactions")),
       ...store.reactions.map((reaction) =>
         filterButton(
           { reactionId: reaction.id, kind: null },
@@ -138,7 +131,7 @@ export function mountHistoryView({ doc, store, notice }) {
     const kinds = kindsShown(store.items, historyFilter.kind);
     if (kinds.length > 0) {
       historySidebarElement.append(
-        element(doc, "h3", {}, uiLabels.kinds),
+        element(doc, "h3", {}, demoMessage(doc, "history.kinds")),
         ...kinds.map((kind) =>
           filterButton(
             { reactionId: null, kind: kind.id },
@@ -154,13 +147,35 @@ export function mountHistoryView({ doc, store, notice }) {
     const items = store.itemsMatching({ ...historyFilter, text: searchText });
     historyTitleElement.textContent =
       store.reaction(historyFilter.reactionId)?.title ?? KINDS.find((kind) => kind.id === historyFilter.kind)?.title ?? allItemsLabel;
-    historyCountElement.textContent = countText(items.length);
+    historyCountElement.textContent = countText(items.length, doc);
 
     if (items.length === 0) {
-      const noticeInfo = emptyNotice({ reaction: store.reaction(historyFilter.reactionId), kind: historyFilter.kind });
+      const selectedReaction = store.reaction(historyFilter.reactionId);
+      const selectedKind = KINDS.find((kind) => kind.id === historyFilter.kind);
+      const fallback = emptyNotice({ reaction: selectedReaction, kind: historyFilter.kind });
+      const noticeInfo = selectedReaction
+        ? {
+            title: demoMessage(doc, "history.emptyReactionTitle", { name: selectedReaction.title }),
+            description: demoMessage(doc, "history.emptyReactionDesc", { name: selectedReaction.title }),
+          }
+        : selectedKind
+          ? {
+              title: demoMessage(doc, "history.emptyKindTitle", { kind: demoMessage(doc, `kind.${selectedKind.id}`) }),
+              description: demoMessage(doc, "history.emptyKindDesc"),
+            }
+          : {
+              title: demoMessage(doc, "history.emptyAllTitle") || fallback.title,
+              description: demoMessage(doc, "history.emptyAllDesc") || fallback.description,
+            };
       historyItemsElement.replaceChildren(
         searchText
-          ? element(doc, "div", { class: "history-empty" }, element(doc, "strong", {}, `No Results for “${searchText}”`), "Check the spelling or try a new search.")
+          ? element(
+              doc,
+              "div",
+              { class: "history-empty" },
+              element(doc, "strong", {}, demoMessage(doc, "history.noResults", { query: searchText })),
+              demoMessage(doc, "history.noResultsHint"),
+            )
           : element(doc, "div", { class: "history-empty" }, element(doc, "strong", {}, noticeInfo.title), noticeInfo.description),
       );
       return;
@@ -175,7 +190,7 @@ export function mountHistoryView({ doc, store, notice }) {
 
     const days = new Map();
     for (const item of items) {
-      const label = dayLabel(item.date, uiLabels);
+      const label = dayLabel(item.date, doc);
       if (!days.has(label)) days.set(label, []);
       days.get(label).push(item);
     }
@@ -207,7 +222,7 @@ export function mountHistoryView({ doc, store, notice }) {
     const item = store.items.find((each) => each.id === itemId);
     if (item) revokePicture(item);
     store.remove(itemId);
-    notice.show("Moved to the Trash");
+    notice.show(demoMessage(doc, "history.movedToTrash"));
   });
 
   historySearchElement.addEventListener("input", render);

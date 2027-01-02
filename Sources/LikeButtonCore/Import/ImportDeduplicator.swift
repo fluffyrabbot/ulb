@@ -128,12 +128,20 @@ public struct ImportDeduplicator: Sendable {
         if let queryItems = components.queryItems {
             let filtered = queryItems.filter { item in
                 let name = item.name.lowercased()
-                return !name.hasPrefix("utm_") && !trackingQueryNames.contains(name)
+                return !name.hasPrefix("utm_") && !name.hasPrefix("ga_") && !trackingQueryNames.contains(name)
             }
             .sorted { ($0.name, $0.value ?? "") < ($1.name, $1.value ?? "") }
             components.queryItems = filtered.isEmpty ? nil : filtered
         }
-        components.fragment = nil
+        if let fragment = components.percentEncodedFragment, ProductURLCanonicalizer.isHashRoute(fragment) {
+            components.percentEncodedFragment = ProductURLCanonicalizer.canonicalizeHashRouteFragment(
+                fragment,
+                sortQueryItems: true,
+                extraTrackingNames: trackingQueryNames
+            )
+        } else {
+            components.percentEncodedFragment = nil
+        }
         return components.string ?? url.absoluteString
     }
 }

@@ -4,94 +4,94 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Universal Like Button</title>
+    <title data-i18n="popup.title">Universal Like Button</title>
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
     <main>
-      <h1 id="heading">React to this page</h1>
+      <h1 id="heading" data-i18n="popup.heading">React to this page</h1>
       <div id="reactions" role="group" aria-labelledby="heading"></div>
       <p id="status" role="status" aria-live="polite" aria-atomic="true"></p>
       <section id="backlog-rescue" aria-labelledby="backlog-rescue-heading" hidden>
-        <h2 id="backlog-rescue-heading">Scroll Rescue</h2>
-        <button id="start-scroll-rescue" type="button">Start Scroll Rescue on this page</button>
-        <p id="backlog-rescue-note">Saves visible posts as you scroll through this list, skipping items already saved.</p>
+        <h2 id="backlog-rescue-heading" data-i18n="popup.rescueHeading">Scroll Rescue</h2>
+        <button id="start-scroll-rescue" type="button" data-i18n="popup.rescueStartDefault">Start Scroll Rescue on this page</button>
+        <p id="backlog-rescue-note" data-i18n="popup.rescueNote">Saves visible posts as you scroll through this list, skipping items already saved.</p>
       </section>
-      <div id="popup-tabs" role="tablist" aria-label="Extension settings">
-        <button id="tab-capture" type="button" role="tab" aria-selected="true" aria-controls="panel-capture" tabindex="0" data-tab="capture">Capture Bar</button>
-        <button id="tab-sites" type="button" role="tab" aria-selected="false" aria-controls="panel-sites" tabindex="-1" data-tab="sites">Sites<span id="sites-warning-dot" class="tab-dot" hidden aria-hidden="true"></span></button>
-        <button id="tab-more" type="button" role="tab" aria-selected="false" aria-controls="panel-more" tabindex="-1" data-tab="more">More</button>
+      <div id="popup-tabs" role="tablist" aria-label="Extension settings" data-i18n-aria-label="popup.tabsLabel">
+        <button id="tab-capture" type="button" role="tab" aria-selected="true" aria-controls="panel-capture" tabindex="0" data-tab="capture" data-i18n="popup.tabCapture">Capture Bar</button>
+        <button id="tab-sites" type="button" role="tab" aria-selected="false" aria-controls="panel-sites" tabindex="-1" data-tab="sites"><span data-i18n="popup.tabSites">Sites</span><span id="sites-warning-dot" class="tab-dot" hidden aria-hidden="true"></span></button>
+        <button id="tab-more" type="button" role="tab" aria-selected="false" aria-controls="panel-more" tabindex="-1" data-tab="more" data-i18n="popup.tabMore">More</button>
       </div>
       <div id="panel-capture" class="tab-panel" role="tabpanel" aria-labelledby="tab-capture">
         <section id="capture-bar" aria-labelledby="capture-bar-heading">
-          <h2 id="capture-bar-heading">Pointer capture bar</h2>
+          <h2 id="capture-bar-heading" data-i18n="popup.captureHeading">Pointer capture bar</h2>
           <div class="field-row">
-            <label for="capture-bar-scope">Show on</label>
+            <label for="capture-bar-scope" data-i18n="popup.showOn">Show on</label>
             <select id="capture-bar-scope" disabled>
-              <option value="all-sites">All sites</option>
-              <option value="integrated-sites-only">Supported sites only</option>
-              <option value="disabled">Off</option>
+              <option value="all-sites" data-i18n="popup.scopeAll">All sites</option>
+              <option value="integrated-sites-only" data-i18n="popup.scopeIntegrated">Supported sites only</option>
+              <option value="disabled" data-i18n="popup.scopeOff">Off</option>
             </select>
           </div>
-          <p id="capture-bar-permission-warning" role="status" aria-live="polite" aria-atomic="true" hidden>Right-click bar is limited to supported sites until you grant browser access for all sites.</p>
-          <button id="grant-all-sites" type="button" hidden>Grant browser access for all sites</button>
+          <p id="capture-bar-permission-warning" role="status" aria-live="polite" aria-atomic="true" hidden data-i18n="popup.permissionWarning">Right-click bar is limited to supported sites until you grant browser access for all sites.</p>
+          <button id="grant-all-sites" type="button" hidden data-i18n="popup.grantAllSites">Grant browser access for all sites</button>
           <div class="field-row">
-            <label for="capture-bar-availability">Open for</label>
+            <label for="capture-bar-availability" data-i18n="popup.openFor">Open for</label>
             <select id="capture-bar-availability" disabled>
-              <option value="everywhere">Everything</option>
-              <option value="content-only">Content only</option>
-              <option value="media-and-selections">Media, links &amp; selection</option>
-              <option value="custom">Custom</option>
+              <option value="everywhere" data-i18n="popup.availEverywhere">Everything</option>
+              <option value="content-only" data-i18n="popup.availContent">Content only</option>
+              <option value="media-and-selections" data-i18n="popup.availMedia">Media, links &amp; selection</option>
+              <option value="custom" data-i18n="popup.availCustom">Custom</option>
             </select>
           </div>
           <fieldset id="capture-bar-orientation" disabled>
-            <legend>Lay them out</legend>
-            <label><input type="radio" name="capture-bar-orientation" value="horizontal" checked><span>In a row</span></label>
-            <label><input type="radio" name="capture-bar-orientation" value="vertical"><span>In a column</span></label>
+            <legend data-i18n="popup.layoutLegend">Lay them out</legend>
+            <label><input type="radio" name="capture-bar-orientation" value="horizontal" checked><span data-i18n="popup.layoutRow">In a row</span></label>
+            <label><input type="radio" name="capture-bar-orientation" value="vertical"><span data-i18n="popup.layoutColumn">In a column</span></label>
           </fieldset>
           <label id="capture-bar-host-row" hidden>
             <input id="capture-bar-hide-host" type="checkbox" disabled>
-            <span id="capture-bar-host-label">Hide on this site</span>
+            <span id="capture-bar-host-label" data-i18n="popup.hideHostDefault">Hide on this site</span>
           </label>
-          <p id="capture-bar-note">
+          <p id="capture-bar-note" data-i18n="popup.captureNote">
             Right-click media, text, posts, links, or pages. Hold Option (Alt on Windows/Linux) to bypass. All sites requests browser permission; switching away revokes it. Off in private windows. Shared with Browser in Settings.</p>
         </section>
       </div>
       <div id="panel-sites" class="tab-panel" role="tabpanel" aria-labelledby="tab-sites" hidden>
         <section id="external-reactions" aria-labelledby="external-heading">
-          <h2 id="external-heading">Reactions given on sites</h2>
+          <h2 id="external-heading" data-i18n="popup.externalHeading">Reactions given on sites</h2>
           <label id="recording-switch">
             <input id="recording" type="checkbox" disabled>
-            <span>Record them</span>
+            <span data-i18n="popup.recordThem">Record them</span>
           </label>
           <div id="external-switches"></div>
           <p id="external-unavailable" role="status" aria-live="polite" aria-atomic="true" hidden></p>
-          <p id="external-note">
+          <p id="external-note" data-i18n="popup.externalNote">
             Saves copies or links for site reactions; taking one back moves it to the Trash. Nothing is recorded in a private window. The switches are the application's own, also under Site Recording in its settings.</p>
         </section>
       </div>
       <div id="panel-more" class="tab-panel" role="tabpanel" aria-labelledby="tab-more" hidden>
         <section id="posts-seen" aria-labelledby="posts-seen-heading">
-          <h2 id="posts-seen-heading">Reaction rates</h2>
+          <h2 id="posts-seen-heading" data-i18n="popup.ratesHeading">Reaction rates</h2>
           <label id="counting-switch">
             <input id="counting" type="checkbox" disabled>
-            <span>Count posts seen</span>
+            <span data-i18n="popup.countPosts">Count posts seen</span>
           </label>
-          <p id="posts-seen-note">
+          <p id="posts-seen-note" data-i18n="popup.ratesNote">
             Counts daily posts seen and reactions on X, Bluesky and Reddit without storing post links or text. Nothing is counted in a private window. Rates appear under Rates in Settings.</p>
         </section>
         <section id="clipboard-origin" aria-labelledby="clipboard-origin-heading" hidden>
-          <h2 id="clipboard-origin-heading">Clipboard</h2>
+          <h2 id="clipboard-origin-heading" data-i18n="popup.clipboardHeading">Clipboard</h2>
           <label id="clipboard-origin-switch">
             <input id="noting-clipboard-origin" type="checkbox" disabled>
-            <span>Note where copies come from</span>
+            <span data-i18n="popup.noteClipboard">Note where copies come from</span>
           </label>
-          <p id="clipboard-origin-note">
+          <p id="clipboard-origin-note" data-i18n="popup.clipboardNote">
             Includes the source app and page address when you save from the clipboard—never what you copy, and never from private windows. Also under Button &amp; Clipboard in Settings.</p>
         </section>
         <details id="diagnostics">
-          <summary>Diagnostics</summary>
-          <button id="copy-diagnostic" type="button">Copy page diagnostic</button>
+          <summary data-i18n="popup.diagnostics">Diagnostics</summary>
+          <button id="copy-diagnostic" type="button" data-i18n="popup.copyDiagnostic">Copy page diagnostic</button>
           <p id="diagnostic-status" role="status" aria-live="polite" aria-atomic="true"></p>
         </details>
       </div>

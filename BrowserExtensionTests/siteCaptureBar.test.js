@@ -2239,7 +2239,9 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
         assert.equal(inheritVarSaved.url, "https://shop.example/products/inherit-coat?variant=blue");
         assert.equal(inheritVarSaved.product?.price, "$45.00");
 
-        // eBay repeated ?var= values preserve order and reject mismatched second ?var= offer price.
+        // Unified eBay ?var= rule (ULB-06, matching Swift ProductURLCanonicalizer):
+        // keeps the first valid ASCII [A-Za-z0-9_-]{1,32} variation once, so `?var=red&var=small`
+        // matches an offer for `?var=red&var=large`, while a mismatched first `?var=blue` is rejected.
         const ebayMultiVarURL = "https://www.ebay.com/itm/445566778899?var=red&var=small";
         await allSites.context.route(ebayMultiVarURL, (route) =>
           route.fulfill({
@@ -2258,9 +2260,31 @@ test("Shopping Product recognizer captures store items and suppresses checkout p
           }),
         );
         await page.goto(ebayMultiVarURL);
-        const ebayMultiVarSaved = await saveProduct("#ebay-multi-var-title", "Loom");
-        assert.equal(ebayMultiVarSaved.url, ebayMultiVarURL);
-        assert.equal(ebayMultiVarSaved.product?.price, undefined);
+        const ebayMultiVarSaved = await saveProduct("#ebay-multi-var-title", "$49.00 · Loom");
+        assert.equal(ebayMultiVarSaved.url, "https://www.ebay.com/itm/445566778899?var=red");
+        assert.equal(ebayMultiVarSaved.product?.price, "$49.00");
+
+        const ebayMismatchedVarURL = "https://www.ebay.com/itm/445566778899?var=blue&var=small";
+        await allSites.context.route(ebayMismatchedVarURL, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html>
+<title>Multi Var Knit — eBay</title>
+<script type="application/ld+json">${JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "Product",
+              name: "Multi Var Knit",
+              brand: "Loom",
+              offers: { "@type": "Offer", url: "https://www.ebay.com/itm/445566778899?var=red&var=small", price: "49.00", priceCurrency: "USD" },
+            })}</script>
+<h1 id="ebay-mismatch-var-title">Multi Var Knit</h1>`,
+          }),
+        );
+        await page.goto(ebayMismatchedVarURL);
+        const ebayMismatchSaved = await saveProduct("#ebay-mismatch-var-title", "Loom");
+        assert.equal(ebayMismatchSaved.url, "https://www.ebay.com/itm/445566778899?var=blue");
+        assert.equal(ebayMismatchSaved.product?.price, undefined);
 
         // Inline-rich generic <article> (>256 inline spans) and leaf <li> with nested excluded paywall/form/comments/contenteditable preserve only visible prose and non-excluded headings.
         const richArticleURL = "https://shop.example/journal/inline-rich";

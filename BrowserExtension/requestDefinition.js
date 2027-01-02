@@ -30,7 +30,7 @@ export const REQUEST_DEFINITION = {
       fetchesMedia: false,
     },
     "list-external-keys": {
-      fields: ["externalReaction"],
+      fields: ["externalReaction", "cursor"],
       idempotent: true,
       fetchesMedia: false,
     },
